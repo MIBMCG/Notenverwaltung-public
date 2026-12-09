@@ -28,6 +28,8 @@ Beim Schuljahreswechsel die Jahreszahlen fortschreiben. Sek I unverändert lasse
 - [ ] Bereits angelegte schriftliche Leistungen im Klausurnotenrechner nach Kurs bzw. Klasse auswählen. Vorschlag für den umgekehrten Weg ist eine Schaltfläche „Korrigieren“ an der Leistung.
 - [ ] Aufgaben und Teilaufgaben einmal mit erreichbaren Punkten erfassen. Gesamtpunktzahl und Notenschlüssel anzeigen.
 - [ ] Je Person die erreichten Teilpunkte eintragen und die fachliche Bewertung automatisch berechnen.
+- [x] Farbdarstellung im interaktiven Entwurf am 09.12.2026 bestätigt.
+- [ ] Die bestätigte Farbdarstellung in Kursübersicht und Einzelkorrektur übernehmen. Jedes BE-Feld aktualisiert sich bei der Eingabe anhand des erreichten Anteils an den maximalen BE dieser Aufgabe. Die Grenzen folgen dem gewählten Notenschlüssel. Unter 5 NP gilt Rot, ab 5 Orange, ab 7 Gelb, ab 10 Hellgrün und ab 13 Grün. Eine Legende zeigt die aktuellen Prozentgrenzen. Beim Überfahren des Feldes erscheint der erreichte Prozentsatz. Leere Felder bleiben neutral, ausdrücklich vergebene 0 BE werden rot angezeigt.
 - [ ] Zwischen aufgabenweiser Korrektur für den ganzen Kurs und Einzelansicht je Person wechseln. Beide Ansichten verwenden dieselben Eingaben. Leere Teilaufgaben sind noch offen, ausdrücklich vergebene null Punkte sind bewertet.
 - [ ] Sprachliche Darstellungsleistung automatisch als eigenen Bereich mit separater Note und 10 % Anteil anlegen. Die fachliche Leistung zählt 90 % innerhalb dieser Arbeit.
 - [ ] Gesamtnote berechnen und der richtigen Person in der verknüpften Leistung zuordnen. Als Vorschlag unvollständige Korrekturen als Entwurf behalten, bei Abschluss automatisch übertragen und vor dem Überschreiben bereits erfasster Noten warnen.
