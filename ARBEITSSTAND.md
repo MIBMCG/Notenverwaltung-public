@@ -1,6 +1,8 @@
 # Aktueller Arbeitsstand
 
-## Lokaler Entwicklungsstand vom 9. Dezember 2026
+## Übergabe vom 9. Dezember 2026
+
+Auf `codex/review-1.7.3-dezember` weiterarbeiten. Die [Laptop-Anleitung](docs/LAPTOP-START.md) enthält die aktuellen Schritte und Muster. Frühere Übergaben weiter unten dokumentieren den jeweiligen damaligen Stand.
 
 Die lokale HTML-Datei enthält die neuen Semestergrenzen, die erweiterte Notentabelle und die verknüpfte Klausurkorrektur. Die [Anleitung](DOKUMENTATION.md) beschreibt den Umstieg für bestehende Kurse und die Bedienung. Die Versionsanzeige steht weiterhin auf 1.7.3. Es wurde kein neues Release veröffentlicht.
 

@@ -1,8 +1,8 @@
 # Einstieg in die Notenverwaltung
 
-## Entwicklung am Desktop fortsetzen
+## Entwicklung am Laptop fortsetzen
 
-Der [Maßnahmenplan](docs/superpowers/plans/2026-11-18-review-korrekturen.md) dokumentiert die abgeschlossenen Korrekturen und die Browserabnahme.
+Die [Laptop-Übergabe vom 9. Dezember](docs/LAPTOP-START.md) enthält den Startprompt, die Git-Befehle, den Prüfstand und die Druckmuster. Der aktuelle Entwicklungsbranch heißt `codex/review-1.7.3-dezember`.
 
 ## Anwendung nutzen
 

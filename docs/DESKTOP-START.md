@@ -1,5 +1,7 @@
 # Weiterarbeit am Desktop
 
+**9. Dezember 2026.** Für beide Geräte gilt die [aktuelle Übergabe](LAPTOP-START.md) auf `codex/review-1.7.3-dezember`. Die folgenden Schritte gehören zum Novemberstand.
+
 **20. November 2026.** Der lokale Branch `codex/review-korrekturen` enthält die weitere Bearbeitung von A3 bis D3. Der [Maßnahmenplan](superpowers/plans/2026-11-18-review-korrekturen.md) enthält die Abnahme. Die folgenden Angaben dokumentieren die frühere Übergabe auf dem Stand von A2.
 
 Stand vom 19. November 2026. Arbeitsrepository ist `MIBMCG/Notenverwaltung-public`.
