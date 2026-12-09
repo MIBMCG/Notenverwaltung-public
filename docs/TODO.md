@@ -35,7 +35,16 @@ Beim Schuljahreswechsel die Jahreszahlen fortschreiben. Sek I unverändert lasse
 - [ ] Gesamtnote berechnen und der richtigen Person in der verknüpften Leistung zuordnen. Als Vorschlag unvollständige Korrekturen als Entwurf behalten, bei Abschluss automatisch übertragen und vor dem Überschreiben bereits erfasster Noten warnen.
 - [ ] Optionalen individuellen Kommentar erfassen. Druckbares Gutachten mit Punkten je Aufgabe, Bewertung, Sprache, Gesamtnote und Feedback anbieten.
 
-Als Orientierung dient das [Berliner Online-Klausurgutachten](https://berlin.klausurgutachten.de/). Die 10 % sind der gewünschte Standard für diese Funktion. Rechenweg, Rundung und mögliche Ausnahmen sind noch zu klären. Der bisherige eigenständige Tabellenrechner könnte als Schnellrechner erhalten bleiben.
+Als Orientierung dient das [Berliner Online-Klausurgutachten](https://berlin.klausurgutachten.de/). Der bisherige eigenständige Tabellenrechner könnte als Schnellrechner erhalten bleiben.
+
+### Bewertungsprofile für Klausuren
+
+- [x] Berliner Vorgaben für Biologie, Chemie und Physik geprüft. Stand 09.12.2026.
+- [ ] Für diese Fächer in der Sek II das Berliner Profil vorauswählen. Die Anwendung ab Q1 ist ein Vorschlag. Spätestens ab Q3 gelten für Klausuren die Bewertungsmaßstäbe des Abiturs gemäß [§ 14 Abs. 6 VO-GO](https://schulgesetz-berlin.de/verordnung-ueber-die-gymnasiale-oberstufe-berlin/paragraph-14_lernerfolgskontrollen.php). Andere Fächer und Sek I gesondert behandeln.
+- [ ] Ganze BE vergeben. Alle fachlichen BE summieren und vor jeder Rundung die erreichte Mindestgrenze prüfen. Für 15 bis 0 NP gelten der Reihe nach 95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 33, 27, 20 und 0 Prozent. Grundlage sind [Nr. 20 Abs. 5](https://www.berlin.de/sen/bildung/schule/rechtsvorschriften/av-pruefungen.pdf#page=16) und [Anlage 3b Nr. 2.4 der AV Prüfungen](https://www.berlin.de/sen/bildung/schule/rechtsvorschriften/av-pruefungen.pdf#page=148), geändert am 17.07.2026.
+- [ ] Sprachliche Normen, Ausdruck und äußere Form als Beurteilungshilfe anbieten. Die Lehrkraft legt eine gemeinsame Sprachnote in NP fest. Fachliche Fehler nicht doppelt werten.
+- [ ] Fachnotenpunkte mit 90 % und Sprachnotenpunkte mit 10 % gewichten. Der [Fachbrief Naturwissenschaften Nr. 6, S. 11–15](https://bildungsserver.berlin-brandenburg.de/fileadmin/bbb/unterricht/fachbriefe_berlin/naturwissenschaften/Fachbrief_Naturwissenschaften_06.pdf#page=11) erläutert Rundung und Sonderfall. Die Summe ab 0,5 aufrunden. Bei 0 Fach-NP das Ergebnis auf höchstens 1 NP begrenzen. Grenzfälle für die Prüfung sind 4/8 → 4, 4/9 → 5 und 0/15 → 1 (Fach/Sprache → Ergebnis).
+- [ ] Eigene Einstellungen je Klausur für Schlüssel, Gewichte, BE-Schrittweite, Rundung und Deckelung anbieten. Abweichungen sichtbar kennzeichnen und auf die geltenden Vorgaben hinweisen. Rückkehr zum unveränderten Berliner Profil ermöglichen. Das verwendete Schema mit der Klausur sichern, damit spätere Änderungen an Vorlagen abgeschlossene Bewertungen erhalten.
 
 ## Geklärte Frage zu leeren Feldern
 
