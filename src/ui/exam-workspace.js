@@ -83,7 +83,8 @@ export function renderExamWorkspace(container,view,actions){
   const course=courses.find(c=>c.id===view.courseId) || courses.find(c=>!c.archivedAt);
   const settings=getSettingsForCourse(course,state);
   const archived=!!course?.archivedAt;
-  const eligible=a=>a.courseId===course?.id && (a.correction || (!archived && isWrittenTarget(course,a,settings)));
+  const written=a=>isWrittenTarget(course,a,settings);
+  const eligible=a=>a.courseId===course?.id && (a.correction || (!archived && written(a)));
   const assessments=state.assessments.filter(eligible);
   const assessment=assessments.find(a=>a.id===view.assessmentId);
   const upper=course?.schemaMode===SCHEMA_MODES.UPPERSEC;
@@ -104,7 +105,9 @@ export function renderExamWorkspace(container,view,actions){
   const editor=createExamEditor({initial,notify,focus:()=> (root.querySelector('[aria-invalid="true"]')||title).focus(),
     save:(before,next)=>actions.commit(candidate=>{
       const target=candidate.assessments.find(a=>a.id===assessment.id && a.courseId===course.id);
-      if(!target || candidate.courses.find(c=>c.id===course.id)?.archivedAt!==course.archivedAt ||
+      const currentCourse=candidate.courses.find(c=>c.id===course.id);
+      if(!target || !currentCourse || currentCourse.archivedAt ||
+        (!target.correction && !isWrittenTarget(currentCourse,target,getSettingsForCourse(currentCourse,candidate))) ||
         !same(target.correction||null,before)) throw Error('Die Leistung wurde zwischenzeitlich geändert. Bitte den Stand prüfen.');
       target.correction=clone(next);
     })
@@ -124,7 +127,8 @@ export function renderExamWorkspace(container,view,actions){
   const reset={mode:'course',studentId:null,taskId:'',selected:null};
   const courseSelect=select(chooser,'Kurs oder Klasse',courses.map(c=>[c.id,c.name+(c.archivedAt?' · Archiv':'')]),course?.id,
     async id=>{if(!await guarded(()=>actions.navigate({...reset,courseId:id,assessmentId:null}))) courseSelect.value=course.id;});
-  const examSelect=select(chooser,'Schriftliche Leistung',[['','Bitte auswählen'],...assessments.map(a=>[a.id,a.title+' · '+(a.date||'ohne Datum')])],assessment?.id,
+  const examSelect=select(chooser,'Schriftliche Leistung',[['','Bitte auswählen'],...assessments.map(a=>
+    [a.id,a.title+(written(a)?'':' · bestehender Bogen ohne schriftliche Zuordnung')+' · '+(a.date||'ohne Datum')])],assessment?.id,
     async id=>{if(!await guarded(()=>actions.navigate({...reset,courseId:course.id,assessmentId:id}))) examSelect.value=assessment?.id||'';});
   if(course && !archived) button(chooser,'Zur Notentabelle',()=>guarded(()=>actions.back(course.id,assessment?.id)));
   function dispose(){disposed=true;editor.dispose();unregister();}
@@ -174,6 +178,7 @@ export function renderExamWorkspace(container,view,actions){
     }
     const p=sheet.profile;
     el('h3',body,assessment.title+' · '+(phase||course.subject||course.name));
+    if(!archived && !written(assessment)) el('p',body,'Du kannst diesen Bogen weiter bearbeiten. Ohne aktive schriftliche Zuordnung kannst du keine Noten übernehmen.');
     el('p',body,profileName(p)+' · Fach '+(100-p.languageWeight)+' % · Sprache '+p.languageWeight+' % · '+show(p.step)+' BE je Schritt');
     const tabs=bar(body);
     if(!archived) for(const [mode,label] of [['setup','Einrichten'],['course','Kursübersicht'],['individual','Einzelkorrektur']]){
@@ -426,7 +431,7 @@ export function renderExamWorkspace(container,view,actions){
     return guarded(async()=>{
       const pages=[],skipped=[];
       const items=mode==='history'?[]:previewTransfer(actions.read(),assessment.id,list.map(s=>s.id)).items;
-      const excluded=new Set(items.filter(item=>item.reason).map(item=>item.studentId));
+      const excluded=new Set(items.filter(item=>!item.printEligible).map(item=>item.studentId));
       for(const s of list){
         const row=rowFor(s.id),history=row.lastAccepted;
         if(mode==='history'){

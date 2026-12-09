@@ -542,12 +542,14 @@ frei. Eine speicherintensive Einbettung des gesamten Backups in eine
 
 #### Eine schriftliche Leistung korrigieren
 
-1. In der Notentabelle **Korrigieren** wählen oder im Klausurnotenrechner Kurs und Leistung auswählen. In Sek I die Verwendung als schriftliche Leistung ausdrücklich beim Einrichten bestätigen.
+1. In der Notentabelle **Korrigieren** wählen oder im Klausurnotenrechner Kurs und Leistung auswählen. Die Schaltfläche erscheint nur bei aktiven schriftlichen Kategorien. In Sek II gilt die zugeordnete schriftliche Kategorie. In Sek I erkennt die App zusätzlich die Namen „Schriftlich“, „Schriftliche Leistungen“, „Klassenarbeit“ und „Klausur“ sowie deren übliche Pluralformen. Beim Einrichten die Auswahl bestätigen.
 2. Unter **Einrichten** je Aufgabe oder Teilaufgabe Titel und maximale Bewertungseinheiten (BE) angeben. Bei Teilaufgaben nur die Einzelzeilen eintragen, damit jede BE genau einmal zählt. Für alle Personen gilt derselbe Bogen, auch beim Nachschreiben.
 3. In der **Kursübersicht** alle Aufgaben oder eine einzelne Spalte bearbeiten. Enter geht zur nächsten Person, Umschalt+Enter zurück. Die Farbe jeder Eingabe folgt dem erreichten Anteil gemäß gewähltem Schlüssel. Der Prozentwert steht am Feld. Leer bleibt offen, eingegebene 0 BE sind bewertet.
 4. Über den Namen zur **Einzelkorrektur** wechseln. Dort lassen sich die Sprachnote, ein Kommentar und in Sek II optional Rückmeldungen zu Normen, Ausdruck und Aufbau sowie äußerer Form eintragen. Die Matrix dient der Orientierung. Die Lehrkraft vergibt die Sprachnote selbst und entscheidet je Person, ob die ausgewählten Texte mitgedruckt werden.
 5. **Note übernehmen** oder in der Kursübersicht mehrere vollständige Arbeiten auswählen. Vor der Bestätigung bisherige und neue Werte prüfen. Die Anwendung überspringt unvollständige Arbeiten, Abmeldungen, Abwesenheiten und persönlich nicht vorgesehene Klausuren. Spätere Änderungen am Bogen wirken erst nach erneuter Übernahme auf die Kursnote.
 6. Im Einzelgutachten lassen sich auch Entwürfe drucken. Der Sammeldruck enthält bestätigte, weiterhin passende Ergebnisse und beginnt für jede Person eine neue Seite. Den letzten bestätigten Stand kann man separat nachdrucken. Eine erneute Übernahme ersetzt diesen Stand. Vollständige verschlüsselte Sicherungen enthalten die Korrekturen und Rückmeldungen. Gedruckte oder als PDF gespeicherte Gutachten separat schützen.
+
+**Bereits angelegte Bögen** bleiben im Klausurnotenrechner auch nach einer Änderung der Kategorie erreichbar. Dort kannst du sie weiter bearbeiten. Für die Übernahme der Note muss die Leistung wieder einer aktiven schriftlichen Kategorie zugeordnet sein.
 
 #### Bewertungsprofile
 

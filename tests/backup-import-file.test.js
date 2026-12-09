@@ -771,7 +771,7 @@ for (const protection of ['V1', 'V2']) {
     const data = createState(DomainModel, 'Korrektur');
     const course = data.courses[0], id = data.students[0].id;
     const assessment = DomainModel.createAssessment({
-      courseId:course.id, categoryId:data.settings.categories[0].id, title:'Test', term:'2026-H1'
+      courseId:course.id, categoryId:data.settings.categoryRoles.upperSecWrittenCategoryId, title:'Test', term:'2026-H1'
     });
     data.assessments.push(assessment);
     const sheet = createSheet({...suggestProfile(course), reviewed:true});
@@ -795,5 +795,15 @@ for (const protection of ['V1', 'V2']) {
     assert.deepEqual(plain(restored.assessments[0].correction),plain(sheet));
     assert.equal(DomainModel.restoreCourse(restored,course.id),true);
     assert.deepEqual(plain(restored.assessments[0].correction),plain(sheet));
+    // Ein früher bestätigter Sek-I-Bogen kann heute außerhalb der schriftlichen Kategorie liegen.
+    const old = restored.assessments[0];
+    old.categoryId = restored.settings.categories.find(c => c.name === 'Mündlich').id;
+    old.correction.rows[0].points.a = 0;
+    const preview = () => previewTransfer(restored,old.id,[id]);
+    assert.equal(preview().items[0].reason,'Schriftliche Zuordnung prüfen');
+    assert.equal(preview().items[0].printEligible,true);
+    assert.throws(() => applyTransfer(restored,preview(),'2026-12-09T13:00:00.000Z'),/Keine übernehmbare Note/);
+    old.scores[id].status = 'excused';
+    assert.equal(preview().items[0].printEligible,false);
   });
 }

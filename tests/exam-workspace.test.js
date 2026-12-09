@@ -6,6 +6,52 @@ const {loadModules} = require('./harness/load.js');
 const {buildCourseState,addAssessment} = require('./harness/fixtures.js');
 const {loadDashboardUi,findByText}=require('./harness/dashboard-app.js');
 
+test('Sek I bietet nur schriftliche Neuanlagen und kennzeichnet weiter bearbeitbare Altbögen',()=>{
+  const {document,root}=require('./harness/start-dom').createStartDocument();
+  const m=loadModules(),ctx=buildCourseState(m);
+  addAssessment(m,ctx,{categoryId:ctx.categoryIds.written,title:'Diktat'});
+  addAssessment(m,ctx,{categoryId:ctx.categoryIds.oral,title:'Vortrag'});
+  const old=addAssessment(m,ctx,{categoryId:ctx.categoryIds.other,title:'Projekt'});
+  const {createSheet}=loadEsmGraph('src/domain/exam-sheet.js').exports;
+  const {suggestProfile}=loadEsmGraph('src/domain/exam-marking.js').exports;
+  old.correction=createSheet(suggestProfile(ctx.course,null));
+  const {renderExamWorkspace}=loadEsmGraph('src/ui/exam-workspace.js',{globals:{document,setTimeout,clearTimeout}}).exports;
+  const dispose=renderExamWorkspace(root,{courseId:ctx.course.id,assessmentId:old.id},{
+    read:()=>ctx.state,register:()=>()=>{}
+  });
+  assert.match(root.textContent,/Diktat/);
+  assert.doesNotMatch(root.textContent,/Vortrag/);
+  assert.match(root.textContent,/Projekt · bestehender Bogen/);
+  assert.match(root.textContent,/keine Noten übernehmen/);
+  assert.ok(findByText(root,'Einzelkorrektur'));
+  dispose();
+});
+
+test('Sammeldruck behält bestätigte Sek-I-Altbögen auch nach einem Kategoriewechsel',async()=>{
+  const {document,root}=require('./harness/start-dom').createStartDocument();
+  const m=loadModules(),ctx=buildCourseState(m,{studentCount:1});
+  const item=addAssessment(m,ctx,{categoryId:ctx.categoryIds.written,title:'Diktat'});
+  const id=ctx.students[0].id;
+  const {createSheet,createRow}=loadEsmGraph('src/domain/exam-sheet.js').exports;
+  const {suggestProfile}=loadEsmGraph('src/domain/exam-marking.js').exports;
+  const {applyTransfer,previewTransfer}=loadEsmGraph('src/domain/exam-transfer.js').exports;
+  const sheet=item.correction=createSheet({...suggestProfile(ctx.course),reviewed:true});
+  sheet.tasks.push({id:'a',title:'Aufgabe',max:2});
+  sheet.rows.push({...createRow(id),points:{a:2},comment:'Sicher gelöst'});
+  applyTransfer(ctx.state,previewTransfer(ctx.state,item.id,[id]),'2026-12-09T12:00:00.000Z');
+  item.categoryId=ctx.categoryIds.other;
+  const globals={document,setTimeout,clearTimeout,window:{alert:assert.fail}};
+  const {renderExamWorkspace}=loadEsmGraph('src/ui/exam-workspace.js',{globals}).exports;
+  let html='';
+  const dispose=renderExamWorkspace(root,{courseId:ctx.course.id,assessmentId:item.id,mode:'course'},{
+    read:()=>ctx.state,register:()=>()=>{},active:()=>true,print:value=>{html=value;}
+  });
+  await root._find(e=>e.tagName==='BUTTON' && e.textContent==='Sammeldruck').dispatch('click');
+  assert.match(html,/Sicher gelöst/);
+  assert.doesNotMatch(html,/Entwurf/);
+  dispose();
+});
+
 test('real calculator opens the linked workspace alongside the quick calculator',async()=>{
   const app=await loadDashboardUi();
   await app.UiShell.init('app');

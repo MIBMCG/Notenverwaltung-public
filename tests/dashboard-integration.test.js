@@ -2597,6 +2597,30 @@ test('eine Sperre gewinnt auch während der Folgepersistenz nach einem alten Erg
   assert.equal(findByAttribute(app.root, 'data-course-id', 'term-result-multi-course'), null);
 });
 
+test('Sek I exposes correction only for written assessments in headers and management, including with an old oral sheet', async () => {
+  const { DomainModel: model } = await loadDashboardUi();
+  const state = model.createEmptyState();
+  const course = model.createCourse({ id: 'mixed', name: 'Mathematik', classLabel: '8a' });
+  const student = model.createStudent({ lastName: 'Test', firstName: 'Ada' });
+  model.addStudentToState(state, student);
+  model.addCourseToState(state, course);
+  model.enrollStudentInCourse(state, course.id, student.id);
+  const { loadEsmGraph } = require('./harness/load-esm-graph');
+  const { createSheet } = loadEsmGraph('src/domain/exam-sheet.js').exports;
+  const { suggestProfile } = loadEsmGraph('src/domain/exam-marking.js').exports;
+  for (const category of state.settings.categories) {
+    const item = model.createAssessment({ courseId: course.id, categoryId: category.id, title: category.name });
+    if (category.name === 'Mündlich') item.correction = createSheet(suggestProfile(course));
+    model.addAssessmentToState(state, item);
+  }
+  const app = await loadDashboardUi({ state });
+  await app.UiShell.init('app');
+  await openGradesheetAndWaitForResume(app, findByAttribute(app.root, 'data-course-id', course.id));
+  const actions = app.root.querySelectorAll('button').filter(el => el.textContent === 'Korrigieren');
+  assert.equal(actions.length, 2);
+  for (const action of actions) assert.equal(action.getAttribute('aria-label'), 'Schriftlich korrigieren');
+});
+
 test('assessment preview waits for editors and returns from details to the same header', async () => {
   const {app,input} = await gradesheetApp();
   const title = () => app.root.querySelector('.gradesheet-statistics-trigger');

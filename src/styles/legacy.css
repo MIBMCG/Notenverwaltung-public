@@ -2184,9 +2184,56 @@
     }
 
     .gradesheet-statistics-trigger .gradesheet-assessment-title {
-      display: inline;
+      display: grid;
+      align-items: end;
+      min-height: 2.5em;
+      text-wrap: balance;
+    }
+
+    .gradesheet-statistics-trigger:is(:hover, :focus-visible) .gradesheet-assessment-title {
       text-decoration: underline;
       text-underline-offset: 0.15em;
+    }
+
+    /* Ohne zusätzliche Bedienelemente richtet die Tabellenzeile auch lange
+       Titel am Datum aus, ohne Platz für eine zweite Zeile zu reservieren. */
+    .gradesheet-table tr:not(:has(.gradesheet-column-actions, .gradesheet-assessment-action, .gradesheet-assessment-meta)) th.gradesheet-assessment-header {
+      vertical-align: bottom;
+    }
+
+    .gradesheet-table tr:not(:has(.gradesheet-column-actions, .gradesheet-assessment-action, .gradesheet-assessment-meta)) .gradesheet-assessment-title {
+      min-height: 0;
+    }
+
+    .gradesheet-assessment-details {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 0.2rem 0.4rem;
+      margin-top: 0.3rem;
+      font-size: 0.78rem;
+      font-weight: 400;
+      line-height: 1.4;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .gradesheet-assessment-factor {
+      padding: 0.04rem 0.33rem;
+      border-radius: 0.3rem;
+      background: color-mix(in srgb, currentColor 9%, transparent);
+      font-weight: 650;
+      max-width: 100%;
+    }
+
+    .gradesheet-assessment-header > .gradesheet-assessment-action {
+      margin-top: 0.15rem;
+      padding: 0.25rem 0.45rem;
+      max-width: 100%;
+      min-height: 1.8rem;
+      border-radius: 0.35rem;
+      font-size: 0.78rem;
+      overflow-wrap: anywhere;
     }
 
     .gradesheet-column-actions {
@@ -2194,17 +2241,43 @@
       align-items: center;
       justify-content: center;
       flex-wrap: wrap;
-      gap: 2px;
-      margin-top: 0.25rem;
+      margin-top: 0.1rem;
+      color: var(--text-muted);
     }
 
     .gradesheet-column-actions button {
-      min-width: 1.65rem;
-      min-height: 1.85rem;
-      padding: 0.1rem;
+      min-width: 1.55rem;
+      min-height: 1.8rem;
+      padding: 0;
+      border: 0;
+      border-radius: 0.3rem;
+      background: transparent;
+      color: inherit;
+      font-size: 1rem;
     }
 
-    .gradesheet-column-grip { cursor: grab; padding: 0.2rem; touch-action: none; user-select: none; }
+    .gradesheet-column-actions button:disabled { opacity: 0.35; cursor: default; }
+    .gradesheet-column-grip {
+      display: grid;
+      place-items: center;
+      min-width: 1.5rem;
+      min-height: 1.8rem;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+    }
+    .gradesheet-column-grip:active { cursor: grabbing; }
+    .gradesheet-column-actions :is(button:enabled, .gradesheet-column-grip):hover {
+      background: var(--bg-card);
+      color: var(--text-main);
+    }
+    @media (pointer: coarse) {
+      .gradesheet-column-actions :is(button, .gradesheet-column-grip) {
+        min-width: 2rem;
+        min-height: 2.4rem;
+      }
+      .gradesheet-table th.gradesheet-assessment-header:has(.gradesheet-column-actions) { min-width: 7.25rem; }
+    }
     .gradesheet-column-target { outline: 2px solid currentColor; outline-offset: -2px; }
     .gradesheet-column-actions button:last-of-type { order: 1; }
     .gradesheet-column-order { max-width: 100%; }

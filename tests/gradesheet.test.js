@@ -5088,8 +5088,11 @@ for (const schemaMode of ['grades','uppersec']) {
     render(container);
     const headers = () => collectElements(container,e => e.tagName==='th' && e.dataset.assessmentId);
     assert.deepEqual(headers().map(e => e.dataset.assessmentId),items.map(a=>a.id));
-    const text = e => (e.textContent || '') + e.children.map(text).join('');
-    assert.deepEqual(headers().map(e=>text(e.children[0])),['Klausur 1 · 17.11. · ×2','Klausur 2 · ×0','Klausur 3 · ×1,5','Klausur 4 · ×1']);
+    const labels = cls => collectElements(container, e => e.classList?.contains(cls)).map(e => e.textContent);
+    assert.deepEqual(labels('gradesheet-assessment-title'), ['Klausur 1','Klausur 2','Klausur 3','Klausur 4']);
+    assert.deepEqual(labels('gradesheet-assessment-date'), ['17.11.']);
+    assert.deepEqual(labels('gradesheet-assessment-factor'), ['×2','×0','×1,5','×1']);
+    assert.match(headers()[0].children[0].attributes.get('aria-label'), /Klausur 1, 17\.11\., Leistungsfaktor 2, Statistik öffnen/);
     assert.equal(collectElements(container,e=>e.textContent==='Noch nicht bewertet').length,4);
     await collectElements(headers()[1],e=>e.title==='Nach links')[0].dispatch('click');
     const ids = [items[1],items[0],...items.slice(2)].map(a=>a.id);

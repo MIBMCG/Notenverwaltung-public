@@ -1,4 +1,4 @@
-import { SCHEMA_MODES, SCORE_STATUS } from './state.js';
+import { SCHEMA_MODES, SCORE_STATUS, isKnownWrittenCategory } from './state.js';
 import { findEnrollment, resolveUpperSecWrittenCategoryId } from './courses.js';
 import { getSettingsForCourse } from './course-settings.js';
 import { resolveUpperSecGradingContext, resolveEffectiveCategoryWeights } from './grading.js';
@@ -15,11 +15,13 @@ export function isAssessmentNotScheduledForStudent(course,assessment,studentId,s
 }
 
 export function isWrittenTarget(course,assessment,settings) {
-  if (!course || !assessment || course.id !== assessment.courseId ||
-      !settings?.categories?.some(c => c?.id === assessment.categoryId && c.active !== false)) return false;
-  // In Sek I bestätigt die Lehrkraft die schriftliche Zuordnung beim Anlegen des Bogens.
-  return course.schemaMode === SCHEMA_MODES.GRADES ||
-    (course.schemaMode === SCHEMA_MODES.UPPERSEC && resolveUpperSecWrittenCategoryId(settings,course) === assessment.categoryId);
+  if (!course || !assessment || course.id !== assessment.courseId) return false;
+  const category=settings?.categories?.find(c=>c?.id===assessment.categoryId);
+  if (!category || category.active===false) return false;
+  // Sek I kann neben der gespeicherten Rolle weitere schriftliche Kategorien führen.
+  if (course.schemaMode===SCHEMA_MODES.GRADES && isKnownWrittenCategory(category)) return true;
+  return [SCHEMA_MODES.GRADES,SCHEMA_MODES.UPPERSEC].includes(course.schemaMode) &&
+    resolveUpperSecWrittenCategoryId(settings,course)===category.id;
 }
 
 function target(state,id) {
@@ -33,7 +35,6 @@ function exclusion(context,enrollment,row,cell,result,invalid) {
   const {course,assessment,settings,student} = context;
   if (course.archivedAt) return 'Archivierter Kurs';
   if (!student || !enrollment || enrollment.withdrawn) return 'Nicht angemeldet';
-  if (!isWrittenTarget(course,assessment,settings)) return 'Schriftliche Zuordnung prüfen';
   if (isAssessmentNotScheduledForStudent(course,assessment,student.id,settings)) return 'Nicht vorgesehen';
   if (cell?.status === SCORE_STATUS.MISSING) return 'Fehlt';
   if (cell?.status === SCORE_STATUS.EXCUSED) return 'Entschuldigt';
@@ -55,18 +56,25 @@ export function previewTransfer(state,assessmentId,studentIds) {
     ((course.schemaMode === SCHEMA_MODES.GRADES) !== (sheet.profile.kind === 'sek1') ? 'Schulstufe prüfen' : null);
   const rows = new Map(sheet.rows.map(r => [r.studentId,r]));
   const students = new Map(state.students.map(s => [s.id,s]));
+  const written = isWrittenTarget(course,assessment,settings);
+  // Früher konnten alle aktiven Sek-I-Kategorien bestätigte Bögen enthalten.
+  // Deren Druck darf keine erneute Notenübernahme ermöglichen.
+  const legacyCategory = course.schemaMode === SCHEMA_MODES.GRADES &&
+    settings.categories?.some(c => c.id === assessment.categoryId && c.active !== false);
   const items = studentIds.map(studentId => {
     const student = students.get(studentId);
     const enrollment = findEnrollment(course,studentId);
     const row = rows.get(studentId) ?? null;
     const cell = assessment.scores?.[studentId] ?? null;
     const result = row && !invalid ? evaluate(sheet,row,settings) : null;
-    const reason = exclusion({...context,student},enrollment,row,cell,result,invalid);
+    const excluded = exclusion({...context,student},enrollment,row,cell,result,invalid);
+    const reason = excluded || (written ? null : 'Schriftliche Zuordnung prüfen');
+    const printEligible = !excluded && (written || !!(legacyCategory && row?.lastAccepted));
     const previous = cell?.valueRaw == null || String(cell.valueRaw).trim() === '' ? null : String(cell.valueRaw);
     const changed = !invalid && row && compareRow(context,row).cellChanged;
     return {
       studentId,studentName:examStudentName(student),courseName:course.name,assessmentTitle:assessment.title,
-      previous,next:reason ? null : String(result.final),reason,
+      previous,next:reason ? null : String(result.final),reason,printEligible,
       overwrite:!!(previous !== null || cell?.valueNumeric != null || changed),
       row,cell,writtenExamSubjectQ4:enrollment?.writtenExamSubjectQ4 === true
     };

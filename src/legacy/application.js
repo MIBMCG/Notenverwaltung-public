@@ -1821,7 +1821,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
         let disposeCorrection = null;
         function canOpenCorrection(assessment) {
           const course = state.courses.find(c => c.id === assessment.courseId);
-          return !!course && !course.archivedAt && (!!assessment.correction || isWrittenTarget(course, assessment, state.settings));
+          return !!course && !course.archivedAt && isWrittenTarget(course, assessment, state.settings);
         }
         function openCorrection(assessmentId) {
           const assessment = state.assessments.find(a => a.id === assessmentId);
@@ -10260,7 +10260,18 @@ ${buildPrintHeaderCss()}
               String(date.getMonth() + 1).padStart(2, '0') + '.' : asm.date;
             const factor = String(asm.weight ?? 1).replace('.', ',');
             const detail = document.createElement('span');
-            detail.textContent = (shortDate ? ' · ' + shortDate : '') + ' · ×' + factor;
+            detail.className = 'gradesheet-assessment-details';
+            if (shortDate) {
+              const dateLabel = document.createElement('span');
+              dateLabel.className = 'gradesheet-assessment-date';
+              dateLabel.textContent = shortDate;
+              detail.appendChild(dateLabel);
+            }
+            const weight = document.createElement('span');
+            weight.className = 'gradesheet-assessment-factor';
+            weight.textContent = '×' + factor;
+            detail.appendChild(weight);
+            trigger.title = 'Statistik öffnen · Gewichtung ×' + factor;
             trigger.setAttribute('aria-label', [spanTitle.textContent, shortDate, 'Leistungsfaktor ' + factor, 'Statistik öffnen'].filter(Boolean).join(', '));
             trigger.appendChild(detail);
             th.appendChild(trigger);
@@ -10308,8 +10319,8 @@ ${buildPrintHeaderCss()}
               }
             }
             if (metadata.children.length) th.appendChild(metadata);
-            appendCorrectionAction(th, asm);
             if (mode === 'manual' && peers.length > 1) appendMoveControls(th, asm, blockId, peers);
+            appendCorrectionAction(th, asm);
             return th;
           }
 

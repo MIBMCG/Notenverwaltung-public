@@ -3,6 +3,17 @@ const assert=require('node:assert/strict');
 const {loadEsmGraph}=require('./harness/load-esm-graph');
 const load=name=>loadEsmGraph('src/domain/exam-'+name+'.js').exports;
 const t=load('transfer'),s=load('sheet'),m=load('marking');
+test('Schriftliche Zuordnung berücksichtigt umbenannte Rollen und zusätzliche Klassenarbeiten in Sek I',()=>{
+  const settings={categoryRoles:{upperSecWrittenCategoryId:'w'},categories:[
+    {id:'w',name:'Leistungsnachweise'},{id:'k',name:'Klassenarbeiten'},
+    {id:'o',name:'Mündlich'},{id:'x',name:'Sonstiges'},{id:'i',name:'Klausuren',active:false}]};
+  for(const schemaMode of ['grades','uppersec']){
+    const allowed=categoryId=>t.isWrittenTarget({id:'c',schemaMode},{courseId:'c',categoryId,title:'Klausur'},settings);
+    assert.equal(allowed('w'),true);
+    for(const id of ['o','x','i']) assert.equal(allowed(id),false);
+    assert.equal(allowed('k'),schemaMode==='grades');
+  }
+});
 test('Nur bestätigte aktuelle Auswahl atomar übernehmen und Ausschlüsse begründen',()=>{
   const ids=['a','b','c','d','e','f'];
   const course={id:'k',name:'K',subject:'Chemie',schemaMode:'uppersec',enrollments:ids.map(studentId=>({studentId,withdrawn:studentId==='d'}))};

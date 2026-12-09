@@ -2191,9 +2191,56 @@
     }
 
     .gradesheet-statistics-trigger .gradesheet-assessment-title {
-      display: inline;
+      display: grid;
+      align-items: end;
+      min-height: 2.5em;
+      text-wrap: balance;
+    }
+
+    .gradesheet-statistics-trigger:is(:hover, :focus-visible) .gradesheet-assessment-title {
       text-decoration: underline;
       text-underline-offset: 0.15em;
+    }
+
+    /* Ohne zusätzliche Bedienelemente richtet die Tabellenzeile auch lange
+       Titel am Datum aus, ohne Platz für eine zweite Zeile zu reservieren. */
+    .gradesheet-table tr:not(:has(.gradesheet-column-actions, .gradesheet-assessment-action, .gradesheet-assessment-meta)) th.gradesheet-assessment-header {
+      vertical-align: bottom;
+    }
+
+    .gradesheet-table tr:not(:has(.gradesheet-column-actions, .gradesheet-assessment-action, .gradesheet-assessment-meta)) .gradesheet-assessment-title {
+      min-height: 0;
+    }
+
+    .gradesheet-assessment-details {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 0.2rem 0.4rem;
+      margin-top: 0.3rem;
+      font-size: 0.78rem;
+      font-weight: 400;
+      line-height: 1.4;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .gradesheet-assessment-factor {
+      padding: 0.04rem 0.33rem;
+      border-radius: 0.3rem;
+      background: color-mix(in srgb, currentColor 9%, transparent);
+      font-weight: 650;
+      max-width: 100%;
+    }
+
+    .gradesheet-assessment-header > .gradesheet-assessment-action {
+      margin-top: 0.15rem;
+      padding: 0.25rem 0.45rem;
+      max-width: 100%;
+      min-height: 1.8rem;
+      border-radius: 0.35rem;
+      font-size: 0.78rem;
+      overflow-wrap: anywhere;
     }
 
     .gradesheet-column-actions {
@@ -2201,17 +2248,43 @@
       align-items: center;
       justify-content: center;
       flex-wrap: wrap;
-      gap: 2px;
-      margin-top: 0.25rem;
+      margin-top: 0.1rem;
+      color: var(--text-muted);
     }
 
     .gradesheet-column-actions button {
-      min-width: 1.65rem;
-      min-height: 1.85rem;
-      padding: 0.1rem;
+      min-width: 1.55rem;
+      min-height: 1.8rem;
+      padding: 0;
+      border: 0;
+      border-radius: 0.3rem;
+      background: transparent;
+      color: inherit;
+      font-size: 1rem;
     }
 
-    .gradesheet-column-grip { cursor: grab; padding: 0.2rem; touch-action: none; user-select: none; }
+    .gradesheet-column-actions button:disabled { opacity: 0.35; cursor: default; }
+    .gradesheet-column-grip {
+      display: grid;
+      place-items: center;
+      min-width: 1.5rem;
+      min-height: 1.8rem;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+    }
+    .gradesheet-column-grip:active { cursor: grabbing; }
+    .gradesheet-column-actions :is(button:enabled, .gradesheet-column-grip):hover {
+      background: var(--bg-card);
+      color: var(--text-main);
+    }
+    @media (pointer: coarse) {
+      .gradesheet-column-actions :is(button, .gradesheet-column-grip) {
+        min-width: 2rem;
+        min-height: 2.4rem;
+      }
+      .gradesheet-table th.gradesheet-assessment-header:has(.gradesheet-column-actions) { min-width: 7.25rem; }
+    }
     .gradesheet-column-target { outline: 2px solid currentColor; outline-offset: -2px; }
     .gradesheet-column-actions button:last-of-type { order: 1; }
     .gradesheet-column-order { max-width: 100%; }
@@ -6183,8 +6256,11 @@ body.theme-dark .course-color-picker__preview {
     return !resolveEffectiveCategoryWeights(course, studentId, assessment.term, settings).some((w) => w.categoryId === assessment.categoryId);
   }
   function isWrittenTarget(course, assessment, settings) {
-    if (!course || !assessment || course.id !== assessment.courseId || !settings?.categories?.some((c) => c?.id === assessment.categoryId && c.active !== false)) return false;
-    return course.schemaMode === SCHEMA_MODES.GRADES || course.schemaMode === SCHEMA_MODES.UPPERSEC && resolveUpperSecWrittenCategoryId(settings, course) === assessment.categoryId;
+    if (!course || !assessment || course.id !== assessment.courseId) return false;
+    const category = settings?.categories?.find((c) => c?.id === assessment.categoryId);
+    if (!category || category.active === false) return false;
+    if (course.schemaMode === SCHEMA_MODES.GRADES && isKnownWrittenCategory(category)) return true;
+    return [SCHEMA_MODES.GRADES, SCHEMA_MODES.UPPERSEC].includes(course.schemaMode) && resolveUpperSecWrittenCategoryId(settings, course) === category.id;
   }
   function target(state, id2) {
     const assessment = state.assessments.find((a) => a.id === id2);
@@ -6196,7 +6272,6 @@ body.theme-dark .course-color-picker__preview {
     const { course, assessment, settings, student } = context2;
     if (course.archivedAt) return "Archivierter Kurs";
     if (!student || !enrollment || enrollment.withdrawn) return "Nicht angemeldet";
-    if (!isWrittenTarget(course, assessment, settings)) return "Schriftliche Zuordnung prüfen";
     if (isAssessmentNotScheduledForStudent(course, assessment, student.id, settings)) return "Nicht vorgesehen";
     if (cell?.status === SCORE_STATUS.MISSING) return "Fehlt";
     if (cell?.status === SCORE_STATUS.EXCUSED) return "Entschuldigt";
@@ -6216,13 +6291,17 @@ body.theme-dark .course-color-picker__preview {
     const invalid2 = validateSheet(sheet)[0] || (course.schemaMode === SCHEMA_MODES.GRADES !== (sheet.profile.kind === "sek1") ? "Schulstufe prüfen" : null);
     const rows = new Map(sheet.rows.map((r) => [r.studentId, r]));
     const students = new Map(state.students.map((s) => [s.id, s]));
+    const written = isWrittenTarget(course, assessment, settings);
+    const legacyCategory = course.schemaMode === SCHEMA_MODES.GRADES && settings.categories?.some((c) => c.id === assessment.categoryId && c.active !== false);
     const items = studentIds.map((studentId) => {
       const student = students.get(studentId);
       const enrollment = findEnrollment(course, studentId);
       const row = rows.get(studentId) ?? null;
       const cell = assessment.scores?.[studentId] ?? null;
       const result = row && !invalid2 ? evaluate(sheet, row, settings) : null;
-      const reason = exclusion({ ...context2, student }, enrollment, row, cell, result, invalid2);
+      const excluded = exclusion({ ...context2, student }, enrollment, row, cell, result, invalid2);
+      const reason = excluded || (written ? null : "Schriftliche Zuordnung prüfen");
+      const printEligible = !excluded && (written || !!(legacyCategory && row?.lastAccepted));
       const previous = cell?.valueRaw == null || String(cell.valueRaw).trim() === "" ? null : String(cell.valueRaw);
       const changed = !invalid2 && row && compareRow(context2, row).cellChanged;
       return {
@@ -6233,6 +6312,7 @@ body.theme-dark .course-color-picker__preview {
         previous,
         next: reason ? null : String(result.final),
         reason,
+        printEligible,
         overwrite: !!(previous !== null || cell?.valueNumeric != null || changed),
         row,
         cell,
@@ -6417,7 +6497,8 @@ body.theme-dark .course-color-picker__preview {
     const course = courses.find((c) => c.id === view.courseId) || courses.find((c) => !c.archivedAt);
     const settings = getSettingsForCourse(course, state);
     const archived = !!course?.archivedAt;
-    const eligible = (a) => a.courseId === course?.id && (a.correction || !archived && isWrittenTarget(course, a, settings));
+    const written = (a) => isWrittenTarget(course, a, settings);
+    const eligible = (a) => a.courseId === course?.id && (a.correction || !archived && written(a));
     const assessments = state.assessments.filter(eligible);
     const assessment = assessments.find((a) => a.id === view.assessmentId);
     const upper = course?.schemaMode === SCHEMA_MODES.UPPERSEC;
@@ -6441,7 +6522,8 @@ body.theme-dark .course-color-picker__preview {
       focus: () => (root.querySelector('[aria-invalid="true"]') || title).focus(),
       save: (before, next) => actions.commit((candidate) => {
         const target2 = candidate.assessments.find((a) => a.id === assessment.id && a.courseId === course.id);
-        if (!target2 || candidate.courses.find((c) => c.id === course.id)?.archivedAt !== course.archivedAt || !same(target2.correction || null, before)) throw Error("Die Leistung wurde zwischenzeitlich geändert. Bitte den Stand prüfen.");
+        const currentCourse = candidate.courses.find((c) => c.id === course.id);
+        if (!target2 || !currentCourse || currentCourse.archivedAt || !target2.correction && !isWrittenTarget(currentCourse, target2, getSettingsForCourse(currentCourse, candidate)) || !same(target2.correction || null, before)) throw Error("Die Leistung wurde zwischenzeitlich geändert. Bitte den Stand prüfen.");
         target2.correction = clone(next);
       })
     });
@@ -6475,7 +6557,7 @@ body.theme-dark .course-color-picker__preview {
     const examSelect = select(
       chooser,
       "Schriftliche Leistung",
-      [["", "Bitte auswählen"], ...assessments.map((a) => [a.id, a.title + " · " + (a.date || "ohne Datum")])],
+      [["", "Bitte auswählen"], ...assessments.map((a) => [a.id, a.title + (written(a) ? "" : " · bestehender Bogen ohne schriftliche Zuordnung") + " · " + (a.date || "ohne Datum")])],
       assessment?.id,
       async (id2) => {
         if (!await guarded(() => actions.navigate({ ...reset, courseId: course.id, assessmentId: id2 }))) examSelect.value = assessment?.id || "";
@@ -6534,6 +6616,7 @@ body.theme-dark .course-color-picker__preview {
       }
       const p = sheet.profile;
       el("h3", body, assessment.title + " · " + (phase || course.subject || course.name));
+      if (!archived && !written(assessment)) el("p", body, "Du kannst diesen Bogen weiter bearbeiten. Ohne aktive schriftliche Zuordnung kannst du keine Noten übernehmen.");
       el("p", body, profileName(p) + " · Fach " + (100 - p.languageWeight) + " % · Sprache " + p.languageWeight + " % · " + show2(p.step) + " BE je Schritt");
       const tabs = bar(body);
       if (!archived) for (const [mode, label] of [["setup", "Einrichten"], ["course", "Kursübersicht"], ["individual", "Einzelkorrektur"]]) {
@@ -6905,7 +6988,7 @@ body.theme-dark .course-color-picker__preview {
       return guarded(async () => {
         const pages = [], skipped = [];
         const items = mode === "history" ? [] : previewTransfer(actions.read(), assessment.id, list.map((s) => s.id)).items;
-        const excluded = new Set(items.filter((item) => item.reason).map((item) => item.studentId));
+        const excluded = new Set(items.filter((item) => !item.printEligible).map((item) => item.studentId));
         for (const s of list) {
           const row = rowFor(s.id), history = row.lastAccepted;
           if (mode === "history") {
@@ -17774,7 +17857,7 @@ body.theme-dark .course-color-picker__preview {
       let disposeCorrection = null;
       function canOpenCorrection(assessment) {
         const course = state.courses.find((c) => c.id === assessment.courseId);
-        return !!course && !course.archivedAt && (!!assessment.correction || isWrittenTarget(course, assessment, state.settings));
+        return !!course && !course.archivedAt && isWrittenTarget(course, assessment, state.settings);
       }
       function openCorrection(assessmentId) {
         const assessment = state.assessments.find((a) => a.id === assessmentId);
@@ -25577,7 +25660,18 @@ ${buildPrintHeaderCss()}
           const shortDate = date ? String(date.getDate()).padStart(2, "0") + "." + String(date.getMonth() + 1).padStart(2, "0") + "." : asm.date;
           const factor = String(asm.weight ?? 1).replace(".", ",");
           const detail = document.createElement("span");
-          detail.textContent = (shortDate ? " · " + shortDate : "") + " · ×" + factor;
+          detail.className = "gradesheet-assessment-details";
+          if (shortDate) {
+            const dateLabel = document.createElement("span");
+            dateLabel.className = "gradesheet-assessment-date";
+            dateLabel.textContent = shortDate;
+            detail.appendChild(dateLabel);
+          }
+          const weight = document.createElement("span");
+          weight.className = "gradesheet-assessment-factor";
+          weight.textContent = "×" + factor;
+          detail.appendChild(weight);
+          trigger.title = "Statistik öffnen · Gewichtung ×" + factor;
           trigger.setAttribute("aria-label", [spanTitle.textContent, shortDate, "Leistungsfaktor " + factor, "Statistik öffnen"].filter(Boolean).join(", "));
           trigger.appendChild(detail);
           th.appendChild(trigger);
@@ -25618,8 +25712,8 @@ ${buildPrintHeaderCss()}
             }
           }
           if (metadata.children.length) th.appendChild(metadata);
-          appendCorrectionAction(th, asm);
           if (mode === "manual" && peers.length > 1) appendMoveControls(th, asm, blockId, peers);
+          appendCorrectionAction(th, asm);
           return th;
         }
         function appendMoveControls(th, asm, blockId, peers) {
