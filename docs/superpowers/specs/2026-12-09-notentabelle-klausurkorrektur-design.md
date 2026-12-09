@@ -1,6 +1,6 @@
 # Semester, Notentabelle und Klausurkorrektur
 
-Entwurf zur Freigabe vom 9. Dezember 2026. Grundlage sind der lokale Entwicklungsstand ab `0008998`, die [To-do-Liste mit Quellen](../../TODO.md) und die erprobte Vorschau. Die Sprachmatrix und die Farben sind bestätigt. Die nachfolgenden Detailentscheidungen zum Schutz bestehender Daten und zur Übertragung sind Vorschläge. Die Vorschau enthält nur Beispieldaten.
+Am 9. Dezember 2026 einschließlich der ergänzenden Vorschläge freigegeben. Grundlage sind der lokale Entwicklungsstand ab `0008998`, die [To-do-Liste mit Quellen](../../TODO.md) und die erprobte Vorschau. Die Sprachmatrix und die Farben sind bestätigt. Die als Vorschläge gekennzeichneten Entscheidungen gehören zum freigegebenen Umfang. Die Vorschau enthält nur Beispieldaten.
 
 ## Ziel und gewählter Ansatz
 

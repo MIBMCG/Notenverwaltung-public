@@ -2,7 +2,7 @@
 
 Stand 9. Dezember 2026. Die Grundrichtung ist abgestimmt. Die Kästchen kennzeichnen die noch ausstehende Umsetzung. Reihenfolge der Arbeit: Semestergrenzen, Gewichtung, Statistik, Sortierung, offene Bewertungen, Klausurkorrektur.
 
-Das [Umsetzungskonzept mit Prüfkriterien und Sprachmatrix](superpowers/specs/2026-12-09-notentabelle-klausurkorrektur-design.md) liegt zur Freigabe vor.
+Das [Umsetzungskonzept mit Prüfkriterien und Sprachmatrix](superpowers/specs/2026-12-09-notentabelle-klausurkorrektur-design.md) ist seit dem 09.12.2026 freigegeben. Der [technische Einstieg](superpowers/plans/2026-12-09-semestergrenzen.md) verlinkt alle drei Teilpläne.
 
 ## Zeiträume
 
@@ -27,22 +27,22 @@ Beim Schuljahreswechsel die Jahreszahlen fortschreiben. Sek I unverändert lasse
 
 ## Klausuren korrigieren und individuelles Feedback drucken
 
-- [ ] Bereits angelegte schriftliche Leistungen im Klausurnotenrechner nach Kurs bzw. Klasse auswählen. Vorschlag für den umgekehrten Weg ist eine Schaltfläche „Korrigieren“ an der Leistung.
+- [ ] Bereits angelegte schriftliche Leistungen im Klausurnotenrechner nach Kurs bzw. Klasse auswählen. Den umgekehrten Weg über „Korrigieren“ an der Leistung anbieten.
 - [ ] Aufgaben und Teilaufgaben einmal mit erreichbaren Punkten erfassen. Gesamtpunktzahl und Notenschlüssel anzeigen.
 - [ ] Je Person die erreichten Teilpunkte eintragen und die fachliche Bewertung automatisch berechnen.
 - [x] Farbdarstellung im interaktiven Entwurf am 09.12.2026 bestätigt.
 - [ ] Die bestätigte Farbdarstellung in Kursübersicht und Einzelkorrektur übernehmen. Jedes BE-Feld aktualisiert sich bei der Eingabe anhand des erreichten Anteils an den maximalen BE dieser Aufgabe. Die Grenzen folgen dem gewählten Notenschlüssel. Unter 5 NP gilt Rot, ab 5 Orange, ab 7 Gelb, ab 10 Hellgrün und ab 13 Grün. Eine Legende zeigt die aktuellen Prozentgrenzen. Beim Überfahren des Feldes erscheint der erreichte Prozentsatz. Leere Felder bleiben neutral, ausdrücklich vergebene 0 BE werden rot angezeigt.
 - [ ] Zwischen aufgabenweiser Korrektur für den ganzen Kurs und Einzelansicht je Person wechseln. Beide Ansichten verwenden dieselben Eingaben. Leere Teilaufgaben sind noch offen, ausdrücklich vergebene null Punkte sind bewertet.
 - [ ] Sprachliche Darstellungsleistung automatisch als eigenen Bereich mit separater Note und 10 % Anteil anlegen. Die fachliche Leistung zählt 90 % innerhalb dieser Arbeit.
-- [ ] Gesamtnote berechnen und der richtigen Person in der verknüpften Leistung zuordnen. Als Vorschlag unvollständige Korrekturen als Entwurf behalten, bei Abschluss automatisch übertragen und vor dem Überschreiben bereits erfasster Noten warnen.
+- [ ] Gesamtnote berechnen und der richtigen Person in der verknüpften Leistung zuordnen. Unvollständige Korrekturen als Entwurf behalten, bei Abschluss automatisch übertragen und vor dem Überschreiben bereits erfasster Noten warnen.
 - [ ] Optionalen individuellen Kommentar erfassen. Druckbares Gutachten mit Punkten je Aufgabe, Bewertung, Sprache, Gesamtnote und Feedback anbieten.
 
-Als Orientierung dient das [Berliner Online-Klausurgutachten](https://berlin.klausurgutachten.de/). Der bisherige eigenständige Tabellenrechner könnte als Schnellrechner erhalten bleiben.
+Als Orientierung dient das [Berliner Online-Klausurgutachten](https://berlin.klausurgutachten.de/). Der bisherige eigenständige Tabellenrechner bleibt als Schnellrechner erhalten.
 
 ### Bewertungsprofile für Klausuren
 
 - [x] Berliner Vorgaben für Biologie, Chemie und Physik geprüft. Stand 09.12.2026.
-- [ ] Für diese Fächer in der Sek II das Berliner Profil vorauswählen. Die Anwendung ab Q1 ist ein Vorschlag. Spätestens ab Q3 gelten für Klausuren die Bewertungsmaßstäbe des Abiturs gemäß [§ 14 Abs. 6 VO-GO](https://schulgesetz-berlin.de/verordnung-ueber-die-gymnasiale-oberstufe-berlin/paragraph-14_lernerfolgskontrollen.php). Andere Fächer und Sek I gesondert behandeln.
+- [ ] Für diese Fächer in der Sek II ab Q1 das Berliner Profil vorauswählen. Spätestens ab Q3 gelten für Klausuren die Bewertungsmaßstäbe des Abiturs gemäß [§ 14 Abs. 6 VO-GO](https://schulgesetz-berlin.de/verordnung-ueber-die-gymnasiale-oberstufe-berlin/paragraph-14_lernerfolgskontrollen.php). Andere Fächer und Sek I gesondert behandeln.
 - [ ] Ganze BE vergeben. Alle fachlichen BE summieren und vor jeder Rundung die erreichte Mindestgrenze prüfen. Für 15 bis 0 NP gelten der Reihe nach 95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 33, 27, 20 und 0 Prozent. Grundlage sind [Nr. 20 Abs. 5](https://www.berlin.de/sen/bildung/schule/rechtsvorschriften/av-pruefungen.pdf#page=16) und [Anlage 3b Nr. 2.4 der AV Prüfungen](https://www.berlin.de/sen/bildung/schule/rechtsvorschriften/av-pruefungen.pdf#page=148), geändert am 17.07.2026.
 - [ ] Sprachliche Normen, Ausdruck und äußere Form als Beurteilungshilfe anbieten. Die Lehrkraft legt eine gemeinsame Sprachnote in NP fest. Fachliche Fehler nicht doppelt werten.
 - [x] Die optionale Sprachmatrix mit drei Kriterien und je sechs Rückmeldungen wurde am 09.12.2026 im Entwurf bestätigt.
@@ -53,3 +53,5 @@ Als Orientierung dient das [Berliner Online-Klausurgutachten](https://berlin.kla
 ## Geklärte Frage zu leeren Feldern
 
 Im lokalen Entwicklungsstand `0008998` zählt ein leeres Feld bei keinem der drei Status zum Durchschnitt. „Gültig“ ist auch die Vorauswahl für unberührte Felder. Wer eine Note löscht und die leere Eingabe speichert, entfernt ihren Wert. Ein reiner Wechsel auf „fehlt“ oder „entschuldigt“ erhält eine zuvor zulässige Note und nimmt sie aus der Rechnung. Eine ausdrücklich eingetragene gültige 0 in der Sek II zählt mit.
+
+**Besonderheit beim Wiederöffnen in Sek II.** Ist ein leerer Eintrag ausdrücklich mit „gültig“ gespeichert, kann die bisherige Datenbereinigung ihn beim Laden auf „fehlt“ setzen. Der Durchschnitt bleibt unverändert. Paket 5 korrigiert die Anzeige und erhält künftig die Unterscheidung. Bereits als „fehlt“ gespeicherte Fälle lassen sich rückwirkend nicht sicher unterscheiden und bleiben erhalten.
