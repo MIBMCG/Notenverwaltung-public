@@ -364,7 +364,12 @@ Fehlende oder entschuldigte Werte werden bei Berechnungen nicht als regulaere Le
 
 Im Tabellenkopf steht neben Titel und Datum der Faktor der Leistung, etwa ×2. Der Anteil der gesamten Kategorie an der Kursnote bleibt davon unabhängig. Ein Klick auf den Titel öffnet die Statistik mit Mittelwert, Median, Häufigkeiten und getrennten Anzahlen für offene, fehlende, entschuldigte und nicht vorgesehene Bewertungen. In Q4 gilt die persönliche Klausurzulassung.
 
-Mit **Spaltenfolge** lassen sich Leistungen innerhalb ihres Tabellenblocks nach Datum oder Titel in beiden Richtungen sortieren. Für eine eigene Folge die Spalten ziehen oder mit den Pfeilschaltflächen verschieben. Der Kurs merkt sich die Auswahl und die manuelle Folge. Vollständige Sicherungen enthalten beides. Die Berechnung bleibt gleich.
+Öffne im Kurs **Noten öffnen → Noteneingabe**. Über der Tabelle steht neben der Schülersuche das Feld **Spaltenfolge**.
+
+- **Datum ↑ / ↓** und **Titel A–Z / Z–A** sortieren die Leistungen innerhalb ihres Tabellenblocks.
+- **Manuell** zeigt die Pfeile **← →** und den Griff **⠿**, sobald im selben Block mindestens zwei Leistungen stehen. Klicke auf einen Pfeil oder ziehe den Griff auf die gewünschte Zielspalte. Ein Klick auf den Leistungsnamen öffnet die Statistik.
+
+Die Reihenfolge gilt innerhalb einer Kategorie und bei getrennten Halbjahrestabellen innerhalb des jeweiligen Halbjahrs. Die Übersicht **Gesamtes Schuljahr** bietet keine eigene Sortierung. Der Kurs merkt sich die Auswahl und die manuelle Folge. Vollständige Sicherungen enthalten beides. Die Berechnung bleibt gleich.
 
 ### 4.4 Notenberechnung
 
