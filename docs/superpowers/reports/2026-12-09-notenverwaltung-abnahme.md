@@ -29,3 +29,18 @@ Nur synthetische Daten. Touch wurde emuliert. Der Druck wurde über die PDF-Ausg
 - Alle 21 Paket- und Dokumentationstests bestanden.
 - Die Projektprüfung und der Abgleich der Befunde bestanden. Die ausgelieferte lokale HTML-Datei stimmt bytegenau mit dem Build überein.
 - Die lokalen Dokumentationslinks wurden geprüft. Externe Links waren nicht Teil dieses abschließenden Durchlaufs.
+
+## Nachprüfung der Bedienung und des Gutachtendrucks
+
+Die folgenden Ergebnisse ergänzen den ersten Prüfstand nach der Überarbeitung der Notentabelle und der Klausurkorrektur.
+
+- Die gesamte Kopfzelle lässt sich in der manuellen Reihenfolge ziehen. In Chrome wurden die Einfügelinie, die Vorschau, beide Scrollrichtungen, Abbruch, unzulässige Ziele und der anschließende Statistikklick geprüft. Bei einem künstlichen Sprung über mehr als 100 Pixel in einem einzigen Touch-Ereignis unterdrückte Chrome gelegentlich den nächsten Klick. Bei normalem Ziehen funktionierte auch der unmittelbar folgende Tipp.
+- In der Notentabelle und der Leistungsverwaltung erscheint „Korrigieren“ nur für schriftliche Leistungen. Frühere Bögen anderer Kategorien bleiben im Rechner zugänglich.
+- Die Einrichtung beginnt mit der ersten Aufgabe. Neue Einzelnoten werden auf ausdrücklichen Klick direkt übertragen. Beim Ersetzen einer Note und bei der Sammelübernahme gibt es eine Vorschau. Die Tests decken unter anderem unveränderte Stände, geändertes Feedback, Abbruch, Speicherfehler, eine nachträglich geänderte Tabellennote und die Sperre während der Vorschau ab.
+- Bei „Übernehmen und weiter“ waren nach erfolgreicher Speicherung die neue Person und das fokussierte erste BE-Feld sichtbar. Nach Abbruch der Überschreibwarnung kehrte der Fokus zurück. Geprüft wurden helle und dunkle Ansichten mit 320, 375, 1280 und 1360 CSS-Pixeln.
+- Die Druckprüfung umfasste ein gespeichertes PNG, die vorhandene und die fehlende Datei Logo.png sowie ein deaktiviertes Logo. In 16 PDFs mit zusammen 28 A4-Seiten wurden Einzelgutachten, Nachdruck, Sammeldruck und Sek I geprüft. Die 185 Sätze des langen Testkommentars blieben vollständig. Auf den Folgeseiten stand jeweils die richtige Person. Nach der Bedienänderung wurde der PDF-Satz mit gespeichertem PNG erneut geprüft.
+- Das Beispiel mit sechs Aufgaben, drei Sprachkriterien, Kommentar und Unterschriftszeile passt mit und ohne Logo auf eine A4-Seite. Ein weiterer Test mit 65 Aufgaben ergab drei Seiten mit 28, 29 und 8 Aufgaben. Summe und Gesamtnote erschienen am Ende.
+
+Alle Daten waren synthetisch. Geprüft wurde die PDF-Ausgabe von Chrome. Mobilbreiten und Touch wurden emuliert.
+
+Der abschließende Lauf bestand alle 1.675 Tests ohne Auslassungen. Auch die 21 Paket- und Dokumentationstests, die Syntaxprüfung, der bytegenaue HTML-Abgleich, die Prüfung des Befundregisters und der lokalen Dokumentationslinks bestanden.

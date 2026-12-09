@@ -40,6 +40,7 @@ test('Sammeldruck behält bestätigte Sek-I-Altbögen auch nach einem Kategoriew
   sheet.rows.push({...createRow(id),points:{a:2},comment:'Sicher gelöst'});
   applyTransfer(ctx.state,previewTransfer(ctx.state,item.id,[id]),'2026-12-09T12:00:00.000Z');
   item.categoryId=ctx.categoryIds.other;
+  ctx.state.settings.schoolProfile={name:'Schule & Campus',logoMode:'custom',logoDataUrl:'data:image/png;base64,iVBORw0KGgoAAAAA'};
   const globals={document,setTimeout,clearTimeout,window:{alert:assert.fail}};
   const {renderExamWorkspace}=loadEsmGraph('src/ui/exam-workspace.js',{globals}).exports;
   let html='';
@@ -48,6 +49,8 @@ test('Sammeldruck behält bestätigte Sek-I-Altbögen auch nach einem Kategoriew
   });
   await root._find(e=>e.tagName==='BUTTON' && e.textContent==='Sammeldruck').dispatch('click');
   assert.match(html,/Sicher gelöst/);
+  assert.match(html,/Schule &amp; Campus/);
+  assert.match(html,/src="data:image\/png;base64,iVBORw0KGgoAAAAA"/);
   assert.doesNotMatch(html,/Entwurf/);
   dispose();
 });
@@ -134,8 +137,10 @@ test('invalid BE cannot strand the editor via matrix, corrected zero survives vi
     commit:async fn=>fn(ctx.state),navigate:next=>{notice=next.notice;}
   });
   const click=text=>root._find(e=>e.tagName==='BUTTON' && e.textContent===text).dispatch('click');
-  await click('Als schriftliche Leistung einrichten');
-  await click('Aufgabe hinzufügen');
+  assert.equal(a.correction,undefined);
+  const max=root._find(e=>e.tagName==='INPUT' && e.parentNode.textContent==='Maximale BE');
+  assert.equal(max.value,'');
+  max.value='1';await max.dispatch('input');
   await click('Einrichtung übernehmen');
   await click('Einzelkorrektur');
   const points=root.querySelector('[data-task]');
@@ -152,8 +157,50 @@ test('invalid BE cannot strand the editor via matrix, corrected zero survives vi
   assert.equal(await editor.finish(),true);
   assert.equal(a.correction.rows[0].language,15);
   assert.equal(Object.keys(a.scores).length,0);
-  await click('Vollständige Noten übernehmen');
+  const transfer=click('Vollständige Noten übernehmen');
+  await new Promise(resolve=>setImmediate(resolve));
+  await click('Übernehmen');
+  await transfer;
   assert.match(notice,/1 Note/);
   assert.equal(a.scores[ctx.students[0].id].valueNumeric,1);
+  dispose();
+});
+
+test('new Sek I setup stays local until a single review action, final selection follows current inputs',async()=>{
+  const {document,root}=require('./harness/start-dom').createStartDocument();
+  const m=loadModules(),ctx=buildCourseState(m);
+  const a=addAssessment(m,ctx,{categoryId:ctx.categoryIds.written});
+  const globals={document,setTimeout,clearTimeout,window:{confirm:assert.fail,alert:assert.fail}};
+  const {renderExamWorkspace}=loadEsmGraph('src/ui/exam-workspace.js',{globals}).exports;
+  let editor;
+  const dispose=renderExamWorkspace(root,{courseId:ctx.course.id,assessmentId:a.id},{
+    read:()=>ctx.state,active:()=>true,register:e=>{editor=e;return ()=>{};},commit:async fn=>fn(ctx.state)
+  });
+  const button=text=>root._find(e=>e.tagName==='BUTTON' && e.textContent===text);
+  const field=label=>root._find(e=>['INPUT','SELECT'].includes(e.tagName) && e.parentNode.textContent.startsWith(label));
+  async function set(input,value){input.value=value;await input.dispatch(input.tagName==='SELECT'?'change':'input');}
+  assert.ok(editor.isClean());
+  assert.ok(!a.correction);
+  await set(field('Maximale BE'),'10');
+  await set(field('Sprache in %'),'10');
+  assert.equal(await editor.finish(),false);
+  assert.ok(button('Schema bestätigen und starten').classList.contains('primary'));
+  await button('Schema bestätigen und starten').dispatch('click');
+  assert.equal(a.correction.profile.reviewed,true);
+  await button('Einzelkorrektur').dispatch('click');
+  const points=root.querySelector('[data-task]');
+  points.validity={badInput:false};
+  await set(points,'8');
+  await set(field('Sprachnote'),'2');
+  const choice=field('Endnote festsetzen');
+  assert.equal(choice.value,'');
+  await set(choice,'2');
+  assert.ok(button('Übernehmen und weiter').classList.contains('primary'));
+  assert.equal(await editor.finish(),true);
+  assert.equal(a.correction.rows[0].decision.label,'2');
+  assert.equal(Object.keys(a.scores).length,0);
+  await set(points,'7');
+  assert.equal(choice.value,'');
+  assert.ok(!button('Übernehmen und weiter').classList.contains('primary'));
   dispose();
 });

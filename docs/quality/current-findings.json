@@ -4,7 +4,7 @@
     "algorithm": "sha256",
     "normalization": "UTF-8 text with CRLF and CR normalized to LF",
     "files": {
-      "Notenverwaltung.html": "240a7cec84cd87afd4e53cf7f9cb4c20984ae69aa3ba856d7d1aee1abc031681",
+      "Notenverwaltung.html": "adb7793acf181db11699ed33761e688b70ad9ef7bf70739ef826327c2f5964d3",
       "src/document.html": "0ddc5e4d268e94aced3fc18c9ebb45448a0c225c057e37499bd79f0c43d2225c",
       "src/domain/assessment-column-order.js": "89ca319d2b86b41adc2a1af01bbf90f1fe18d3806c2ebbb638610e889e4e9174",
       "src/domain/assessments.js": "a31ea1cfa9472120403512a8ed95801c28c67ed13c9cbae67465ec3d451c68c2",
@@ -36,7 +36,7 @@
       "src/infrastructure/storage.js": "7ce116042228a05907323a726ed03474faa78cf9c4d674b02a763d60edaf98fc",
       "src/legacy/application.js": "230fb106c2fe65c6c8ef4d1879586311ad8abf8ae80aeccac68672b3319238d2",
       "src/legacy/early-errors.js": "36fc884f619ecf1fb7067866a492050553950a63f88d1fe072ee724fba911a0e",
-      "src/styles/legacy.css": "0e6a98badb04036b5ace44f67cac7c7587aa5e2949f4e76ac9c8e9d3e6824f2a",
+      "src/styles/legacy.css": "e78a251fb91311dd7f9dda64de231fbd01cccf324959d24bc88048832682d6d3",
       "src/transfer/csv-decoding.js": "a4c4ea923c986d21ad0c4caabdb3639a004d379d89569e14f4bc7267e2ddf317",
       "src/transfer/csv-format.js": "a5a32acb2984e7c8518fbb645b51e0e1567b0d98f94520c4f2a2dea1846e37de",
       "src/transfer/csv-import-orchestrator.js": "fc39975a301d4df6bcdbf487a3b931945d8713648a75fd9a2947e0974e59ab7a",
@@ -53,8 +53,8 @@
       "src/ui/dashboard-data.js": "9094a4707dfcf45d3b1c08962d86f5fff917ef25a9f05dea2a0366a90cdf314c",
       "src/ui/dashboard-transition.js": "f8000897219e0a91c8f70dba943b109dea4ea79f18d483653599456bbc557952",
       "src/ui/exam-editor.js": "58db9569a13d93b42340ec7a0bf1d303b89447d9f153836b8dd5aa93c344815f",
-      "src/ui/exam-report.js": "572e97d82a84b59007f8a3206147d80c2c83cce2440aee40350ccc0337d9e9c3",
-      "src/ui/exam-workspace.js": "6c8cf386b44b7d72ab4d82bb2e82104901a7e057515005aa307bb254f7757d78",
+      "src/ui/exam-report.js": "3a992291838b03218c5a9df91e07275cd40d461c3b6e7f05042f1f08ebb63ebe",
+      "src/ui/exam-workspace.js": "3a2c0c9d21f271e645bdd830fdcd13f5261775d00ba6b0f15ab8c69c524183b9",
       "src/ui/persistence-boundary.js": "6278ec208b07d08b6466c5337a457ed49c148bbb98836029f0a4e30a932a78ca",
       "src/ui/recovery-dialog.js": "b367bfaf838e9e886910c69c1394b99ce8eceff283c147f6beb245982220bebe",
       "src/ui/state-commit.js": "6ade88a9e040b222f18e92e352fe1615a86e2309b85363e101b29a4da93b6b9c"

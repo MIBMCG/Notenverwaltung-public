@@ -33,6 +33,27 @@ test('report isolates people, escapes feedback and respects language release and
  sheet.profile.languageWeight=0;
  assert.doesNotMatch(reportPage(sheet,''),/Privater Text|Sprachnote/);
 });
+test('exam print uses only the configured school image and escapes names on every report',()=>{
+ const {reportPage,printDocument}=loadEsmGraph('src/ui/exam-report.js').exports;
+ const sheet={studentName:'A & B',courseName:'Kurs',assessmentTitle:'Test',date:'2026-12-01',
+   tasks:[{id:'a',title:'Teil <A>',max:4},{id:'b',title:'B',max:2}],points:{a:0,b:null},
+   profile:{kind:'sek1',languageWeight:0,thresholds:[95,0]},result:{total:0,max:6,final:null}};
+ const png='data:image/png;base64,iVBORw0KGgoAAAAA';
+ const page=profile=>reportPage(sheet,'Entwurf',['1','6'],profile);
+ const custom=page({name:'Schule <Nord>',logoMode:'custom',logoDataUrl:png});
+ const batch=printDocument([custom,custom]);
+ assert.equal(batch.split(png).length,3);
+ assert.match(custom,/Schule &lt;Nord&gt;/);
+ assert.match(custom,/01\.12\.2026/);
+ assert.match(custom,/Teil &lt;A&gt;/);
+ assert.match(custom,/Erfasste Summe/);
+ assert.match(custom,/Offen/);
+ assert.match(custom,/Unterschrift der Lehrkraft/);
+ assert.match(page({logoMode:'auto'}),/src="Logo.png"/);
+ assert.doesNotMatch(page({logoMode:'auto'}),/placeholder-logo/);
+ assert.doesNotMatch(page({logoMode:'none',logoDataUrl:png}),/<img/);
+ assert.doesNotMatch(page({logoMode:'custom',logoDataUrl:'https:\/\/example.org\/logo.png'}),/<img|example.org/);
+});
 test('workspace provides a mount point for the linked correction editor',()=>{
  assert.equal(typeof loadEsmGraph('src/ui/exam-workspace.js').exports.renderExamWorkspace,'function');
 });

@@ -180,6 +180,7 @@
     "tests/exam-integration.test.js",
     "tests/exam-marking.test.js",
     "tests/exam-sheet.test.js",
+    "tests/exam-transfer-ux.test.js",
     "tests/exam-transfer.test.js",
     "tests/exam-workspace.test.js",
     "tests/excel-export.test.js",
