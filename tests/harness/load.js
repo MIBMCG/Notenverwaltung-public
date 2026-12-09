@@ -166,6 +166,9 @@ function loadModules({
   vm.runInContext(bundleEsmGraph('src/infrastructure/session-coordinator.js', { globalName: '__session_exports' }), sandbox);
 
   const applicationSource = lines.join('\n');
+  // Isolated renderer tests use the same draft tracking as the full UiShell.
+  vm.runInContext('const draftValues = new WeakMap();\n' +
+    extractFunction(lines, 'draftValue') + '\n' + extractFunction(lines, 'trackDraftFields'), sandbox);
   const exitGuardStart = applicationSource.indexOf('    let observeUnsavedBeforeExit = null;');
   const exitGuardEnd = applicationSource.indexOf('    const sessionCoordinator = createSessionCoordinator({', exitGuardStart);
   const earlyExitGuard = exitGuardStart >= 0 && exitGuardEnd > exitGuardStart

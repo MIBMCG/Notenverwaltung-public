@@ -19,6 +19,7 @@ export function buildDashboardCards({ state, domain, grading, now = new Date() }
       : normalizeText(grading.formatCourseTermLabel(term, course, settings));
     const studentCount = new Set(
       course.enrollments
+        .filter(enrollment => enrollment && enrollment.withdrawn !== true)
         .map(enrollment => enrollment && enrollment.studentId)
         .filter(studentId => existingStudentIds.has(studentId))
     ).size;

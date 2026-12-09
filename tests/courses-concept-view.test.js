@@ -202,6 +202,8 @@ test('Tastaturwechsel behält ungespeicherte Stichtage im selben Kurseditor', as
   await students.dispatch('keydown', { key: 'Home' });
   assert.equal(general.getAttribute('aria-selected'), 'true');
   assert.equal(cutoffDate.value, '2026-01-31', 'Bereichswechsel darf den noch nicht gespeicherten Stichtag nicht verwerfen');
+  await app.root.querySelector('.header-lock').dispatch('click');
+  assert.match(app.root.textContent, /Die letzte Eingabe wurde nicht gespeichert/);
 });
 
 test('der Bewertungsbereich zeigt den vollständigen Sek-II-Kontext und behält einen unvollständigen Entwurf beim Bereichswechsel', async () => {

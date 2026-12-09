@@ -303,7 +303,7 @@ test('R02: a complete archived snapshot with no categories or assessments remain
   assert.deepEqual(serializable(result.assessments), []);
 });
 
-test('M26: migration clears every non-valid Sek-I score and preserves valid scores', () => {
+test('M26: migration clears invalid retained values and preserves valid Sek-I labels', () => {
   const { legacy } = loadPair(126);
   const state = legacy.createEmptyState();
   const categoryId = state.settings.categories[0].id;
@@ -344,13 +344,14 @@ test('M26: migration clears every non-valid Sek-I score and preserves valid scor
     valueRaw: '12', status: legacy.SCORE_STATUS.VALID, valueNumeric: 12
   });
 
-  const result = normalizePair(state, 126).modernResult;
+  const pair = loadPair(126);
+  const result = pair.modern.ensureStateShape(serializable(state), now, pair.termServices);
   const scoreFor = id => result.assessments.find(assessment => assessment.id === id).scores.student_m26;
   assert.deepEqual(serializable(scoreFor('assessment_m26_missing')), {
     valueRaw: null, status: 'missing', valueNumeric: null
   });
   assert.deepEqual(serializable(scoreFor('assessment_m26_excused')), {
-    valueRaw: null, status: 'excused', valueNumeric: null
+    valueRaw: '2', status: 'excused', valueNumeric: null
   });
   assert.deepEqual(serializable(scoreFor('assessment_m26_invalid')), {
     valueRaw: null, status: 'invalid', valueNumeric: null

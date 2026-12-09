@@ -5,10 +5,10 @@ const assert = require('node:assert/strict');
 const { loadEsmGraph } = require('./harness/load-esm-graph.js');
 
 const names = ['parseCsvTransferContextFields', 'validateCsvCourseContextConsistency',
-  'csvCourseContextMatches', 'validateCsvStudentIdentity', 'findCompatibleCsvStudent'];
+  'csvCourseContextMatches', 'comparableStudentBirthDate', 'validateCsvStudentIdentity', 'findCompatibleCsvStudent'];
 const plain = value => JSON.parse(JSON.stringify(value));
 
-test('CSV rule module exposes only the five existing rules without browser effects', () => {
+test('CSV rule module exposes its comparison and validation functions without browser effects', () => {
   const window = {};
   const { exports: r, sandbox } = loadEsmGraph('src/transfer/csv-import-rules.js', { globals: { window } });
   assert.deepEqual(Object.keys(r).sort(), names.slice().sort());

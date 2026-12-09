@@ -100,6 +100,34 @@ test('structured backup file replaces the persisted state only after both confir
 });
 
 for (const protection of ['V1', 'V2']) {
+  test(`deleting the predecessor allows immediate ${protection} save, backup and restore`, async () => {
+    const source = await loadDashboardUi();
+    const data = createState(source.DomainModel, 'Vorjahr');
+    const old = data.courses[0];
+    const next = source.DomainModel.createCourse({ id: 'next', name: 'Folgekurs' });
+    next.carriedForwardFromCourseId = old.id;
+    data.courses.push(next);
+    source.DomainModel.archiveCourse(data, old.id, 'school-year-change', {});
+    await source.Storage.saveState(data);
+    if (protection === 'V2') {
+      const prepared = await source.Storage.prepareRecoveryEnrollment({ password: source.password });
+      await source.Storage.confirmPreparedProtection(prepared.token, prepared.recoveryCode);
+      await source.Storage.commitPreparedProtection(prepared.token);
+    }
+    assert.equal(source.DomainModel.restoreCourse(data, old.id), true);
+    source.DomainModel.removeCourseFromState(data, old.id);
+    await source.Storage.saveState(data);
+    const text = protection === 'V2'
+      ? await source.Storage.encryptForBackup(JSON.stringify(data))
+      : await source.Storage.exportStateEncrypted(source.password, data);
+    const target = await createImportHarness();
+    target.setDialogs({ passwords: [source.password], confirms: [true, true] });
+    await target.importFile({ name: 'Folgekurs.enc.json', text });
+    assert.equal(target.confirmations.length, 2, target.alerts.join('\n'));
+    const restored = await target.loadedState();
+    assert.deepEqual(Array.from(restored.courses, c => [c.id, c.carriedForwardFromCourseId]), [['next', null]]);
+  });
+
   test(`C1: ${protection} file restores global and course-specific Q4 category IDs after reopening`, async () => {
     const source = await loadDashboardUi();
     const data = createState(source.DomainModel, 'Q4');

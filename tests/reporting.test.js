@@ -776,6 +776,7 @@ function loadIndividualAllTermsPdfConsumer(modules, state) {
   const print = createPdfPrintWindow();
   Object.assign(modules.sandbox, {
     state,
+    openReportWindow: () => print.window.open(),
     window: print.window,
     alert(message) { throw new Error(message); },
     deriveTermFromDateValue: () => '2025-H2',
@@ -822,6 +823,7 @@ function loadMassAllTermsPdfConsumer(modules, state, course, student, options = 
   assert.ok(start >= 0 && end > start, 'der vollständige Massendruck-Consumer wurde nicht gefunden');
   Object.assign(modules.sandbox, {
     state,
+    openReportWindow: () => print.window.open(),
     window: print.window,
     alert(message) { throw new Error(message); },
     updateTermsInDropdown() {},
@@ -2786,5 +2788,77 @@ test('M31 review remediation: the teacher-only manual warning is absent from stu
     extractFunction(lines, 'formatCsvTransferContextFields')
   ]) {
     assert.doesNotMatch(source, /manualDecisionWarning|Fachlicher Warnhinweis/);
+  }
+});
+
+test('Review 3: Beide Druckwege blenden zurückbehaltene Einzelnoten bei inaktivem Status aus', () => {
+  const modules = loadModules();
+  const ctx = buildCourseState(modules);
+  for (const [raw, status] of [['6', 'excused'], ['5', 'missing'], ['ungueltiger-altwert', 'valid']]) {
+    const asm = addAssessment(modules, ctx, { term: '2025-H1', categoryId: ctx.categoryIds.oral, title: status });
+    setScore(modules, asm, ctx.students[0].id, raw, status);
+  }
+  for (const term of ['2025-H1', null]) {
+    for (const html of bothPrintedReports(modules, ctx, term)) {
+      assert.match(html, /excused/);
+      assert.match(html, /missing/);
+      assert.doesNotMatch(html, /<td>(?:[56]|ungueltiger-altwert)<\/td>/);
+    }
+  }
+});
+
+test('Review 13: XLSX behält Einzelnoten und verwendet eigene Zuordnungen für Durchschnitte', async () => {
+  const modules = loadModules();
+  const ctx = buildCourseState(modules, { studentCount: 1 });
+  Object.assign(ctx.state.settings.gradeMapping, { '2': 2.3, '2+': 2.1 });
+  for (const raw of ['2', '2+']) {
+    const asm = addAssessment(modules, ctx, { title: 'Note ' + raw, categoryId: ctx.categoryIds.oral });
+    setScore(modules, asm, ctx.students[0].id, raw);
+  }
+  let blob;
+  await loadExcelExporter(modules, ctx.state, content => { blob = content; })([ctx.course]);
+  const sheet = (await readXlsxWorkbook(blob)).sheets[0];
+  const headers = sheet.rows.find(row => row && row.includes('Ø Gesamt'));
+  const student = findWorkbookRow(sheet, 'Testperson1, Vorname1');
+  for (const value of [2, '2+']) {
+    const index = headers.findIndex(header => String(header).split('\n')[0] === 'Note ' + value);
+    assert.notEqual(index, -1, JSON.stringify(headers));
+    assert.equal(student.values[index], value);
+  }
+  assert.equal(student.values[headers.indexOf('Ø Gesamt')], 2.2);
+});
+
+test('Review 4: Austritt, Archivierung und Backup bewahren den persönlichen Q4-Rechenwert', async () => {
+  const { loadDashboardUi } = require('./harness/dashboard-app');
+  const modules = loadModules();
+  const ctx = buildCourseState(modules, {studentCount: 1, schemaMode: 'uppersec'});
+  const student = ctx.students[0], term = '2025-H2';
+  ctx.course.upperSecContext = { courseType: 'basic', qualificationYear: 'q3-q4' };
+  modules.DomainModel.setWrittenExamSubjectQ4(ctx.state, ctx.course.id, student.id, true);
+  for (const [categoryId, raw] of [[ctx.categoryIds.written, '15'], [ctx.categoryIds.oral, '3']]) {
+    const assessment = addAssessment(modules, ctx, {title: raw, term, categoryId});
+    setScore(modules, assessment, student.id, raw);
+  }
+  const app = await loadDashboardUi({ state: ctx.state });
+  app.sandbox.window.confirm = () => true;
+  await app.UiShell.init('app');
+  const button = text => app.root.querySelectorAll('button').find(item => item.textContent.trim() === text);
+  await button('Kurse').dispatch('click');
+  await app.root.querySelectorAll('[data-role="edit"]')[0].dispatch('click');
+  await button('aus Kurs entfernen').dispatch('click');
+  let state = await app.Storage.loadState();
+  assert.equal(modules.DomainModel.listEnrollmentsForCourse(state, ctx.course.id).length, 0);
+  for (const archived of [false, true]) {
+    if (archived) modules.DomainModel.archiveCourse(state, ctx.course.id, 'manual');
+    const password = 'Synthetic-history-password';
+    const backup = await modules.Storage.exportStateEncrypted(password, state);
+    state = modules.DomainModel.ensureStateShape(await modules.Storage.importStateEncryptedFromText(backup, password));
+    const course = modules.DomainModel.listStudentReportCourses(state, student.id)[0];
+    assert.equal(course.id, ctx.course.id);
+    assert.equal(modules.DomainModel.findEnrollment(course, student.id).writtenExamSubjectQ4, true);
+    for (const html of bothPrintedReports(modules, {state, course, students: [student]}, term)) {
+      assert.match(html, /Rechenwert: 9.00/);
+      assert.match(html, /Klausur vorgesehen/);
+    }
   }
 });

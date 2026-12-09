@@ -6,6 +6,7 @@ import {
 import { isCanonicalTerm, normalizeAssessmentTerm } from './assessments.js';
 import { normalizeCourseSymbol } from './course-symbols.js';
 import { normalizeCourseCardHue } from './course-colors.js';
+import { isValidRawForCourse } from './grading.js';
 import { parseAssessmentDateValue } from './terms.js';
 import {
   courseImportScope, normalizeArchiveHistory, normalizeArchiveRetentionUntil, normalizeArchiveNote,
@@ -563,7 +564,9 @@ export function ensureStateShape(raw, now, termServices) {
               : SCORE_STATUS.MISSING;
           }
           if (score.status !== SCORE_STATUS.VALID) {
-            score.valueRaw = null;
+            const reversible = (score.status === SCORE_STATUS.MISSING || score.status === SCORE_STATUS.EXCUSED) &&
+              isValidRawForCourse(score.valueRaw, scoreCourse, termServices.getSettingsForCourse(scoreCourse, raw));
+            if (!reversible) score.valueRaw = null;
             score.valueNumeric = null;
             continue;
           }

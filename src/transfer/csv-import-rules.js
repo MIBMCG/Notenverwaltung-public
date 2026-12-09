@@ -1,4 +1,9 @@
 import { SCHEMA_MODES, UPPERSEC_COURSE_TYPES, QUALIFICATION_YEARS } from '../domain/state.js';
+import { normalizeCsvDate } from './csv-format.js';
+
+export function comparableStudentBirthDate(value) {
+  return normalizeCsvDate(value) || String(value || '').trim();
+}
 
 export function parseCsvTransferContextFields(fields) {
   const values = Array.isArray(fields) ? fields.map(value => String(value || '').trim()) : [];
@@ -96,7 +101,7 @@ export function validateCsvStudentIdentity(student, values) {
   const identityFields = [
     { key: 'lastName', label: 'Nachname', normalize: value => String(value || '').trim().toLowerCase() },
     { key: 'firstName', label: 'Vorname', normalize: value => String(value || '').trim().toLowerCase() },
-    { key: 'birthDate', label: 'Geburtsdatum', normalize: value => String(value || '').trim() }
+    { key: 'birthDate', label: 'Geburtsdatum', normalize: comparableStudentBirthDate }
   ];
   const conflicts = [];
   for (const field of identityFields) {

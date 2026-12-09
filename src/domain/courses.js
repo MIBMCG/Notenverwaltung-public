@@ -99,7 +99,7 @@ export function findCourseById(state, courseId) {
 
 export function listEnrollmentsForCourse(state, courseId) {
   const course = findCourseById(state, courseId);
-  return course ? course.enrollments : [];
+  return course ? (course.enrollments || []).filter(enrollment => enrollment && enrollment.withdrawn !== true) : [];
 }
 
 export function findEnrollment(stateOrCourse, courseIdOrStudentId, maybeStudentId) {
@@ -124,7 +124,7 @@ export function setWrittenExamSubjectQ4(state, courseId, studentId, value) {
     throw new Error('Die Kennzeichnung muss Ja oder Nein sein.');
   }
   const enrollment = findEnrollment(course, studentId);
-  if (!enrollment) throw new Error('Die Person ist nicht in diesem Kurs eingeschrieben.');
+  if (!enrollment || enrollment.withdrawn === true) throw new Error('Die Person ist nicht in diesem Kurs eingeschrieben.');
   enrollment.writtenExamSubjectQ4 = value;
   return value;
 }
@@ -142,8 +142,14 @@ export function resolveQualificationPhase(course, term) {
 export function enrollStudentInCourse(state, courseId, studentId, subgroup = null, homeClassAtEnrollment = null) {
   const course = findCourseById(state, courseId);
   if (!course) return false;
-  const already = course.enrollments.some(e => e.studentId === studentId);
-  if (!already) {
+  const existing = findEnrollment(course, studentId);
+  if (existing && existing.withdrawn === true) {
+    delete existing.withdrawn;
+    if (subgroup) existing.subgroup = subgroup;
+    if (homeClassAtEnrollment) existing.homeClassAtEnrollment = homeClassAtEnrollment;
+    return true;
+  }
+  if (!existing) {
     const student = findById(state.students, studentId);
     course.enrollments.push(createEnrollment({
       studentId,
@@ -358,7 +364,7 @@ export function createSuccessorCourseCandidate(oldCourse, targetYear, successorP
     upperSecContext: successorContext
   });
   if (oldCourse.categoryRoles) successor.categoryRoles = { ...oldCourse.categoryRoles };
-  successor.enrollments = (oldCourse.enrollments || []).map(enrollment => createEnrollment({
+  successor.enrollments = (oldCourse.enrollments || []).filter(e => e.withdrawn !== true).map(enrollment => createEnrollment({
     studentId: enrollment.studentId,
     subgroup: enrollment.subgroup || null,
     homeClassAtEnrollment: enrollment.homeClassAtEnrollment || null,
@@ -510,6 +516,9 @@ export function removeCourseFromState(state, courseId) {
   if (state.lastGradesheetCourseId === courseId) state.lastGradesheetCourseId = null;
   // Kurs entfernen
   state.courses = state.courses.filter(c => c.id !== courseId);
+  for (const course of state.courses) {
+    if (course.carriedForwardFromCourseId === courseId) course.carriedForwardFromCourseId = null;
+  }
   // Alle zugehörigen Leistungen entfernen
   state.assessments = state.assessments.filter(a => a.courseId !== courseId);
 }

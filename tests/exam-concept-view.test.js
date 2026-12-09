@@ -66,7 +66,7 @@ test('der echte Rechner gliedert Schema, Stufenkarten und geschlossene Prozentgr
     const panel = stage(app, stageId);
     const maxId = `exam-${stageId}-max-points`;
     const profileId = `exam-${stageId}-profile`;
-    assert.equal(findLabel(panel, 'Maximalpunkte').getAttribute('for'), maxId);
+    assert.equal(findLabel(panel, 'Maximalpunkte (ganze Zahl von 1 bis 10.000)').getAttribute('for'), maxId);
     assert.equal(findLabel(panel, 'Profil').getAttribute('for'), profileId);
     assert.equal(findByAttribute(panel, 'id', maxId).value, '50');
     assert.equal(findByAttribute(panel, 'id', maxId).min, '1');
@@ -155,7 +155,7 @@ test('beide Stufen zeigen Fehler der vorhandenen Eingabeprüfung im zugehörigen
   const sekIMax = findByAttribute(app.root, 'id', 'exam-sek1-max-points');
   sekIMax.value = '0';
   await findButton(stage(app, 'sek1'), 'Tabelle berechnen (Sek I)').dispatch('click');
-  assert.match(findByAttribute(app.root, 'id', 'exam-sek1-result').textContent, /gültige Maximalpunktzahl/);
+  assert.match(findByAttribute(app.root, 'id', 'exam-sek1-result').textContent, /ganze Maximalpunktzahl von 1 bis 10.000/);
 
   sekIMax.value = '10';
   thresholdInput(app, 'Prozentgrenze für Note 1+ in Sek I').value = '';

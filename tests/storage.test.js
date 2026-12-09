@@ -759,7 +759,7 @@ test('M21/D6: locking during an in-flight derivation aborts the save and prevent
   assert.equal(derivations, 3, 'die neue Sitzung muss ihren eigenen Cache verwenden');
 });
 
-test('M21: beforeunload invalidates the active local key cache', async () => {
+test('M21: pagehide invalidates the active local key cache', async () => {
   const storage = localStorageStub();
   const writer = (await openStorageSession({ storage, password: PASSWORD }));
   await writer.Storage.enableEncryption(PASSWORD, seededState(writer));
@@ -775,12 +775,12 @@ test('M21: beforeunload invalidates the active local key cache', async () => {
   assert.equal(counter.count(), 1);
   assert.equal(modules.Storage.__testHasSessionKeyCache(), true, 'Load muss den Test-Cache befuellen');
 
-  modules.sandbox.window.dispatchEvent(new Event('beforeunload'));
+  modules.sandbox.window.dispatchEvent(new Event('pagehide'));
   assert.equal(modules.Storage.hasSessionPassword(), false);
   assert.equal(
     modules.Storage.__testHasSessionKeyCache(),
     false,
-    'beforeunload muss den privaten Cache direkt freigeben'
+    'pagehide muss den privaten Cache direkt freigeben'
   );
   await assert.rejects(() => modules.Storage.saveState(seededState(modules)), { code: 'SESSION_NOT_OWNER' });
   await modules.sessionCoordinator.acquire();
@@ -1309,7 +1309,7 @@ test('D6: every rollback mutation failure stays visible as a distinct storage er
   }
 });
 
-test('D6: lock, unlock, inactivity, and beforeunload stop an in-flight save before storage writes', async t => {
+test('D6: lock, unlock, inactivity, and pagehide stop an in-flight save before storage writes', async t => {
   const cases = [
     ['manual lock', async modules => { modules.Storage.lockSession(); }],
     ['lock and unlock', async modules => {
@@ -1317,8 +1317,8 @@ test('D6: lock, unlock, inactivity, and beforeunload stop an in-flight save befo
       await modules.sessionCoordinator.acquire();
       await modules.Storage.loadState();
     }],
-    ['beforeunload', async modules => {
-      modules.sandbox.window.dispatchEvent(new Event('beforeunload'));
+    ['pagehide', async modules => {
+      modules.sandbox.window.dispatchEvent(new Event('pagehide'));
     }],
     ['inactivity timeout', async (_modules, timer) => { timer(); }]
   ];

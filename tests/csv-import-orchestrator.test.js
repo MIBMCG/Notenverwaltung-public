@@ -10,6 +10,37 @@ const HEADER_12 = `${HEADER_8};Schema;Kursart;Qualifikationsabschnitt;3. Pruefun
 const HEADER_14 = `${HEADER_12};Stammklasse;CSV-Schutz`;
 const clone = value => JSON.parse(JSON.stringify(value));
 
+test('ID-free CSV with explicit course classes keeps the same separate enrollments in either order', () => {
+  const { modules, orchestrator } = createSubject();
+  const header = HEADER_12 + ';Stammklasse';
+  const rows = [';Bio;Biologie;8a;one;Muster;Mia;;Sek I;;;;8c',
+    ';Bio;Biologie;8b;two;Beispiel;Ben;;Sek I;;;;8d'];
+  for (const order of [rows, rows.slice().reverse()]) {
+    const csv = [header, ...order].join('\n');
+    const result = orchestrator.prepareCsvImport(csv, modules.DomainModel.createEmptyState());
+    assert.deepEqual(clone(result.errors), []);
+    assert.deepEqual(clone(result.importCandidate.courses.map(course => [course.classLabel,
+      course.enrollments.map(item => result.importCandidate.students.find(s => s.id === item.studentId).importKey)
+    ]).sort()), [['8a', ['one']], ['8b', ['two']]]);
+    assert.equal(orchestrator.prepareCsvImport(csv, result.importCandidate).createdCourses, 0);
+  }
+});
+
+test('own 14-column CSV with German birth date recognizes the original student and rejects another birthday', () => {
+  const { modules, orchestrator } = createSubject();
+  const base = modules.DomainModel.createEmptyState();
+  base.students.push(modules.DomainModel.createStudent({ id: 'key', firstName: 'Mia', lastName: 'Muster', birthDate: '03.04.2010' }));
+  const prepare = date => orchestrator.prepareCsvImport([HEADER_14,
+    'bio;Bio;Biologie;8a;key;Muster;Mia;' + date + ';Sek I;;;;8c;nv1:0'].join('\n'), base);
+  for (const date of ['03.04.2010', '2010-04-03']) {
+    const result = prepare(date);
+    assert.deepEqual(clone(result.errors), []);
+    assert.equal(result.importCandidate.courses[0].enrollments[0].studentId, 'key');
+    assert.equal(result.createdStudents, 0);
+  }
+  assert.ok(prepare('04.04.2010').errors.some(error => error.fatal));
+});
+
 test('explicit identity fallback prefers a complete matching birth date over an incomplete namesake', () => {
   const { modules, orchestrator } = createSubject();
   const base = modules.DomainModel.createEmptyState();

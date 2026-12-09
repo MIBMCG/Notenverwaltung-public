@@ -54,7 +54,7 @@ function addAssessment(modules, state, course, { id, title, scores = {} }) {
   return assessment;
 }
 
-async function statisticsFixture({ debug = false, customMinusAtFour = false } = {}) {
+async function statisticsFixture({ debug = false, customMinusAtFour = false, q4Written = null } = {}) {
   const DateImpl = fixedDate('2026-03-15');
   const probe = await loadDashboardUi({ dateImpl: DateImpl });
   const state = probe.DomainModel.createEmptyState();
@@ -108,6 +108,12 @@ async function statisticsFixture({ debug = false, customMinusAtFour = false } = 
       [hilbert.id]: '5'
     }
   });
+  if (q4Written) {
+    upperCourse.upperSecContext.qualificationYear = 'q3-q4';
+    const exam = state.assessments.find(item => item.id === 'stats-upper-assessment');
+    exam.categoryId = state.settings.categoryRoles.upperSecWrittenCategoryId;
+    for (const id of q4Written) probe.DomainModel.setWrittenExamSubjectQ4(state, upperCourse.id, id, true);
+  }
   addAssessment(probe, state, archivedCourse, {
     id: 'stats-archived-assessment', title: 'Altleistung', scores: { [ada.id]: '6' }
   });
@@ -450,4 +456,19 @@ test('Debug-Schutz bleibt erhalten und Sperren verwirft die lokale Statistik-Aus
   assert.equal(statsTab(app.root, 'overview').getAttribute('aria-selected'), 'true');
   assert.equal(statsPanel(app.root, 'overview').hidden, false);
   assert.equal(statsPanel(app.root, 'details').hidden, true);
+});
+
+test('Review 14: Q4-Einzelstatistik zählt nur zugelassene Personen einschließlich gültiger Nullpunkte', async () => {
+  for (const [written, expected] of [[['stats-euler'], /Anzahl: 1 .*Mittelwert: 12[.,]00 .*Median: 12[.,]00/],
+      [['stats-euler', 'stats-gauss'], /Anzahl: 2 .*Mittelwert: 6[.,]00 .*Median: 6[.,]00/]]) {
+    const { app, upperCourse } = await statisticsFixture({ q4Written: written });
+    await statsTab(app.root, 'details').dispatch('click');
+    const selector = findByAttribute(app.root, 'id', 'stats-detail-course');
+    selector.value = upperCourse.id;
+    await selector.dispatch('change');
+    const panel = statsPanel(app.root, 'details');
+    const toggle = panel.querySelector('button.stats-assessment-toggle');
+    await toggle.dispatch('click');
+    assert.match(findByAttribute(panel, 'id', toggle.getAttribute('aria-controls')).textContent, expected);
+  }
 });

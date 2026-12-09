@@ -258,3 +258,25 @@ test('eine Person ohne Berichtskurs bleibt als vorhandene Leerseite im Sammelber
   assert.match(printedHtml, /Dieser Schüler ist in keinem Kurs eingeschrieben\./,
     'die bestehende informative Berichtseite darf nicht übersprungen werden');
 });
+
+for (const lockType of ['manuell', 'automatisch']) {
+  test('Sperren schließt Einzel- und Sammeldruckfenster (' + lockType + ')', async () => {
+    const { app } = await reportScopeApp();
+    const reports = [];
+    app.sandbox.window.open = () => {
+      const report = { closed: false, close() { this.closed = true; }, focus() {}, print() {},
+        document: { images: [], open() {}, write(html) { this.html = html; }, close() {} } };
+      reports.push(report);
+      return report;
+    };
+    await findByText(app.root, 'PDF für alle angezeigten Schüler drucken').dispatch('click');
+    const row = findByAttribute(app.root, 'data-student-id', 'scope-ada');
+    await findByText(row, 'Details').dispatch('click');
+    await findByText(app.document.body, '📄 PDF Notenübersicht drucken').dispatch('click');
+    assert.equal(reports.length, 2);
+    for (const report of reports) assert.match(report.document.html, /Alpha/);
+    if (lockType === 'manuell') await app.root.querySelector('.header-lock').dispatch('click');
+    else await app.Storage.lockSession();
+    assert.ok(reports.every(report => report.closed));
+  });
+}

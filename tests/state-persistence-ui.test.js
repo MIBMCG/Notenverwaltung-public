@@ -143,8 +143,9 @@ test('R06: unenrolling with QuotaExceededError keeps enrollment retryable and pr
   await byButtonText(app.root, 'aus Kurs entfernen').dispatch('click');
   const persistedAfterRetry = await app.Storage.loadState();
   const storedCourseAfterRetry = persistedAfterRetry.courses.find(candidate => candidate.id === course.id);
-  assert.equal(storedCourseAfterRetry.enrollments.some(enrollment => enrollment.studentId === student.id), false,
+  assert.equal(app.DomainModel.listEnrollmentsForCourse(persistedAfterRetry, course.id).some(enrollment => enrollment.studentId === student.id), false,
     'retry removes the enrollment after persistence succeeds');
+  assert.ok(app.DomainModel.listStudentReportCourses(persistedAfterRetry, student.id).some(item => item.id === course.id));
   assert.ok(persistedAfterRetry.students.some(candidate => candidate.id === student.id),
     'unenrollment does not delete the person');
   const retainedScore = persistedAfterRetry.assessments.find(candidate => candidate.id === assessment.id).scores[student.id];

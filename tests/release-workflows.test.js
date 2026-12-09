@@ -60,6 +60,68 @@ function scoreOf(state, studentId, index = 1) {
   return state.assessments[index].scores[studentId]?.valueRaw;
 }
 
+test('full local storage offers the authenticated original as a restorable encrypted download', async () => {
+  const { state, course } = buildStartupCourse();
+  // A legacy state without the new settings grows when the UI normalizes it.
+  delete state.settings.halfYearSettings;
+  delete state.settings.weightTemplates;
+  const app = await loadGeneratedDashboardUi({ artifact: await builtArtifact(), state });
+  const original = app.storage.getItem(PAYLOAD_KEY);
+  const put = app.storage.setItem.bind(app.storage);
+  app.storage.setItem = (key, value) => {
+    if (key === PAYLOAD_KEY && value.length > original.length) throw new DOMException('Full', 'QuotaExceededError');
+    put(key, value);
+  };
+  await app.start();
+  assert.match(app.root.textContent, /Speicherplatz/);
+  assert.equal(app.Storage.hasSessionPassword(), false);
+  const download = findByText(app.root, 'Verschlüsselten Originalbestand sichern');
+  await download.dispatch('click');
+  assert.equal(app.downloads.length, 1);
+  const backup = await app.downloads[0].blob.text();
+  assert.equal(JSON.parse(backup).payload, original);
+  const restored = await app.Storage.importStateEncryptedFromText(backup, app.password);
+  assert.equal(restored.courses[0].id, course.id);
+  assert.deepEqual(plain(restored), plain(state));
+  assert.equal(app.storage.getItem(PAYLOAD_KEY), original);
+  const portable = findByText(app.root, 'Backup für den Import sichern');
+  assert.ok(portable, 'an older original may require normalization before strict import');
+  await portable.dispatch('click');
+  const target = await loadGeneratedDashboardUi({ artifact: await builtArtifact() });
+  await target.start();
+  await transferView(target);
+  target.sandbox.window.confirm = () => true;
+  await installFileReader(target)(await app.downloads[1].blob.text());
+  const imported = await target.Storage.loadCurrentSessionState();
+  assert.equal(imported.courses[0].id, course.id);
+  assert.equal(imported.students[0].id, state.students[0].id);
+  assert.ok(Array.isArray(imported.settings.weightTemplates));
+});
+
+function buildStartupCourse() {
+  return require('./harness/fixtures').buildCourseState(loadModules(), { studentCount: 1 });
+}
+
+for (const protection of ['V1', 'V2']) test('a deliberately reset ' + protection + ' state stays empty after a cold start', async () => {
+  const artifact = await builtArtifact();
+  const first = await loadGeneratedDashboardUi({ artifact, state: buildStartupCourse().state });
+  await first.start();
+  if (protection === 'V2') {
+    const draft = await first.Storage.prepareRecoveryEnrollment({ password: first.password });
+    await first.Storage.confirmPreparedProtection(draft.token, draft.recoveryCode);
+    await first.Storage.commitPreparedProtection(draft.token);
+    const original = first.Storage.getConfirmedEncryptedBackup();
+    assert.equal(original, first.storage.getItem(PAYLOAD_KEY));
+    assert.equal((await first.Storage.importStateEncryptedWithRecovery(original, draft.recoveryCode)).courses.length, 1);
+  }
+  await first.Storage.resetState();
+  await first.Storage.lockSession();
+  const next = await loadGeneratedDashboardUi({ artifact, storage: first.storage, useExistingStorage: true });
+  await next.start();
+  const recovered = await next.Storage.loadCurrentSessionState();
+  assert.deepEqual([recovered.students.length, recovered.courses.length, recovered.assessments.length], [0, 0, 0]);
+});
+
 function exportedCsvFields(text, studentId, courseId) {
   const { exports: csv } = loadEsmGraph('src/transfer/csv-format.js');
   const rows = csv.parseSemicolonCsv(text.replace(/^\uFEFF/u, ''));

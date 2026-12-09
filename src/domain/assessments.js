@@ -93,7 +93,7 @@ export function setTermResult(state, courseId, studentId, term, pointsOrNull) {
     throw new Error('Festsetzungen sind nur in aktiven Sek-II-Kursen erlaubt.');
   }
   if (!findById(state.students, studentId)) throw new Error('Unbekannte Person.');
-  if (!(course.enrollments || []).some(enrollment => enrollment.studentId === studentId)) {
+  if (!(course.enrollments || []).some(enrollment => enrollment.studentId === studentId && enrollment.withdrawn !== true)) {
     throw new Error('Die Person ist nicht in diesem Kurs eingeschrieben.');
   }
   if (!isCanonicalTerm(term)) throw new Error('Ungueltiges Halbjahr.');

@@ -2800,6 +2800,7 @@
       margin-inline: 0;
     }
 
+    .subcategory-dialog,
     .gradesheet-assessment-dialog {
       box-sizing: border-box;
       width: min(28rem, calc(100% - 1rem));
@@ -2815,6 +2816,7 @@
       box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
     }
 
+    .subcategory-dialog::backdrop,
     .gradesheet-assessment-dialog::backdrop {
       background: rgba(0, 0, 0, 0.5);
     }
@@ -4218,7 +4220,7 @@ body.theme-dark .course-color-picker__preview {
       throw new Error("Festsetzungen sind nur in aktiven Sek-II-Kursen erlaubt.");
     }
     if (!findById(state.students, studentId)) throw new Error("Unbekannte Person.");
-    if (!(course.enrollments || []).some((enrollment) => enrollment.studentId === studentId)) {
+    if (!(course.enrollments || []).some((enrollment) => enrollment.studentId === studentId && enrollment.withdrawn !== true)) {
       throw new Error("Die Person ist nicht in diesem Kurs eingeschrieben.");
     }
     if (!isCanonicalTerm(term)) throw new Error("Ungueltiges Halbjahr.");
@@ -4408,7 +4410,7 @@ body.theme-dark .course-color-picker__preview {
   }
   function listEnrollmentsForCourse(state, courseId) {
     const course = findCourseById(state, courseId);
-    return course ? course.enrollments : [];
+    return course ? (course.enrollments || []).filter((enrollment) => enrollment && enrollment.withdrawn !== true) : [];
   }
   function findEnrollment(stateOrCourse, courseIdOrStudentId, maybeStudentId) {
     const hasStateShape = stateOrCourse && Array.isArray(stateOrCourse.courses);
@@ -4431,7 +4433,7 @@ body.theme-dark .course-color-picker__preview {
       throw new Error("Die Kennzeichnung muss Ja oder Nein sein.");
     }
     const enrollment = findEnrollment(course, studentId);
-    if (!enrollment) throw new Error("Die Person ist nicht in diesem Kurs eingeschrieben.");
+    if (!enrollment || enrollment.withdrawn === true) throw new Error("Die Person ist nicht in diesem Kurs eingeschrieben.");
     enrollment.writtenExamSubjectQ4 = value;
     return value;
   }
@@ -4447,8 +4449,14 @@ body.theme-dark .course-color-picker__preview {
   function enrollStudentInCourse(state, courseId, studentId, subgroup = null, homeClassAtEnrollment = null) {
     const course = findCourseById(state, courseId);
     if (!course) return false;
-    const already = course.enrollments.some((e) => e.studentId === studentId);
-    if (!already) {
+    const existing = findEnrollment(course, studentId);
+    if (existing && existing.withdrawn === true) {
+      delete existing.withdrawn;
+      if (subgroup) existing.subgroup = subgroup;
+      if (homeClassAtEnrollment) existing.homeClassAtEnrollment = homeClassAtEnrollment;
+      return true;
+    }
+    if (!existing) {
       const student = findById(state.students, studentId);
       course.enrollments.push(createEnrollment({
         studentId,
@@ -4633,7 +4641,7 @@ body.theme-dark .course-color-picker__preview {
       upperSecContext: successorContext
     });
     if (oldCourse.categoryRoles) successor.categoryRoles = { ...oldCourse.categoryRoles };
-    successor.enrollments = (oldCourse.enrollments || []).map((enrollment) => createEnrollment({
+    successor.enrollments = (oldCourse.enrollments || []).filter((e) => e.withdrawn !== true).map((enrollment) => createEnrollment({
       studentId: enrollment.studentId,
       subgroup: enrollment.subgroup || null,
       homeClassAtEnrollment: enrollment.homeClassAtEnrollment || null,
@@ -4769,6 +4777,9 @@ body.theme-dark .course-color-picker__preview {
     if (!courseId) return;
     if (state.lastGradesheetCourseId === courseId) state.lastGradesheetCourseId = null;
     state.courses = state.courses.filter((c) => c.id !== courseId);
+    for (const course of state.courses) {
+      if (course.carriedForwardFromCourseId === courseId) course.carriedForwardFromCourseId = null;
+    }
     state.assessments = state.assessments.filter((a) => a.courseId !== courseId);
   }
 
@@ -5026,631 +5037,6 @@ body.theme-dark .course-color-picker__preview {
       includedTerms,
       previousTerm,
       settings
-    };
-  }
-
-  // src/domain/migrations.js
-  function isRecord(value) {
-    return !!value && typeof value === "object" && !Array.isArray(value);
-  }
-  function hasUsableId(value) {
-    return isRecord(value) && typeof value.id === "string" && value.id.trim() !== "";
-  }
-  function collectUniqueById(items) {
-    const ids = /* @__PURE__ */ new Set();
-    const ambiguousIds = /* @__PURE__ */ new Set();
-    const kept = [];
-    for (const item of Array.isArray(items) ? items : []) {
-      if (!hasUsableId(item)) continue;
-      const id2 = item.id;
-      if (ids.has(id2)) {
-        ambiguousIds.add(id2);
-        continue;
-      }
-      ids.add(id2);
-      kept.push(item);
-    }
-    return { items: kept, ids, ambiguousIds };
-  }
-  function isUnambiguousReference(id2, collection) {
-    return collection.ids.has(id2) && !collection.ambiguousIds.has(id2);
-  }
-  function archiveIntegrityError(course, detail) {
-    const courseId = hasUsableId(course) ? course.id : "unbekannt";
-    const error = new Error(
-      `Der Archiv-Snapshot für Kurs ${courseId} ist beschädigt (${detail}). Bitte verwenden Sie ein intaktes Backup oder bewahren Sie den Originalbestand für eine Reparatur auf.`
-    );
-    error.code = "ARCHIVE_INTEGRITY_INVALID";
-    return error;
-  }
-  function assessmentTermIntegrityError(assessment, detail) {
-    const assessmentId = hasUsableId(assessment) ? assessment.id : "unbekannt";
-    const error = new Error(
-      `Die Halbjahreszuordnung der Leistung ${assessmentId} ist beschädigt (${detail}). Bitte bewahren Sie den Originalbestand für eine Reparatur auf.`
-    );
-    error.code = "ASSESSMENT_TERM_INTEGRITY_INVALID";
-    return error;
-  }
-  function assertAssessmentTermIntegrity(raw) {
-    if (!isRecord(raw) || !Array.isArray(raw.assessments)) return;
-    for (const assessment of raw.assessments) {
-      if (!isRecord(assessment)) continue;
-      const missingTerm = assessment.term === void 0 || assessment.term === null || String(assessment.term).trim() === "";
-      if (!missingTerm && !normalizeAssessmentTerm(assessment.term)) {
-        throw assessmentTermIntegrityError(assessment, "das gespeicherte Halbjahr ist unbekannt");
-      }
-      if (assessment.termAssignment !== void 0 && assessment.termAssignment !== null && assessment.termAssignment !== "auto" && assessment.termAssignment !== "manual") {
-        throw assessmentTermIntegrityError(assessment, "die Herkunft der Zuordnung ist unbekannt");
-      }
-    }
-  }
-  function assertArchivedAssessmentIntegrity(raw) {
-    if (!isRecord(raw)) return;
-    const courses = Array.isArray(raw.courses) ? raw.courses : [];
-    const assessments = Array.isArray(raw.assessments) ? raw.assessments : [];
-    for (const course of courses) {
-      if (!isRecord(course)) continue;
-      for (const historyEntry of Array.isArray(course.archiveHistory) ? course.archiveHistory : []) {
-        const historicalCategories = historyEntry && historyEntry.snapshot && historyEntry.snapshot.categories;
-        if (!Array.isArray(historicalCategories)) continue;
-        for (const category of historicalCategories) {
-          if (!isRecord(category) || typeof category.active !== "boolean") {
-            throw archiveIntegrityError(course, "der Aktivitätsstatus einer historischen Kategorie ist unvollständig");
-          }
-        }
-      }
-      if (typeof course.archivedAt !== "string" || !course.archivedAt) continue;
-      const snapshot = course.archiveSnapshot;
-      if (!isRecord(snapshot) || !isRecord(snapshot.gradeMapping) || !Array.isArray(snapshot.categories) || !isRecord(snapshot.halfYearNames) || !isRecord(snapshot.halfYearSettings)) {
-        throw archiveIntegrityError(course, "die eingefrorene Bewertungsstruktur ist unvollständig");
-      }
-      const categories = /* @__PURE__ */ new Map();
-      for (const category of snapshot.categories) {
-        if (!hasUsableId(category) || categories.has(category.id)) {
-          throw archiveIntegrityError(course, "die eingefrorenen Kategorien sind nicht eindeutig");
-        }
-        if (typeof category.active !== "boolean") {
-          throw archiveIntegrityError(course, "der Aktivitätsstatus einer eingefrorenen Kategorie ist unvollständig");
-        }
-        const subcategories = /* @__PURE__ */ new Map();
-        if (category.subcategories !== void 0 && !Array.isArray(category.subcategories)) {
-          throw archiveIntegrityError(course, "die eingefrorenen Unterkategorien sind unvollständig");
-        }
-        for (const subcategory of category.subcategories || []) {
-          if (!hasUsableId(subcategory) || subcategories.has(subcategory.id)) {
-            throw archiveIntegrityError(course, "die eingefrorenen Unterkategorien sind nicht eindeutig");
-          }
-          subcategories.set(subcategory.id, subcategory);
-        }
-        categories.set(category.id, { category, subcategories });
-      }
-      if (snapshot.weightTemplate !== void 0 && snapshot.weightTemplate !== null) {
-        if (!isRecord(snapshot.weightTemplate) || !Array.isArray(snapshot.weightTemplate.items)) {
-          throw archiveIntegrityError(course, "die eingefrorene Gewichtung ist unvollständig");
-        }
-        for (const item of snapshot.weightTemplate.items) {
-          if (!isRecord(item) || !categories.has(item.categoryId)) {
-            throw archiveIntegrityError(course, "die eingefrorene Gewichtung verweist auf eine unbekannte Kategorie");
-          }
-        }
-      }
-      for (const assessment of assessments) {
-        if (!isRecord(assessment) || assessment.courseId !== course.id) continue;
-        const categoryEntry = categories.get(assessment.categoryId);
-        if (!categoryEntry) {
-          throw archiveIntegrityError(course, "eine historische Leistung verweist auf eine unbekannte Kategorie");
-        }
-        if (assessment.subcategoryId && !categoryEntry.subcategories.has(assessment.subcategoryId)) {
-          throw archiveIntegrityError(course, "eine historische Leistung verweist auf eine unbekannte Unterkategorie");
-        }
-      }
-    }
-  }
-  function repairCategoryScope(categories) {
-    const categoryCollection = collectUniqueById(categories);
-    const subcategoryIdsByCategory = /* @__PURE__ */ new Map();
-    for (const category of categoryCollection.items) {
-      const subcategories = collectUniqueById(category.subcategories);
-      category.subcategories = subcategories.items;
-      subcategoryIdsByCategory.set(category.id, subcategories);
-    }
-    return {
-      categories: categoryCollection.items,
-      categoryIds: categoryCollection.ids,
-      ambiguousCategoryIds: categoryCollection.ambiguousIds,
-      subcategoryIdsByCategory
-    };
-  }
-  function repairSnapshot(snapshot, students) {
-    if (!isRecord(snapshot)) return null;
-    const categoryScope = repairCategoryScope(snapshot.categories);
-    snapshot.categories = categoryScope.categories;
-    if (isRecord(snapshot.weightTemplate)) {
-      snapshot.weightTemplate.items = (Array.isArray(snapshot.weightTemplate.items) ? snapshot.weightTemplate.items : []).filter(
-        (item) => item && categoryScope.categoryIds.has(item.categoryId) && !categoryScope.ambiguousCategoryIds.has(item.categoryId)
-      );
-    }
-    const enrolled = /* @__PURE__ */ new Set();
-    snapshot.enrollments = (Array.isArray(snapshot.enrollments) ? snapshot.enrollments : []).filter((enrollment) => {
-      if (!enrollment || !isUnambiguousReference(enrollment.studentId, students) || enrolled.has(enrollment.studentId)) return false;
-      enrolled.add(enrollment.studentId);
-      return true;
-    });
-    return { snapshot, categoryScope };
-  }
-  function repairStateReferences(state) {
-    const students = collectUniqueById(state.students);
-    const courses = collectUniqueById(state.courses);
-    const assessments = collectUniqueById(state.assessments);
-    state.students = students.items;
-    state.courses = courses.items;
-    const globalCategories = repairCategoryScope(state.settings.categories);
-    state.settings.categories = globalCategories.categories;
-    const templates = collectUniqueById(state.settings.weightTemplates);
-    state.settings.weightTemplates = templates.items;
-    for (const template of state.settings.weightTemplates) {
-      template.items = (Array.isArray(template.items) ? template.items : []).filter(
-        (item) => item && globalCategories.categoryIds.has(item.categoryId) && !globalCategories.ambiguousCategoryIds.has(item.categoryId)
-      );
-    }
-    const coursesById = new Map(state.courses.map((course) => [course.id, course]));
-    const resumeCourseId = typeof state.lastGradesheetCourseId === "string" && state.lastGradesheetCourseId.trim() !== "" ? state.lastGradesheetCourseId : null;
-    const resumeCourse = resumeCourseId && isUnambiguousReference(resumeCourseId, courses) ? coursesById.get(resumeCourseId) : null;
-    state.lastGradesheetCourseId = resumeCourse && !resumeCourse.archivedAt ? resumeCourseId : null;
-    const archivedCategoryScopes = /* @__PURE__ */ new Map();
-    for (const course of state.courses) {
-      const enrolled = /* @__PURE__ */ new Set();
-      course.enrollments = (Array.isArray(course.enrollments) ? course.enrollments : []).filter((enrollment) => {
-        if (!enrollment || !isUnambiguousReference(enrollment.studentId, students) || enrolled.has(enrollment.studentId)) return false;
-        enrolled.add(enrollment.studentId);
-        return true;
-      });
-      course.termResults = (Array.isArray(course.termResults) ? course.termResults : []).filter(
-        (result) => result && isUnambiguousReference(result.studentId, students)
-      );
-      const repairedSnapshot = repairSnapshot(course.archiveSnapshot, students);
-      if (repairedSnapshot) archivedCategoryScopes.set(course.id, repairedSnapshot.categoryScope);
-      for (const historyEntry of Array.isArray(course.archiveHistory) ? course.archiveHistory : []) {
-        if (historyEntry) repairSnapshot(historyEntry.snapshot, students);
-      }
-      if (course.archivedAt) {
-        const snapshotTemplate = repairedSnapshot && repairedSnapshot.snapshot.weightTemplate;
-        if (!hasUsableId(snapshotTemplate) || course.weightTemplateId !== snapshotTemplate.id) {
-          course.weightTemplateId = null;
-        }
-      } else if (course.weightTemplateId && !isUnambiguousReference(course.weightTemplateId, templates)) {
-        course.weightTemplateId = null;
-      }
-    }
-    state.assessments = assessments.items.filter(
-      (assessment) => assessment && isUnambiguousReference(assessment.courseId, courses) && (() => {
-        const course = coursesById.get(assessment.courseId);
-        const categoryScope = course && course.archivedAt ? archivedCategoryScopes.get(course.id) : globalCategories;
-        return categoryScope && categoryScope.categoryIds.has(assessment.categoryId) && !categoryScope.ambiguousCategoryIds.has(assessment.categoryId);
-      })()
-    );
-    for (const assessment of state.assessments) {
-      const course = coursesById.get(assessment.courseId);
-      const categoryScope = course && course.archivedAt ? archivedCategoryScopes.get(course.id) : globalCategories;
-      const subcategories = categoryScope.subcategoryIdsByCategory.get(assessment.categoryId);
-      if (assessment.subcategoryId && (!subcategories || !isUnambiguousReference(assessment.subcategoryId, subcategories))) {
-        assessment.subcategoryId = null;
-      }
-      const repairedScores = {};
-      for (const [studentId, score] of Object.entries(isRecord(assessment.scores) ? assessment.scores : {})) {
-        if (isUnambiguousReference(studentId, students)) repairedScores[studentId] = score;
-      }
-      assessment.scores = repairedScores;
-    }
-    const importKeysByScope = /* @__PURE__ */ new Set();
-    for (const course of state.courses) {
-      const predecessorId = typeof course.carriedForwardFromCourseId === "string" ? course.carriedForwardFromCourseId.trim() : "";
-      course.carriedForwardFromCourseId = predecessorId && predecessorId !== course.id && isUnambiguousReference(predecessorId, courses) ? predecessorId : null;
-      const importKey = typeof course.importKey === "string" ? course.importKey.trim() : "";
-      const scopedKey = importKey ? importKey.toLowerCase() + "|" + courseImportScope(state, course) : "";
-      if (!importKey || importKeysByScope.has(scopedKey)) course.importKey = null;
-      else {
-        course.importKey = importKey;
-        importKeysByScope.add(scopedKey);
-      }
-    }
-    return state;
-  }
-  function ensureStateShape(raw, now, termServices) {
-    if (typeof now !== "function") throw new TypeError("now muss eine Funktion sein.");
-    if (!termServices || typeof termServices.getSettingsForCourse !== "function" || typeof termServices.resolveAssessmentTermFromDateValue !== "function") {
-      throw new TypeError("termServices muss getSettingsForCourse und resolveAssessmentTermFromDateValue bereitstellen.");
-    }
-    if (!isRecord(raw)) {
-      return createEmptyState();
-    }
-    assertArchivedAssessmentIntegrity(raw);
-    assertAssessmentTermIntegrity(raw);
-    raw.students = Array.isArray(raw.students) ? raw.students.filter(isRecord) : [];
-    raw.courses = Array.isArray(raw.courses) ? raw.courses.filter(isRecord) : [];
-    raw.assessments = Array.isArray(raw.assessments) ? raw.assessments.filter(isRecord) : [];
-    raw.settings = isRecord(raw.settings) ? raw.settings : createDefaultSettings();
-    raw.settings.schoolProfile = normalizeSchoolProfile(
-      Object.prototype.hasOwnProperty.call(raw.settings, "schoolProfile") ? raw.settings.schoolProfile : { name: "Meine Schule", logoMode: "auto" }
-    );
-    raw.settings.categories = Array.isArray(raw.settings.categories) ? raw.settings.categories.filter(hasUsableId) : createDefaultCategories();
-    if (!raw.version) {
-      raw.version = 1;
-    }
-    if (Array.isArray(raw.students)) {
-      raw.students = raw.students.map(function(stu) {
-        if (!stu || typeof stu !== "object") {
-          return {
-            id: generateId("stu"),
-            lastName: "",
-            firstName: "",
-            birthDate: null,
-            homeClass: ""
-          };
-        }
-        stu.id = stu.id || generateId("stu");
-        stu.lastName = stu.lastName || "";
-        stu.firstName = stu.firstName || "";
-        stu.birthDate = stu.birthDate || null;
-        stu.homeClass = stu.homeClass || "";
-        return stu;
-      });
-    }
-    if (raw.settings && Array.isArray(raw.settings.categories)) {
-      raw.settings.categories = raw.settings.categories.map(function(cat) {
-        if (cat.active === void 0) cat.active = true;
-        cat.subcategories = Array.isArray(cat.subcategories) ? cat.subcategories.filter(hasUsableId) : [];
-        return cat;
-      });
-    }
-    if (!isRecord(raw.settings.gradeMapping)) {
-      raw.settings.gradeMapping = {};
-    }
-    const defaultGradeMapping = createDefaultGradeMapping();
-    for (const label of STANDARD_GRADE_LABELS) {
-      if (!Object.prototype.hasOwnProperty.call(raw.settings.gradeMapping, label)) {
-        raw.settings.gradeMapping[label] = defaultGradeMapping[label];
-      }
-    }
-    if (!Array.isArray(raw.settings.weightTemplates)) raw.settings.weightTemplates = [];
-    raw.settings.categoryRoles = { upperSecWrittenCategoryId: resolveUpperSecWrittenCategoryId(raw.settings) };
-    const legacyTemplateBaseName = "Altbestand Sek I (67/33) – Fachkonferenz prüfen";
-    const occupiedTemplateNames = new Set(
-      raw.settings.weightTemplates.filter((template) => template && template.name !== "Standard Sek I (67/33)").map((template) => template.name)
-    );
-    let legacyTemplateSuffix = 1;
-    for (const template of raw.settings.weightTemplates) {
-      if (template && template.name === "Standard Sek I (67/33)") {
-        let migratedName = legacyTemplateBaseName;
-        while (occupiedTemplateNames.has(migratedName)) {
-          legacyTemplateSuffix += 1;
-          migratedName = `${legacyTemplateBaseName} (${legacyTemplateSuffix})`;
-        }
-        template.name = migratedName;
-        occupiedTemplateNames.add(migratedName);
-      }
-    }
-    const recommendedTemplates = createDefaultWeightTemplates(
-      raw.settings.categories,
-      raw.settings.weightTemplates
-    );
-    for (const recommended of recommendedTemplates) {
-      const alreadyPresent = raw.settings.weightTemplates.some(
-        (template) => template && (template.id === recommended.id || template.name === recommended.name)
-      );
-      if (!alreadyPresent) raw.settings.weightTemplates.push(recommended);
-    }
-    const currentYear = now().getFullYear();
-    const currentMonth = now().getMonth() + 1;
-    const schoolYearStartYear = currentMonth <= 8 ? currentYear - 1 : currentYear;
-    if (!isRecord(raw.settings.halfYearSettings)) {
-      raw.settings.halfYearSettings = {
-        seckI: {
-          schoolYearStartYear,
-          schoolYearStartMonth: 9,
-          schoolYearStartDay: 8,
-          h1EndYear: schoolYearStartYear + 1,
-          h1EndMonth: 1,
-          h1EndDay: 30,
-          h2StartYear: schoolYearStartYear + 1,
-          h2StartMonth: 2,
-          h2StartDay: 9
-        },
-        seckII: {
-          schoolYearStartYear,
-          schoolYearStartMonth: 9,
-          schoolYearStartDay: 8,
-          h1EndYear: schoolYearStartYear + 1,
-          h1EndMonth: 1,
-          h1EndDay: 30,
-          h2StartYear: schoolYearStartYear + 1,
-          h2StartMonth: 2,
-          h2StartDay: 9
-        }
-      };
-    } else {
-      for (const level of ["seckI", "seckII"]) {
-        if (!isRecord(raw.settings.halfYearSettings[level])) {
-          raw.settings.halfYearSettings[level] = {
-            schoolYearStartYear,
-            schoolYearStartMonth: 9,
-            schoolYearStartDay: 8,
-            h1EndYear: schoolYearStartYear + 1,
-            h1EndMonth: 1,
-            h1EndDay: 30,
-            h2StartYear: schoolYearStartYear + 1,
-            h2StartMonth: 2,
-            h2StartDay: 9
-          };
-        } else {
-          const hys = raw.settings.halfYearSettings[level];
-          if (typeof hys.schoolYearStartYear !== "number" || isNaN(hys.schoolYearStartYear)) {
-            hys.schoolYearStartYear = schoolYearStartYear;
-          }
-          hys.schoolYearStartMonth = typeof hys.schoolYearStartMonth === "number" && !isNaN(hys.schoolYearStartMonth) ? hys.schoolYearStartMonth : 9;
-          hys.schoolYearStartDay = typeof hys.schoolYearStartDay === "number" && !isNaN(hys.schoolYearStartDay) ? hys.schoolYearStartDay : 8;
-          if (typeof hys.h1EndYear !== "number" || isNaN(hys.h1EndYear)) {
-            hys.h1EndYear = hys.schoolYearStartYear + 1;
-          }
-          hys.h1EndMonth = typeof hys.h1EndMonth === "number" && !isNaN(hys.h1EndMonth) ? hys.h1EndMonth : 1;
-          hys.h1EndDay = typeof hys.h1EndDay === "number" && !isNaN(hys.h1EndDay) ? hys.h1EndDay : 30;
-          if (typeof hys.h2StartYear !== "number" || isNaN(hys.h2StartYear)) {
-            hys.h2StartYear = hys.schoolYearStartYear + 1;
-          }
-          hys.h2StartMonth = typeof hys.h2StartMonth === "number" && !isNaN(hys.h2StartMonth) ? hys.h2StartMonth : 2;
-          hys.h2StartDay = typeof hys.h2StartDay === "number" && !isNaN(hys.h2StartDay) ? hys.h2StartDay : 9;
-        }
-      }
-    }
-    if (!isRecord(raw.settings.halfYearNames)) {
-      raw.settings.halfYearNames = {
-        seckI: { h1: "H1", h2: "H2" },
-        seckII: { h1: "Q1", h2: "Q2" }
-      };
-    } else {
-      for (const level of ["seckI", "seckII"]) {
-        if (!isRecord(raw.settings.halfYearNames[level])) {
-          raw.settings.halfYearNames[level] = level === "seckII" ? { h1: "Q1", h2: "Q2" } : { h1: "H1", h2: "H2" };
-        } else {
-          if (!raw.settings.halfYearNames[level].h1) {
-            raw.settings.halfYearNames[level].h1 = level === "seckII" ? "Q1" : "H1";
-          }
-          if (!raw.settings.halfYearNames[level].h2) {
-            raw.settings.halfYearNames[level].h2 = level === "seckII" ? "Q2" : "H2";
-          }
-        }
-      }
-    }
-    if (!isRecord(raw.settings.termCutoffs)) {
-      raw.settings.termCutoffs = {
-        schoolYearStartMonth: 9,
-        h1EndMonth: 1,
-        h1EndDay: 30,
-        h2StartMonth: 2,
-        h2StartDay: 9
-      };
-    } else {
-      const tc = raw.settings.termCutoffs;
-      tc.schoolYearStartMonth = Number(tc.schoolYearStartMonth) || 9;
-      tc.h1EndMonth = Number(tc.h1EndMonth) || 1;
-      tc.h1EndDay = Number(tc.h1EndDay) || 30;
-      tc.h2StartMonth = Number(tc.h2StartMonth) || 2;
-      tc.h2StartDay = Number(tc.h2StartDay) || 9;
-    }
-    if (Array.isArray(raw.assessments)) {
-      let compareTerms = function(t1, t2) {
-        const m1 = /^(\d{4})-H([12])$/.exec(t1);
-        const m2 = /^(\d{4})-H([12])$/.exec(t2);
-        if (!m1 || !m2) return 0;
-        const n1 = parseInt(m1[1], 10) * 10 + parseInt(m1[2], 10);
-        const n2 = parseInt(m2[1], 10) * 10 + parseInt(m2[2], 10);
-        return n1 - n2;
-      }, getFallbackTermForCourse = function(course) {
-        const cacheKey = course && course.id ? course.id : "__unknown_course__";
-        if (!fallbackTermByCourse.has(cacheKey)) {
-          const settings = course ? termServices.getSettingsForCourse(course, raw) : raw.settings;
-          fallbackTermByCourse.set(
-            cacheKey,
-            termServices.resolveAssessmentTermFromDateValue(currentDate, course, settings)
-          );
-        }
-        return fallbackTermByCourse.get(cacheKey);
-      };
-      const courseById = new Map((raw.courses || []).map((c) => [c.id, c]));
-      raw.assessments = raw.assessments.map(function(asm) {
-        if (!asm || typeof asm !== "object") return asm;
-        if (asm.visible === void 0) {
-          asm.visible = true;
-        }
-        if (asm.subcategoryId === void 0) {
-          asm.subcategoryId = null;
-        }
-        const canonicalTerm = normalizeAssessmentTerm(asm.term);
-        if (canonicalTerm) {
-          asm.term = canonicalTerm;
-          if (asm.termAssignment !== "auto" && asm.termAssignment !== "manual") {
-            asm.termAssignment = "manual";
-          }
-        } else {
-          const date = parseAssessmentDateValue(asm.date);
-          const course = courseById.get(asm.courseId) || null;
-          const courseSettings = course ? termServices.getSettingsForCourse(course, raw) : raw.settings;
-          asm.term = date ? termServices.resolveAssessmentTermFromDateValue(date, course, courseSettings) : null;
-          asm.termAssignment = "auto";
-        }
-        const scoreCourse = courseById.get(asm.courseId);
-        if (scoreCourse && asm.scores && typeof asm.scores === "object") {
-          const isUpperSec = scoreCourse.schemaMode === SCHEMA_MODES.UPPERSEC;
-          for (const score of Object.values(asm.scores)) {
-            if (!score || typeof score !== "object") continue;
-            if (isUpperSec && ![SCORE_STATUS.VALID, SCORE_STATUS.MISSING, SCORE_STATUS.EXCUSED].includes(score.status)) {
-              score.status = score.valueRaw !== null && score.valueRaw !== void 0 && String(score.valueRaw).trim() !== "" || typeof score.valueNumeric === "number" ? SCORE_STATUS.VALID : SCORE_STATUS.MISSING;
-            }
-            if (score.status !== SCORE_STATUS.VALID) {
-              score.valueRaw = null;
-              score.valueNumeric = null;
-              continue;
-            }
-            if (!isUpperSec) continue;
-            const rawValue = score.valueRaw === null || score.valueRaw === void 0 ? "" : String(score.valueRaw).trim();
-            const rawNumber = /^\d+$/.test(rawValue) ? Number(rawValue) : NaN;
-            const storedNumber = typeof score.valueNumeric === "number" ? score.valueNumeric : NaN;
-            const normalized = Number.isInteger(rawNumber) && rawNumber >= 0 && rawNumber <= 15 ? rawNumber : Number.isInteger(storedNumber) && storedNumber >= 0 && storedNumber <= 15 ? storedNumber : null;
-            if (normalized === null) {
-              score.valueRaw = null;
-              score.valueNumeric = null;
-              score.status = SCORE_STATUS.MISSING;
-            } else {
-              score.valueRaw = String(normalized);
-              score.valueNumeric = normalized;
-            }
-          }
-        }
-        return asm;
-      });
-      const courseTermMap = /* @__PURE__ */ new Map();
-      for (const asm of raw.assessments) {
-        if (asm && asm.courseId && asm.term) {
-          const existing = courseTermMap.get(asm.courseId);
-          if (!existing || compareTerms(asm.term, existing) > 0) {
-            courseTermMap.set(asm.courseId, asm.term);
-          }
-        }
-      }
-      const currentDate = now();
-      const fallbackTermByCourse = /* @__PURE__ */ new Map();
-      for (const asm of raw.assessments) {
-        if (asm && (asm.term === null || asm.term === void 0)) {
-          const courseTerm = courseTermMap.get(asm.courseId);
-          const course = courseById.get(asm.courseId) || null;
-          asm.term = courseTerm || getFallbackTermForCourse(course);
-          asm.termAssignment = "auto";
-        }
-      }
-    }
-    if (Array.isArray(raw.courses)) {
-      raw.courses = raw.courses.map(function(c) {
-        if (!c || typeof c !== "object") return c;
-        if (normalizeCourseSymbol(c.symbolId)) c.symbolId = normalizeCourseSymbol(c.symbolId);
-        else delete c.symbolId;
-        const cardHue = normalizeCourseCardHue(c.cardHue);
-        if (cardHue !== null) c.cardHue = cardHue;
-        else delete c.cardHue;
-        if (c.includePrevTermGrades === void 0) {
-          try {
-            if (c.schemaMode === SCHEMA_MODES.UPPERSEC) {
-              c.includePrevTermGrades = false;
-            } else {
-              c.includePrevTermGrades = true;
-            }
-          } catch (e) {
-            c.includePrevTermGrades = false;
-          }
-        }
-        c.includePrevTermGrades = c.schemaMode === SCHEMA_MODES.UPPERSEC ? false : !!c.includePrevTermGrades;
-        if (c.showAttendance === void 0) c.showAttendance = true;
-        if (c.termCutoffs === void 0) c.termCutoffs = null;
-        if (c.termCutoffs && typeof c.termCutoffs === "object") {
-          c.termCutoffs = {
-            h1EndMonth: Number(c.termCutoffs.h1EndMonth) || null,
-            h1EndDay: Number(c.termCutoffs.h1EndDay) || null,
-            h2StartMonth: Number(c.termCutoffs.h2StartMonth) || null,
-            h2StartDay: Number(c.termCutoffs.h2StartDay) || null
-          };
-        }
-        c.archivedAt = typeof c.archivedAt === "string" && c.archivedAt ? c.archivedAt : null;
-        c.archiveReason = c.archiveReason || null;
-        c.archiveRetentionUntil = normalizeArchiveRetentionUntil(c.archiveRetentionUntil);
-        c.archiveNote = normalizeArchiveNote(c.archiveNote);
-        c.schoolYearStartYear = Number.isInteger(Number(c.schoolYearStartYear)) ? Number(c.schoolYearStartYear) : null;
-        c.carriedForwardFromCourseId = c.carriedForwardFromCourseId || null;
-        c.archiveSnapshot = c.archiveSnapshot && typeof c.archiveSnapshot === "object" ? c.archiveSnapshot : null;
-        c.archiveHistory = normalizeArchiveHistory(c.archiveHistory, c.schemaMode);
-        c.importKey = c.importKey || null;
-        c.upperSecContext = normalizeUpperSecContext(c.schemaMode, c.upperSecContext);
-        if (c._prevCollapsed === void 0) c._prevCollapsed = false;
-        if (c._currCollapsed === void 0) c._currCollapsed = false;
-        if (!Array.isArray(c.enrollments)) c.enrollments = [];
-        c.enrollments = c.enrollments.filter((e) => e && e.studentId).map((e) => {
-          e.subgroup = e.subgroup || null;
-          e.homeClassAtEnrollment = e.homeClassAtEnrollment || ((raw.students || []).find((s) => s.id === e.studentId) || {}).homeClass || null;
-          e.writtenExamSubjectQ4 = e.writtenExamSubjectQ4 === true;
-          return e;
-        });
-        const knownStudentIds = new Set((raw.students || []).map((student) => student.id));
-        const seenTermResults = /* @__PURE__ */ new Set();
-        c.termResults = (Array.isArray(c.termResults) ? c.termResults : []).filter((result) => {
-          if (!result || !knownStudentIds.has(result.studentId) || c.schemaMode !== SCHEMA_MODES.UPPERSEC || !isCanonicalTerm(result.term) || !Number.isInteger(result.points) || result.points < 0 || result.points > 15) return false;
-          const key = result.studentId + "\0" + result.term;
-          if (seenTermResults.has(key)) return false;
-          seenTermResults.add(key);
-          return true;
-        }).map((result) => ({ studentId: result.studentId, term: result.term, points: result.points }));
-        return c;
-      });
-    }
-    return repairStateReferences(raw);
-  }
-
-  // src/domain/domain-model.js
-  function createDomainModel({ now, termServices } = {}) {
-    if (typeof now !== "function") throw new TypeError("now muss eine Funktion sein.");
-    return {
-      SCHEMA_MODES,
-      UPPERSEC_COURSE_TYPES,
-      QUALIFICATION_YEARS,
-      SCORE_STATUS,
-      STANDARD_GRADE_LABELS,
-      RECOMMENDED_WEIGHT_TEMPLATE_IDS,
-      generateId,
-      createEmptyState,
-      normalizeSchoolProfile,
-      createDefaultGradeMapping,
-      createStudent,
-      createEnrollment,
-      createCourse,
-      createCategory,
-      getDefaultSubcategoryWeight,
-      createWeightTemplate,
-      createScoreEntry,
-      createAssessment,
-      findStudentById,
-      findCourseById,
-      findAssessmentById,
-      getTermResult,
-      setTermResult,
-      listAssessmentsForCourse,
-      listEnrollmentsForCourse,
-      findEnrollment,
-      enrollStudentInCourse,
-      setWrittenExamSubjectQ4,
-      resolveQualificationPhase,
-      listActiveCourses,
-      listArchivedCourses,
-      studentHasArchivedCourseReference,
-      listReferencedStudentIdsForCourse,
-      listStudentReportCourses,
-      resolveUpperSecWrittenCategoryId,
-      createArchiveSnapshot(stateValue, course) {
-        return createArchiveSnapshot(stateValue, course, now);
-      },
-      normalizeArchiveRetentionUntil,
-      normalizeArchiveNote,
-      normalizeUpperSecContext,
-      planCourseSuccessor,
-      createSuccessorCourseCandidate,
-      archiveCourse(stateValue, courseId, reason = "manual", metadata = {}) {
-        return archiveCourse(stateValue, courseId, reason, metadata, now);
-      },
-      restoreCourse,
-      addStudentToState,
-      addCourseToState,
-      addAssessmentToState,
-      removeStudentFromState,
-      removeCourseFromState,
-      ensureStateShape(raw) {
-        return ensureStateShape(raw, now, termServices);
-      }
     };
   }
 
@@ -6179,6 +5565,632 @@ body.theme-dark .course-color-picker__preview {
       median,
       distribution,
       values
+    };
+  }
+
+  // src/domain/migrations.js
+  function isRecord(value) {
+    return !!value && typeof value === "object" && !Array.isArray(value);
+  }
+  function hasUsableId(value) {
+    return isRecord(value) && typeof value.id === "string" && value.id.trim() !== "";
+  }
+  function collectUniqueById(items) {
+    const ids = /* @__PURE__ */ new Set();
+    const ambiguousIds = /* @__PURE__ */ new Set();
+    const kept = [];
+    for (const item of Array.isArray(items) ? items : []) {
+      if (!hasUsableId(item)) continue;
+      const id2 = item.id;
+      if (ids.has(id2)) {
+        ambiguousIds.add(id2);
+        continue;
+      }
+      ids.add(id2);
+      kept.push(item);
+    }
+    return { items: kept, ids, ambiguousIds };
+  }
+  function isUnambiguousReference(id2, collection) {
+    return collection.ids.has(id2) && !collection.ambiguousIds.has(id2);
+  }
+  function archiveIntegrityError(course, detail) {
+    const courseId = hasUsableId(course) ? course.id : "unbekannt";
+    const error = new Error(
+      `Der Archiv-Snapshot für Kurs ${courseId} ist beschädigt (${detail}). Bitte verwenden Sie ein intaktes Backup oder bewahren Sie den Originalbestand für eine Reparatur auf.`
+    );
+    error.code = "ARCHIVE_INTEGRITY_INVALID";
+    return error;
+  }
+  function assessmentTermIntegrityError(assessment, detail) {
+    const assessmentId = hasUsableId(assessment) ? assessment.id : "unbekannt";
+    const error = new Error(
+      `Die Halbjahreszuordnung der Leistung ${assessmentId} ist beschädigt (${detail}). Bitte bewahren Sie den Originalbestand für eine Reparatur auf.`
+    );
+    error.code = "ASSESSMENT_TERM_INTEGRITY_INVALID";
+    return error;
+  }
+  function assertAssessmentTermIntegrity(raw) {
+    if (!isRecord(raw) || !Array.isArray(raw.assessments)) return;
+    for (const assessment of raw.assessments) {
+      if (!isRecord(assessment)) continue;
+      const missingTerm = assessment.term === void 0 || assessment.term === null || String(assessment.term).trim() === "";
+      if (!missingTerm && !normalizeAssessmentTerm(assessment.term)) {
+        throw assessmentTermIntegrityError(assessment, "das gespeicherte Halbjahr ist unbekannt");
+      }
+      if (assessment.termAssignment !== void 0 && assessment.termAssignment !== null && assessment.termAssignment !== "auto" && assessment.termAssignment !== "manual") {
+        throw assessmentTermIntegrityError(assessment, "die Herkunft der Zuordnung ist unbekannt");
+      }
+    }
+  }
+  function assertArchivedAssessmentIntegrity(raw) {
+    if (!isRecord(raw)) return;
+    const courses = Array.isArray(raw.courses) ? raw.courses : [];
+    const assessments = Array.isArray(raw.assessments) ? raw.assessments : [];
+    for (const course of courses) {
+      if (!isRecord(course)) continue;
+      for (const historyEntry of Array.isArray(course.archiveHistory) ? course.archiveHistory : []) {
+        const historicalCategories = historyEntry && historyEntry.snapshot && historyEntry.snapshot.categories;
+        if (!Array.isArray(historicalCategories)) continue;
+        for (const category of historicalCategories) {
+          if (!isRecord(category) || typeof category.active !== "boolean") {
+            throw archiveIntegrityError(course, "der Aktivitätsstatus einer historischen Kategorie ist unvollständig");
+          }
+        }
+      }
+      if (typeof course.archivedAt !== "string" || !course.archivedAt) continue;
+      const snapshot = course.archiveSnapshot;
+      if (!isRecord(snapshot) || !isRecord(snapshot.gradeMapping) || !Array.isArray(snapshot.categories) || !isRecord(snapshot.halfYearNames) || !isRecord(snapshot.halfYearSettings)) {
+        throw archiveIntegrityError(course, "die eingefrorene Bewertungsstruktur ist unvollständig");
+      }
+      const categories = /* @__PURE__ */ new Map();
+      for (const category of snapshot.categories) {
+        if (!hasUsableId(category) || categories.has(category.id)) {
+          throw archiveIntegrityError(course, "die eingefrorenen Kategorien sind nicht eindeutig");
+        }
+        if (typeof category.active !== "boolean") {
+          throw archiveIntegrityError(course, "der Aktivitätsstatus einer eingefrorenen Kategorie ist unvollständig");
+        }
+        const subcategories = /* @__PURE__ */ new Map();
+        if (category.subcategories !== void 0 && !Array.isArray(category.subcategories)) {
+          throw archiveIntegrityError(course, "die eingefrorenen Unterkategorien sind unvollständig");
+        }
+        for (const subcategory of category.subcategories || []) {
+          if (!hasUsableId(subcategory) || subcategories.has(subcategory.id)) {
+            throw archiveIntegrityError(course, "die eingefrorenen Unterkategorien sind nicht eindeutig");
+          }
+          subcategories.set(subcategory.id, subcategory);
+        }
+        categories.set(category.id, { category, subcategories });
+      }
+      if (snapshot.weightTemplate !== void 0 && snapshot.weightTemplate !== null) {
+        if (!isRecord(snapshot.weightTemplate) || !Array.isArray(snapshot.weightTemplate.items)) {
+          throw archiveIntegrityError(course, "die eingefrorene Gewichtung ist unvollständig");
+        }
+        for (const item of snapshot.weightTemplate.items) {
+          if (!isRecord(item) || !categories.has(item.categoryId)) {
+            throw archiveIntegrityError(course, "die eingefrorene Gewichtung verweist auf eine unbekannte Kategorie");
+          }
+        }
+      }
+      for (const assessment of assessments) {
+        if (!isRecord(assessment) || assessment.courseId !== course.id) continue;
+        const categoryEntry = categories.get(assessment.categoryId);
+        if (!categoryEntry) {
+          throw archiveIntegrityError(course, "eine historische Leistung verweist auf eine unbekannte Kategorie");
+        }
+        if (assessment.subcategoryId && !categoryEntry.subcategories.has(assessment.subcategoryId)) {
+          throw archiveIntegrityError(course, "eine historische Leistung verweist auf eine unbekannte Unterkategorie");
+        }
+      }
+    }
+  }
+  function repairCategoryScope(categories) {
+    const categoryCollection = collectUniqueById(categories);
+    const subcategoryIdsByCategory = /* @__PURE__ */ new Map();
+    for (const category of categoryCollection.items) {
+      const subcategories = collectUniqueById(category.subcategories);
+      category.subcategories = subcategories.items;
+      subcategoryIdsByCategory.set(category.id, subcategories);
+    }
+    return {
+      categories: categoryCollection.items,
+      categoryIds: categoryCollection.ids,
+      ambiguousCategoryIds: categoryCollection.ambiguousIds,
+      subcategoryIdsByCategory
+    };
+  }
+  function repairSnapshot(snapshot, students) {
+    if (!isRecord(snapshot)) return null;
+    const categoryScope = repairCategoryScope(snapshot.categories);
+    snapshot.categories = categoryScope.categories;
+    if (isRecord(snapshot.weightTemplate)) {
+      snapshot.weightTemplate.items = (Array.isArray(snapshot.weightTemplate.items) ? snapshot.weightTemplate.items : []).filter(
+        (item) => item && categoryScope.categoryIds.has(item.categoryId) && !categoryScope.ambiguousCategoryIds.has(item.categoryId)
+      );
+    }
+    const enrolled = /* @__PURE__ */ new Set();
+    snapshot.enrollments = (Array.isArray(snapshot.enrollments) ? snapshot.enrollments : []).filter((enrollment) => {
+      if (!enrollment || !isUnambiguousReference(enrollment.studentId, students) || enrolled.has(enrollment.studentId)) return false;
+      enrolled.add(enrollment.studentId);
+      return true;
+    });
+    return { snapshot, categoryScope };
+  }
+  function repairStateReferences(state) {
+    const students = collectUniqueById(state.students);
+    const courses = collectUniqueById(state.courses);
+    const assessments = collectUniqueById(state.assessments);
+    state.students = students.items;
+    state.courses = courses.items;
+    const globalCategories = repairCategoryScope(state.settings.categories);
+    state.settings.categories = globalCategories.categories;
+    const templates = collectUniqueById(state.settings.weightTemplates);
+    state.settings.weightTemplates = templates.items;
+    for (const template of state.settings.weightTemplates) {
+      template.items = (Array.isArray(template.items) ? template.items : []).filter(
+        (item) => item && globalCategories.categoryIds.has(item.categoryId) && !globalCategories.ambiguousCategoryIds.has(item.categoryId)
+      );
+    }
+    const coursesById = new Map(state.courses.map((course) => [course.id, course]));
+    const resumeCourseId = typeof state.lastGradesheetCourseId === "string" && state.lastGradesheetCourseId.trim() !== "" ? state.lastGradesheetCourseId : null;
+    const resumeCourse = resumeCourseId && isUnambiguousReference(resumeCourseId, courses) ? coursesById.get(resumeCourseId) : null;
+    state.lastGradesheetCourseId = resumeCourse && !resumeCourse.archivedAt ? resumeCourseId : null;
+    const archivedCategoryScopes = /* @__PURE__ */ new Map();
+    for (const course of state.courses) {
+      const enrolled = /* @__PURE__ */ new Set();
+      course.enrollments = (Array.isArray(course.enrollments) ? course.enrollments : []).filter((enrollment) => {
+        if (!enrollment || !isUnambiguousReference(enrollment.studentId, students) || enrolled.has(enrollment.studentId)) return false;
+        enrolled.add(enrollment.studentId);
+        return true;
+      });
+      course.termResults = (Array.isArray(course.termResults) ? course.termResults : []).filter(
+        (result) => result && isUnambiguousReference(result.studentId, students)
+      );
+      const repairedSnapshot = repairSnapshot(course.archiveSnapshot, students);
+      if (repairedSnapshot) archivedCategoryScopes.set(course.id, repairedSnapshot.categoryScope);
+      for (const historyEntry of Array.isArray(course.archiveHistory) ? course.archiveHistory : []) {
+        if (historyEntry) repairSnapshot(historyEntry.snapshot, students);
+      }
+      if (course.archivedAt) {
+        const snapshotTemplate = repairedSnapshot && repairedSnapshot.snapshot.weightTemplate;
+        if (!hasUsableId(snapshotTemplate) || course.weightTemplateId !== snapshotTemplate.id) {
+          course.weightTemplateId = null;
+        }
+      } else if (course.weightTemplateId && !isUnambiguousReference(course.weightTemplateId, templates)) {
+        course.weightTemplateId = null;
+      }
+    }
+    state.assessments = assessments.items.filter(
+      (assessment) => assessment && isUnambiguousReference(assessment.courseId, courses) && (() => {
+        const course = coursesById.get(assessment.courseId);
+        const categoryScope = course && course.archivedAt ? archivedCategoryScopes.get(course.id) : globalCategories;
+        return categoryScope && categoryScope.categoryIds.has(assessment.categoryId) && !categoryScope.ambiguousCategoryIds.has(assessment.categoryId);
+      })()
+    );
+    for (const assessment of state.assessments) {
+      const course = coursesById.get(assessment.courseId);
+      const categoryScope = course && course.archivedAt ? archivedCategoryScopes.get(course.id) : globalCategories;
+      const subcategories = categoryScope.subcategoryIdsByCategory.get(assessment.categoryId);
+      if (assessment.subcategoryId && (!subcategories || !isUnambiguousReference(assessment.subcategoryId, subcategories))) {
+        assessment.subcategoryId = null;
+      }
+      const repairedScores = {};
+      for (const [studentId, score] of Object.entries(isRecord(assessment.scores) ? assessment.scores : {})) {
+        if (isUnambiguousReference(studentId, students)) repairedScores[studentId] = score;
+      }
+      assessment.scores = repairedScores;
+    }
+    const importKeysByScope = /* @__PURE__ */ new Set();
+    for (const course of state.courses) {
+      const predecessorId = typeof course.carriedForwardFromCourseId === "string" ? course.carriedForwardFromCourseId.trim() : "";
+      course.carriedForwardFromCourseId = predecessorId && predecessorId !== course.id && isUnambiguousReference(predecessorId, courses) ? predecessorId : null;
+      const importKey = typeof course.importKey === "string" ? course.importKey.trim() : "";
+      const scopedKey = importKey ? importKey.toLowerCase() + "|" + courseImportScope(state, course) : "";
+      if (!importKey || importKeysByScope.has(scopedKey)) course.importKey = null;
+      else {
+        course.importKey = importKey;
+        importKeysByScope.add(scopedKey);
+      }
+    }
+    return state;
+  }
+  function ensureStateShape(raw, now, termServices) {
+    if (typeof now !== "function") throw new TypeError("now muss eine Funktion sein.");
+    if (!termServices || typeof termServices.getSettingsForCourse !== "function" || typeof termServices.resolveAssessmentTermFromDateValue !== "function") {
+      throw new TypeError("termServices muss getSettingsForCourse und resolveAssessmentTermFromDateValue bereitstellen.");
+    }
+    if (!isRecord(raw)) {
+      return createEmptyState();
+    }
+    assertArchivedAssessmentIntegrity(raw);
+    assertAssessmentTermIntegrity(raw);
+    raw.students = Array.isArray(raw.students) ? raw.students.filter(isRecord) : [];
+    raw.courses = Array.isArray(raw.courses) ? raw.courses.filter(isRecord) : [];
+    raw.assessments = Array.isArray(raw.assessments) ? raw.assessments.filter(isRecord) : [];
+    raw.settings = isRecord(raw.settings) ? raw.settings : createDefaultSettings();
+    raw.settings.schoolProfile = normalizeSchoolProfile(
+      Object.prototype.hasOwnProperty.call(raw.settings, "schoolProfile") ? raw.settings.schoolProfile : { name: "Meine Schule", logoMode: "auto" }
+    );
+    raw.settings.categories = Array.isArray(raw.settings.categories) ? raw.settings.categories.filter(hasUsableId) : createDefaultCategories();
+    if (!raw.version) {
+      raw.version = 1;
+    }
+    if (Array.isArray(raw.students)) {
+      raw.students = raw.students.map(function(stu) {
+        if (!stu || typeof stu !== "object") {
+          return {
+            id: generateId("stu"),
+            lastName: "",
+            firstName: "",
+            birthDate: null,
+            homeClass: ""
+          };
+        }
+        stu.id = stu.id || generateId("stu");
+        stu.lastName = stu.lastName || "";
+        stu.firstName = stu.firstName || "";
+        stu.birthDate = stu.birthDate || null;
+        stu.homeClass = stu.homeClass || "";
+        return stu;
+      });
+    }
+    if (raw.settings && Array.isArray(raw.settings.categories)) {
+      raw.settings.categories = raw.settings.categories.map(function(cat) {
+        if (cat.active === void 0) cat.active = true;
+        cat.subcategories = Array.isArray(cat.subcategories) ? cat.subcategories.filter(hasUsableId) : [];
+        return cat;
+      });
+    }
+    if (!isRecord(raw.settings.gradeMapping)) {
+      raw.settings.gradeMapping = {};
+    }
+    const defaultGradeMapping = createDefaultGradeMapping();
+    for (const label of STANDARD_GRADE_LABELS) {
+      if (!Object.prototype.hasOwnProperty.call(raw.settings.gradeMapping, label)) {
+        raw.settings.gradeMapping[label] = defaultGradeMapping[label];
+      }
+    }
+    if (!Array.isArray(raw.settings.weightTemplates)) raw.settings.weightTemplates = [];
+    raw.settings.categoryRoles = { upperSecWrittenCategoryId: resolveUpperSecWrittenCategoryId(raw.settings) };
+    const legacyTemplateBaseName = "Altbestand Sek I (67/33) – Fachkonferenz prüfen";
+    const occupiedTemplateNames = new Set(
+      raw.settings.weightTemplates.filter((template) => template && template.name !== "Standard Sek I (67/33)").map((template) => template.name)
+    );
+    let legacyTemplateSuffix = 1;
+    for (const template of raw.settings.weightTemplates) {
+      if (template && template.name === "Standard Sek I (67/33)") {
+        let migratedName = legacyTemplateBaseName;
+        while (occupiedTemplateNames.has(migratedName)) {
+          legacyTemplateSuffix += 1;
+          migratedName = `${legacyTemplateBaseName} (${legacyTemplateSuffix})`;
+        }
+        template.name = migratedName;
+        occupiedTemplateNames.add(migratedName);
+      }
+    }
+    const recommendedTemplates = createDefaultWeightTemplates(
+      raw.settings.categories,
+      raw.settings.weightTemplates
+    );
+    for (const recommended of recommendedTemplates) {
+      const alreadyPresent = raw.settings.weightTemplates.some(
+        (template) => template && (template.id === recommended.id || template.name === recommended.name)
+      );
+      if (!alreadyPresent) raw.settings.weightTemplates.push(recommended);
+    }
+    const currentYear = now().getFullYear();
+    const currentMonth = now().getMonth() + 1;
+    const schoolYearStartYear = currentMonth <= 8 ? currentYear - 1 : currentYear;
+    if (!isRecord(raw.settings.halfYearSettings)) {
+      raw.settings.halfYearSettings = {
+        seckI: {
+          schoolYearStartYear,
+          schoolYearStartMonth: 9,
+          schoolYearStartDay: 8,
+          h1EndYear: schoolYearStartYear + 1,
+          h1EndMonth: 1,
+          h1EndDay: 30,
+          h2StartYear: schoolYearStartYear + 1,
+          h2StartMonth: 2,
+          h2StartDay: 9
+        },
+        seckII: {
+          schoolYearStartYear,
+          schoolYearStartMonth: 9,
+          schoolYearStartDay: 8,
+          h1EndYear: schoolYearStartYear + 1,
+          h1EndMonth: 1,
+          h1EndDay: 30,
+          h2StartYear: schoolYearStartYear + 1,
+          h2StartMonth: 2,
+          h2StartDay: 9
+        }
+      };
+    } else {
+      for (const level of ["seckI", "seckII"]) {
+        if (!isRecord(raw.settings.halfYearSettings[level])) {
+          raw.settings.halfYearSettings[level] = {
+            schoolYearStartYear,
+            schoolYearStartMonth: 9,
+            schoolYearStartDay: 8,
+            h1EndYear: schoolYearStartYear + 1,
+            h1EndMonth: 1,
+            h1EndDay: 30,
+            h2StartYear: schoolYearStartYear + 1,
+            h2StartMonth: 2,
+            h2StartDay: 9
+          };
+        } else {
+          const hys = raw.settings.halfYearSettings[level];
+          if (typeof hys.schoolYearStartYear !== "number" || isNaN(hys.schoolYearStartYear)) {
+            hys.schoolYearStartYear = schoolYearStartYear;
+          }
+          hys.schoolYearStartMonth = typeof hys.schoolYearStartMonth === "number" && !isNaN(hys.schoolYearStartMonth) ? hys.schoolYearStartMonth : 9;
+          hys.schoolYearStartDay = typeof hys.schoolYearStartDay === "number" && !isNaN(hys.schoolYearStartDay) ? hys.schoolYearStartDay : 8;
+          if (typeof hys.h1EndYear !== "number" || isNaN(hys.h1EndYear)) {
+            hys.h1EndYear = hys.schoolYearStartYear + 1;
+          }
+          hys.h1EndMonth = typeof hys.h1EndMonth === "number" && !isNaN(hys.h1EndMonth) ? hys.h1EndMonth : 1;
+          hys.h1EndDay = typeof hys.h1EndDay === "number" && !isNaN(hys.h1EndDay) ? hys.h1EndDay : 30;
+          if (typeof hys.h2StartYear !== "number" || isNaN(hys.h2StartYear)) {
+            hys.h2StartYear = hys.schoolYearStartYear + 1;
+          }
+          hys.h2StartMonth = typeof hys.h2StartMonth === "number" && !isNaN(hys.h2StartMonth) ? hys.h2StartMonth : 2;
+          hys.h2StartDay = typeof hys.h2StartDay === "number" && !isNaN(hys.h2StartDay) ? hys.h2StartDay : 9;
+        }
+      }
+    }
+    if (!isRecord(raw.settings.halfYearNames)) {
+      raw.settings.halfYearNames = {
+        seckI: { h1: "H1", h2: "H2" },
+        seckII: { h1: "Q1", h2: "Q2" }
+      };
+    } else {
+      for (const level of ["seckI", "seckII"]) {
+        if (!isRecord(raw.settings.halfYearNames[level])) {
+          raw.settings.halfYearNames[level] = level === "seckII" ? { h1: "Q1", h2: "Q2" } : { h1: "H1", h2: "H2" };
+        } else {
+          if (!raw.settings.halfYearNames[level].h1) {
+            raw.settings.halfYearNames[level].h1 = level === "seckII" ? "Q1" : "H1";
+          }
+          if (!raw.settings.halfYearNames[level].h2) {
+            raw.settings.halfYearNames[level].h2 = level === "seckII" ? "Q2" : "H2";
+          }
+        }
+      }
+    }
+    if (!isRecord(raw.settings.termCutoffs)) {
+      raw.settings.termCutoffs = {
+        schoolYearStartMonth: 9,
+        h1EndMonth: 1,
+        h1EndDay: 30,
+        h2StartMonth: 2,
+        h2StartDay: 9
+      };
+    } else {
+      const tc = raw.settings.termCutoffs;
+      tc.schoolYearStartMonth = Number(tc.schoolYearStartMonth) || 9;
+      tc.h1EndMonth = Number(tc.h1EndMonth) || 1;
+      tc.h1EndDay = Number(tc.h1EndDay) || 30;
+      tc.h2StartMonth = Number(tc.h2StartMonth) || 2;
+      tc.h2StartDay = Number(tc.h2StartDay) || 9;
+    }
+    if (Array.isArray(raw.assessments)) {
+      let compareTerms = function(t1, t2) {
+        const m1 = /^(\d{4})-H([12])$/.exec(t1);
+        const m2 = /^(\d{4})-H([12])$/.exec(t2);
+        if (!m1 || !m2) return 0;
+        const n1 = parseInt(m1[1], 10) * 10 + parseInt(m1[2], 10);
+        const n2 = parseInt(m2[1], 10) * 10 + parseInt(m2[2], 10);
+        return n1 - n2;
+      }, getFallbackTermForCourse = function(course) {
+        const cacheKey = course && course.id ? course.id : "__unknown_course__";
+        if (!fallbackTermByCourse.has(cacheKey)) {
+          const settings = course ? termServices.getSettingsForCourse(course, raw) : raw.settings;
+          fallbackTermByCourse.set(
+            cacheKey,
+            termServices.resolveAssessmentTermFromDateValue(currentDate, course, settings)
+          );
+        }
+        return fallbackTermByCourse.get(cacheKey);
+      };
+      const courseById = new Map((raw.courses || []).map((c) => [c.id, c]));
+      raw.assessments = raw.assessments.map(function(asm) {
+        if (!asm || typeof asm !== "object") return asm;
+        if (asm.visible === void 0) {
+          asm.visible = true;
+        }
+        if (asm.subcategoryId === void 0) {
+          asm.subcategoryId = null;
+        }
+        const canonicalTerm = normalizeAssessmentTerm(asm.term);
+        if (canonicalTerm) {
+          asm.term = canonicalTerm;
+          if (asm.termAssignment !== "auto" && asm.termAssignment !== "manual") {
+            asm.termAssignment = "manual";
+          }
+        } else {
+          const date = parseAssessmentDateValue(asm.date);
+          const course = courseById.get(asm.courseId) || null;
+          const courseSettings = course ? termServices.getSettingsForCourse(course, raw) : raw.settings;
+          asm.term = date ? termServices.resolveAssessmentTermFromDateValue(date, course, courseSettings) : null;
+          asm.termAssignment = "auto";
+        }
+        const scoreCourse = courseById.get(asm.courseId);
+        if (scoreCourse && asm.scores && typeof asm.scores === "object") {
+          const isUpperSec = scoreCourse.schemaMode === SCHEMA_MODES.UPPERSEC;
+          for (const score of Object.values(asm.scores)) {
+            if (!score || typeof score !== "object") continue;
+            if (isUpperSec && ![SCORE_STATUS.VALID, SCORE_STATUS.MISSING, SCORE_STATUS.EXCUSED].includes(score.status)) {
+              score.status = score.valueRaw !== null && score.valueRaw !== void 0 && String(score.valueRaw).trim() !== "" || typeof score.valueNumeric === "number" ? SCORE_STATUS.VALID : SCORE_STATUS.MISSING;
+            }
+            if (score.status !== SCORE_STATUS.VALID) {
+              const reversible = (score.status === SCORE_STATUS.MISSING || score.status === SCORE_STATUS.EXCUSED) && isValidRawForCourse(score.valueRaw, scoreCourse, termServices.getSettingsForCourse(scoreCourse, raw));
+              if (!reversible) score.valueRaw = null;
+              score.valueNumeric = null;
+              continue;
+            }
+            if (!isUpperSec) continue;
+            const rawValue = score.valueRaw === null || score.valueRaw === void 0 ? "" : String(score.valueRaw).trim();
+            const rawNumber = /^\d+$/.test(rawValue) ? Number(rawValue) : NaN;
+            const storedNumber = typeof score.valueNumeric === "number" ? score.valueNumeric : NaN;
+            const normalized = Number.isInteger(rawNumber) && rawNumber >= 0 && rawNumber <= 15 ? rawNumber : Number.isInteger(storedNumber) && storedNumber >= 0 && storedNumber <= 15 ? storedNumber : null;
+            if (normalized === null) {
+              score.valueRaw = null;
+              score.valueNumeric = null;
+              score.status = SCORE_STATUS.MISSING;
+            } else {
+              score.valueRaw = String(normalized);
+              score.valueNumeric = normalized;
+            }
+          }
+        }
+        return asm;
+      });
+      const courseTermMap = /* @__PURE__ */ new Map();
+      for (const asm of raw.assessments) {
+        if (asm && asm.courseId && asm.term) {
+          const existing = courseTermMap.get(asm.courseId);
+          if (!existing || compareTerms(asm.term, existing) > 0) {
+            courseTermMap.set(asm.courseId, asm.term);
+          }
+        }
+      }
+      const currentDate = now();
+      const fallbackTermByCourse = /* @__PURE__ */ new Map();
+      for (const asm of raw.assessments) {
+        if (asm && (asm.term === null || asm.term === void 0)) {
+          const courseTerm = courseTermMap.get(asm.courseId);
+          const course = courseById.get(asm.courseId) || null;
+          asm.term = courseTerm || getFallbackTermForCourse(course);
+          asm.termAssignment = "auto";
+        }
+      }
+    }
+    if (Array.isArray(raw.courses)) {
+      raw.courses = raw.courses.map(function(c) {
+        if (!c || typeof c !== "object") return c;
+        if (normalizeCourseSymbol(c.symbolId)) c.symbolId = normalizeCourseSymbol(c.symbolId);
+        else delete c.symbolId;
+        const cardHue = normalizeCourseCardHue(c.cardHue);
+        if (cardHue !== null) c.cardHue = cardHue;
+        else delete c.cardHue;
+        if (c.includePrevTermGrades === void 0) {
+          try {
+            if (c.schemaMode === SCHEMA_MODES.UPPERSEC) {
+              c.includePrevTermGrades = false;
+            } else {
+              c.includePrevTermGrades = true;
+            }
+          } catch (e) {
+            c.includePrevTermGrades = false;
+          }
+        }
+        c.includePrevTermGrades = c.schemaMode === SCHEMA_MODES.UPPERSEC ? false : !!c.includePrevTermGrades;
+        if (c.showAttendance === void 0) c.showAttendance = true;
+        if (c.termCutoffs === void 0) c.termCutoffs = null;
+        if (c.termCutoffs && typeof c.termCutoffs === "object") {
+          c.termCutoffs = {
+            h1EndMonth: Number(c.termCutoffs.h1EndMonth) || null,
+            h1EndDay: Number(c.termCutoffs.h1EndDay) || null,
+            h2StartMonth: Number(c.termCutoffs.h2StartMonth) || null,
+            h2StartDay: Number(c.termCutoffs.h2StartDay) || null
+          };
+        }
+        c.archivedAt = typeof c.archivedAt === "string" && c.archivedAt ? c.archivedAt : null;
+        c.archiveReason = c.archiveReason || null;
+        c.archiveRetentionUntil = normalizeArchiveRetentionUntil(c.archiveRetentionUntil);
+        c.archiveNote = normalizeArchiveNote(c.archiveNote);
+        c.schoolYearStartYear = Number.isInteger(Number(c.schoolYearStartYear)) ? Number(c.schoolYearStartYear) : null;
+        c.carriedForwardFromCourseId = c.carriedForwardFromCourseId || null;
+        c.archiveSnapshot = c.archiveSnapshot && typeof c.archiveSnapshot === "object" ? c.archiveSnapshot : null;
+        c.archiveHistory = normalizeArchiveHistory(c.archiveHistory, c.schemaMode);
+        c.importKey = c.importKey || null;
+        c.upperSecContext = normalizeUpperSecContext(c.schemaMode, c.upperSecContext);
+        if (c._prevCollapsed === void 0) c._prevCollapsed = false;
+        if (c._currCollapsed === void 0) c._currCollapsed = false;
+        if (!Array.isArray(c.enrollments)) c.enrollments = [];
+        c.enrollments = c.enrollments.filter((e) => e && e.studentId).map((e) => {
+          e.subgroup = e.subgroup || null;
+          e.homeClassAtEnrollment = e.homeClassAtEnrollment || ((raw.students || []).find((s) => s.id === e.studentId) || {}).homeClass || null;
+          e.writtenExamSubjectQ4 = e.writtenExamSubjectQ4 === true;
+          return e;
+        });
+        const knownStudentIds = new Set((raw.students || []).map((student) => student.id));
+        const seenTermResults = /* @__PURE__ */ new Set();
+        c.termResults = (Array.isArray(c.termResults) ? c.termResults : []).filter((result) => {
+          if (!result || !knownStudentIds.has(result.studentId) || c.schemaMode !== SCHEMA_MODES.UPPERSEC || !isCanonicalTerm(result.term) || !Number.isInteger(result.points) || result.points < 0 || result.points > 15) return false;
+          const key = result.studentId + "\0" + result.term;
+          if (seenTermResults.has(key)) return false;
+          seenTermResults.add(key);
+          return true;
+        }).map((result) => ({ studentId: result.studentId, term: result.term, points: result.points }));
+        return c;
+      });
+    }
+    return repairStateReferences(raw);
+  }
+
+  // src/domain/domain-model.js
+  function createDomainModel({ now, termServices } = {}) {
+    if (typeof now !== "function") throw new TypeError("now muss eine Funktion sein.");
+    return {
+      SCHEMA_MODES,
+      UPPERSEC_COURSE_TYPES,
+      QUALIFICATION_YEARS,
+      SCORE_STATUS,
+      STANDARD_GRADE_LABELS,
+      RECOMMENDED_WEIGHT_TEMPLATE_IDS,
+      generateId,
+      createEmptyState,
+      normalizeSchoolProfile,
+      createDefaultGradeMapping,
+      createStudent,
+      createEnrollment,
+      createCourse,
+      createCategory,
+      getDefaultSubcategoryWeight,
+      createWeightTemplate,
+      createScoreEntry,
+      createAssessment,
+      findStudentById,
+      findCourseById,
+      findAssessmentById,
+      getTermResult,
+      setTermResult,
+      listAssessmentsForCourse,
+      listEnrollmentsForCourse,
+      findEnrollment,
+      enrollStudentInCourse,
+      setWrittenExamSubjectQ4,
+      resolveQualificationPhase,
+      listActiveCourses,
+      listArchivedCourses,
+      studentHasArchivedCourseReference,
+      listReferencedStudentIdsForCourse,
+      listStudentReportCourses,
+      resolveUpperSecWrittenCategoryId,
+      createArchiveSnapshot(stateValue, course) {
+        return createArchiveSnapshot(stateValue, course, now);
+      },
+      normalizeArchiveRetentionUntil,
+      normalizeArchiveNote,
+      normalizeUpperSecContext,
+      planCourseSuccessor,
+      createSuccessorCourseCandidate,
+      archiveCourse(stateValue, courseId, reason = "manual", metadata = {}) {
+        return archiveCourse(stateValue, courseId, reason, metadata, now);
+      },
+      restoreCourse,
+      addStudentToState,
+      addCourseToState,
+      addAssessmentToState,
+      removeStudentFromState,
+      removeCourseFromState,
+      ensureStateShape(raw) {
+        return ensureStateShape(raw, now, termServices);
+      }
     };
   }
 
@@ -6770,6 +6782,278 @@ body.theme-dark .course-color-picker__preview {
     }
   }
 
+  // src/transfer/csv-format.js
+  function csvCell(value) {
+    let text = String(value ?? "");
+    if (/^[\t ]*[=+\-@]/.test(text)) text = "'" + text;
+    if (/[;"\r\n]/.test(text)) {
+      return '"' + text.replace(/"/g, '""') + '"';
+    }
+    return text;
+  }
+  var CSV_TRANSFER_FIELDS = [
+    "KursID",
+    "Kurs",
+    "Fach",
+    "Klasse",
+    "SchuelerID",
+    "Nachname",
+    "Vorname",
+    "Geburtstag",
+    "Schema",
+    "Kursart",
+    "Qualifikationsabschnitt",
+    "3. Pruefungsfach schriftlich",
+    "Stammklasse"
+  ];
+  var CSV_PROTECTION_FIELD = "CSV-Schutz";
+  var CSV_PROTECTION_MAX_MASK = 0x1fffn;
+  var FORMULA_PREFIX = /^[\t ]*[=+\-@]/;
+  function encodeCsvTransferRow(fields) {
+    if (!Array.isArray(fields) || fields.length !== 13) {
+      throw new TypeError("Eine CSV-Transferzeile benötigt genau 13 Rohfelder.");
+    }
+    let mask = 0;
+    const cells = fields.map((value, index) => {
+      if (FORMULA_PREFIX.test(String(value ?? ""))) mask |= 1 << index;
+      return csvCell(value);
+    });
+    cells.push("nv1:" + mask.toString(16));
+    return cells.join(";");
+  }
+  function decodeCsvTransferFields(fields, columnCount) {
+    if (!Array.isArray(fields)) throw new TypeError("CSV-Felder müssen als Array vorliegen.");
+    if (!Number.isInteger(columnCount) || columnCount < 8 || columnCount > 14) {
+      throw new TypeError("Die CSV-Spaltenanzahl muss zwischen 8 und 14 liegen.");
+    }
+    if (fields.length !== columnCount) {
+      throw new Error("Die Spaltenanzahl passt nicht zur CSV-Schutzangabe.");
+    }
+    if (columnCount !== 14) return fields.slice();
+    const protection = String(fields[13] ?? "");
+    const match = /^nv1:([0-9a-fA-F]+)$/.exec(protection);
+    if (!match) throw new Error("Ungültige CSV-Schutzmaske: erwartet wird nv1 mit Hexziffern.");
+    const mask = BigInt("0x" + match[1]);
+    if (mask > CSV_PROTECTION_MAX_MASK) {
+      throw new Error("Ungültige CSV-Schutzmaske: Bits außerhalb der ersten 13 Felder sind gesetzt.");
+    }
+    return fields.slice(0, 13).map((value, index) => {
+      const text = String(value ?? "");
+      if ((mask & 1n << BigInt(index)) === 0n) return text;
+      if (!text.startsWith("'")) {
+        throw new Error("Ungültige CSV-Schutzmaske: Das markierte Feld besitzt kein Schutzapostroph.");
+      }
+      const unprotected = text.slice(1);
+      if (!FORMULA_PREFIX.test(unprotected)) {
+        throw new Error("Ungültige CSV-Schutzmaske: Das markierte Feld ist nicht schutzbedürftig.");
+      }
+      return unprotected;
+    });
+  }
+  function parseSemicolonCsv(text) {
+    const rows = [];
+    let fields = [], field = "", inQuotes = false, line = 1, rowStartLine = 1;
+    for (let i = 0; i < text.length; i++) {
+      const ch3 = text[i];
+      if (inQuotes) {
+        if (ch3 === '"') {
+          if (text[i + 1] === '"') {
+            field += '"';
+            i++;
+          } else inQuotes = false;
+        } else {
+          field += ch3;
+          if (ch3 === "\n") line++;
+        }
+        continue;
+      }
+      if (ch3 === '"' && field.trim() === "") {
+        inQuotes = true;
+        continue;
+      }
+      if (ch3 === ";") {
+        fields.push(field);
+        field = "";
+        continue;
+      }
+      if (ch3 === "\r" || ch3 === "\n") {
+        if (ch3 === "\r" && text[i + 1] === "\n") i++;
+        fields.push(field);
+        field = "";
+        if (fields.some((value) => String(value).trim() !== "")) rows.push({ fields, line: rowStartLine });
+        fields = [];
+        line++;
+        rowStartLine = line;
+        continue;
+      }
+      field += ch3;
+    }
+    if (inQuotes) throw new Error("Nicht geschlossenes Anführungszeichen ab Zeile " + rowStartLine + ".");
+    fields.push(field);
+    if (fields.some((value) => String(value).trim() !== "")) rows.push({ fields, line: rowStartLine });
+    return rows;
+  }
+  function validateCsvTransferHeader(actualHeader) {
+    const expectedHeader = [...CSV_TRANSFER_FIELDS, CSV_PROTECTION_FIELD];
+    const header = Array.isArray(actualHeader) ? actualHeader.map((value) => String(value || "").trim()) : [];
+    if (header.length < 8 || header.length > 14 || header.some((value, index) => value !== expectedHeader[index])) {
+      throw new Error("Die Kopfzeile muss aus den ersten 8 bis 13 Spalten oder zusätzlich aus CSV-Schutz bestehen.");
+    }
+    return { columnCount: header.length, expectedHeader };
+  }
+  function formatCsvImportIssuesText(issueList) {
+    return (issueList || []).map(
+      (e) => "Zeile " + (e && e.line ? e.line : "?") + "	" + (e && e.issues || []).join("; ")
+    ).join("\n");
+  }
+  function formatCsvImportIssuesCsv(issueList) {
+    const lines = ["Zeile;Fehler"];
+    for (const e of issueList || []) {
+      const issues = (e && e.issues || []).join("; ").replace(/"/g, '""');
+      lines.push((e && e.line ? e.line : "") + ';"' + issues + '"');
+    }
+    return "\uFEFF" + lines.join("\n");
+  }
+  function normalizeCsvDate(value) {
+    const text = String(value || "").trim();
+    if (!text) return "";
+    let year, month, day2;
+    const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (iso) {
+      year = Number(iso[1]);
+      month = Number(iso[2]);
+      day2 = Number(iso[3]);
+    }
+    const local = !iso ? text.match(/^(\d{1,2})[\.\/-](\d{1,2})[\.\/-](\d{2,4})$/) : null;
+    if (local) {
+      day2 = Number(local[1]);
+      month = Number(local[2]);
+      year = local[3];
+      if (String(year).length === 2) {
+        const shortYear = Number(year);
+        year = shortYear >= 50 ? 1900 + shortYear : 2e3 + shortYear;
+      }
+    }
+    if (!Number.isInteger(Number(year)) || !Number.isInteger(month) || !Number.isInteger(day2)) return null;
+    year = Number(year);
+    const check = new Date(Date.UTC(year, month - 1, day2));
+    if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day2) return null;
+    return String(year).padStart(4, "0") + "-" + String(month).padStart(2, "0") + "-" + String(day2).padStart(2, "0");
+  }
+
+  // src/transfer/csv-import-rules.js
+  function comparableStudentBirthDate(value) {
+    return normalizeCsvDate(value) || String(value || "").trim();
+  }
+  function parseCsvTransferContextFields(fields) {
+    const values = Array.isArray(fields) ? fields.map((value) => String(value || "").trim()) : [];
+    const contextProvided = values.some(Boolean);
+    const schemaText = values[0] || "";
+    const courseTypeText = values[1] || "";
+    const qualificationYearText = values[2] || "";
+    const writtenExamText = values[3] || "";
+    const issues = [];
+    const schemaModes = { "Sek I": SCHEMA_MODES.GRADES, "Sek II": SCHEMA_MODES.UPPERSEC };
+    const courseTypes = {
+      "GK": UPPERSEC_COURSE_TYPES.BASIC,
+      "LK": UPPERSEC_COURSE_TYPES.ADVANCED,
+      "Sonstiger Kurs": UPPERSEC_COURSE_TYPES.OTHER
+    };
+    const qualificationYears = {
+      "Q1/Q2": QUALIFICATION_YEARS.Q1_Q2,
+      "Q3/Q4": QUALIFICATION_YEARS.Q3_Q4
+    };
+    let schemaMode = SCHEMA_MODES.GRADES;
+    if (schemaText) {
+      if (!schemaModes[schemaText]) issues.push("Unbekanntes Schema; erlaubt sind Sek I oder Sek II.");
+      else schemaMode = schemaModes[schemaText];
+    }
+    let upperSecContext = null;
+    let writtenExamSubjectQ4 = false;
+    let writtenExamSubjectQ4Specified = false;
+    if (schemaMode === SCHEMA_MODES.UPPERSEC) {
+      const legacyContextlessCourse = !courseTypeText && !qualificationYearText && !writtenExamText;
+      if (!legacyContextlessCourse) {
+        if (!courseTypes[courseTypeText]) issues.push("Für Sek II ist eine gültige Kursart (GK, LK oder Sonstiger Kurs) erforderlich.");
+        if (!qualificationYears[qualificationYearText]) issues.push("Für Sek II ist ein gültiger Qualifikationsabschnitt (Q1/Q2 oder Q3/Q4) erforderlich.");
+        upperSecContext = {
+          courseType: courseTypes[courseTypeText] || null,
+          qualificationYear: qualificationYears[qualificationYearText] || null,
+          weightingDeviationReason: null
+        };
+        if (writtenExamText && writtenExamText !== "Ja" && writtenExamText !== "Nein") {
+          issues.push("Das 3. Pruefungsfach schriftlich muss Ja oder Nein sein.");
+        }
+        const supportsWrittenExamSubjectQ4 = upperSecContext.courseType === UPPERSEC_COURSE_TYPES.BASIC && upperSecContext.qualificationYear === QUALIFICATION_YEARS.Q3_Q4;
+        if (writtenExamText === "Ja") {
+          if (!supportsWrittenExamSubjectQ4) {
+            issues.push("Das 3. Pruefungsfach schriftlich ist nur bei einem GK in Q3/Q4 zulässig.");
+          } else {
+            writtenExamSubjectQ4 = true;
+            writtenExamSubjectQ4Specified = true;
+          }
+        } else if (writtenExamText === "Nein" && supportsWrittenExamSubjectQ4) {
+          writtenExamSubjectQ4Specified = true;
+        }
+      }
+    } else if (courseTypeText || qualificationYearText || writtenExamText) {
+      issues.push("Kursart, Qualifikationsabschnitt oder Pruefungsfach dürfen nur für Sek II gesetzt werden.");
+    }
+    return {
+      contextProvided,
+      schemaMode,
+      upperSecContext,
+      writtenExamSubjectQ4,
+      writtenExamSubjectQ4Specified,
+      issues
+    };
+  }
+  function validateCsvCourseContextConsistency(contextByCourseKey, courseKey, parsedContext) {
+    const issues = [];
+    if (!contextByCourseKey || !courseKey || !parsedContext || parsedContext.contextProvided === false || (parsedContext.issues || []).length > 0) return issues;
+    const comparable = {
+      schemaMode: parsedContext.schemaMode,
+      courseType: parsedContext.upperSecContext ? parsedContext.upperSecContext.courseType : null,
+      qualificationYear: parsedContext.upperSecContext ? parsedContext.upperSecContext.qualificationYear : null
+    };
+    const previous = contextByCourseKey.get(courseKey);
+    if (!previous) contextByCourseKey.set(courseKey, comparable);
+    else if (JSON.stringify(previous) !== JSON.stringify(comparable)) {
+      issues.push("Der Kurskontext weicht von der ersten vollständigen Zeile dieses Kurses ab.");
+    }
+    return issues;
+  }
+  function csvCourseContextMatches(course, parsedContext) {
+    if (course && parsedContext && parsedContext.contextProvided === false) return true;
+    if (!course || !parsedContext || course.schemaMode !== parsedContext.schemaMode) return false;
+    if (course.schemaMode !== SCHEMA_MODES.UPPERSEC) return true;
+    const local = course.upperSecContext || {};
+    const incoming = parsedContext.upperSecContext || {};
+    return local.courseType === incoming.courseType && local.qualificationYear === incoming.qualificationYear;
+  }
+  function validateCsvStudentIdentity(student, values) {
+    if (!student || !values) return ["Die zugeordnete Person ist nicht verfügbar."];
+    const identityFields = [
+      { key: "lastName", label: "Nachname", normalize: (value) => String(value || "").trim().toLowerCase() },
+      { key: "firstName", label: "Vorname", normalize: (value) => String(value || "").trim().toLowerCase() },
+      { key: "birthDate", label: "Geburtsdatum", normalize: comparableStudentBirthDate }
+    ];
+    const conflicts = [];
+    for (const field of identityFields) {
+      const existing = field.normalize(student[field.key]);
+      const incoming = field.normalize(values[field.key]);
+      if (existing && incoming && existing !== incoming) conflicts.push(field.label);
+    }
+    return conflicts;
+  }
+  function findCompatibleCsvStudent(students, values) {
+    const matches = (students || []).filter(function(student) {
+      return validateCsvStudentIdentity(student, values).length === 0;
+    });
+    if (matches.length === 1) return { studentId: matches[0].id, ambiguous: false };
+    return { studentId: null, ambiguous: matches.length > 1 };
+  }
+
   // src/transfer/import-validation.js
   function supplementMissingImportPeriods(raw, currentState) {
     if (!raw?.settings || typeof raw.settings !== "object" || Array.isArray(raw.settings)) return;
@@ -6996,6 +7280,37 @@ body.theme-dark .course-color-picker__preview {
     validateImportedState(incoming);
     validateRawTermResults(incoming);
     validateRawUpperSecContexts(incoming);
+    const studentKeys = (student) => [student.id, student.importKey].filter(Boolean);
+    const indexStudentKeys = (students) => {
+      const index = /* @__PURE__ */ new Map();
+      for (const student of students) {
+        if (student.importKey != null && (typeof student.importKey !== "string" || !student.importKey || student.importKey !== student.importKey.trim())) {
+          throw new Error("Eine Person enthält eine ungültige externe Schülerkennung.");
+        }
+        for (const key of studentKeys(student)) {
+          if (index.has(key) && index.get(key) !== student) throw new Error("Eine Schülerkennung ist mehreren Personen zugeordnet.");
+          index.set(key, student);
+        }
+      }
+      return index;
+    };
+    const baseStudents = indexStudentKeys(base.students);
+    indexStudentKeys(incoming.students);
+    const studentTargetIds = /* @__PURE__ */ new Map();
+    const claimedStudents = /* @__PURE__ */ new Set();
+    for (const student of incoming.students) {
+      const matches = new Set(studentKeys(student).map((key) => baseStudents.get(key)).filter(Boolean));
+      if (matches.size > 1) throw new Error("Die interne und die externe Schülerkennung verweisen auf verschiedene Personen.");
+      const [target] = matches;
+      if (target) {
+        if (claimedStudents.has(target.id)) throw new Error("Mehrere Personen beanspruchen dieselbe Schülerkennung.");
+        if ((target.importKey || student.importKey) && (target.importKey && student.importKey && target.importKey !== student.importKey || validateCsvStudentIdentity(target, student).length)) {
+          throw new Error("Zu einer Schülerkennung liegen widersprüchliche Identitätsangaben vor.");
+        }
+        claimedStudents.add(target.id);
+      }
+      studentTargetIds.set(student.id, target ? target.id : student.id);
+    }
     const norm = (value) => String(value || "").trim().toLowerCase();
     const scopedImportKey = (state, course) => course && course.importKey ? norm(course.importKey) + "|" + courseImportScope(state, course) : "";
     const baseCoursesById = new Map(base.courses.map((course) => [course.id, course]));
@@ -7045,7 +7360,7 @@ body.theme-dark .course-color-picker__preview {
         throw new Error("Ein Vorgaengerkurs darf beim Merge nicht auf denselben Zielkurs verweisen.");
       }
     }
-    return { courseTargetIds };
+    return { courseTargetIds, studentTargetIds };
   }
   function validateRawTermResults(candidate) {
     const studentIds = new Set((candidate && candidate.students || []).map((student) => student && student.id));
@@ -7104,6 +7419,9 @@ body.theme-dark .course-color-picker__preview {
       const flagsByStudentId = /* @__PURE__ */ new Map();
       for (const enrollment of source.enrollments || []) {
         if (!enrollment || typeof enrollment !== "object") continue;
+        if (enrollment.withdrawn !== void 0 && typeof enrollment.withdrawn !== "boolean") {
+          throw new Error(prefix + "Eine Einschreibung enthält ein ungültiges Austrittskennzeichen.");
+        }
         if (enrollment.writtenExamSubjectQ4 !== void 0 && typeof enrollment.writtenExamSubjectQ4 !== "boolean") {
           throw new Error(prefix + "Eine Einschreibung enthaelt ein ungueltiges Q4-Pruefungsfach.");
         }
@@ -8042,6 +8360,12 @@ body.theme-dark .course-color-picker__preview {
       const state = _parseRecoveryState(json);
       return { students: state.students.length, courses: state.courses.length, assessments: state.assessments.length, metadata };
     }
+    function getConfirmedEncryptedBackup() {
+      _assertSession(_sessionGeneration);
+      if (!_confirmedSnapshot || !hasSessionPassword()) throw _staleStorageGenerationError();
+      const [payload, salt] = _confirmedSnapshot;
+      return salt === "v2-envelope" ? payload : JSON.stringify({ format: "notenverwaltung_enc_v1", salt, payload });
+    }
     function getRecoveryStatus() {
       const record = _readLocalRecord();
       const fields = record.journal ? record.journal.after : record.fields;
@@ -8337,9 +8661,9 @@ body.theme-dark .course-color-picker__preview {
       return _isEncryptedFlagSet() || localStorage.getItem(STORAGE_KEY_JOURNAL) !== null;
     }
     try {
-      ["beforeunload", "pagehide"].forEach((type) => window.addEventListener(type, () => {
+      window.addEventListener("pagehide", () => {
         _lockSession();
-      }));
+      });
       const checkCurrent = () => {
         if (!_confirmedSnapshot || sessionCoordinator2.getStatus() !== "held") return;
         try {
@@ -8356,6 +8680,7 @@ body.theme-dark .course-color-picker__preview {
     }
     return {
       loadState,
+      getConfirmedEncryptedBackup,
       getRecoveryStatus,
       getRecoveryMigrationBackup,
       prepareRecoveryEnrollment,
@@ -8496,165 +8821,6 @@ body.theme-dark .course-color-picker__preview {
     return { acquire, assertHeld, release, getStatus: () => status };
   }
 
-  // src/transfer/csv-format.js
-  function csvCell(value) {
-    let text = String(value ?? "");
-    if (/^[\t ]*[=+\-@]/.test(text)) text = "'" + text;
-    if (/[;"\r\n]/.test(text)) {
-      return '"' + text.replace(/"/g, '""') + '"';
-    }
-    return text;
-  }
-  var CSV_TRANSFER_FIELDS = [
-    "KursID",
-    "Kurs",
-    "Fach",
-    "Klasse",
-    "SchuelerID",
-    "Nachname",
-    "Vorname",
-    "Geburtstag",
-    "Schema",
-    "Kursart",
-    "Qualifikationsabschnitt",
-    "3. Pruefungsfach schriftlich",
-    "Stammklasse"
-  ];
-  var CSV_PROTECTION_FIELD = "CSV-Schutz";
-  var CSV_PROTECTION_MAX_MASK = 0x1fffn;
-  var FORMULA_PREFIX = /^[\t ]*[=+\-@]/;
-  function encodeCsvTransferRow(fields) {
-    if (!Array.isArray(fields) || fields.length !== 13) {
-      throw new TypeError("Eine CSV-Transferzeile benötigt genau 13 Rohfelder.");
-    }
-    let mask = 0;
-    const cells = fields.map((value, index) => {
-      if (FORMULA_PREFIX.test(String(value ?? ""))) mask |= 1 << index;
-      return csvCell(value);
-    });
-    cells.push("nv1:" + mask.toString(16));
-    return cells.join(";");
-  }
-  function decodeCsvTransferFields(fields, columnCount) {
-    if (!Array.isArray(fields)) throw new TypeError("CSV-Felder müssen als Array vorliegen.");
-    if (!Number.isInteger(columnCount) || columnCount < 8 || columnCount > 14) {
-      throw new TypeError("Die CSV-Spaltenanzahl muss zwischen 8 und 14 liegen.");
-    }
-    if (fields.length !== columnCount) {
-      throw new Error("Die Spaltenanzahl passt nicht zur CSV-Schutzangabe.");
-    }
-    if (columnCount !== 14) return fields.slice();
-    const protection = String(fields[13] ?? "");
-    const match = /^nv1:([0-9a-fA-F]+)$/.exec(protection);
-    if (!match) throw new Error("Ungültige CSV-Schutzmaske: erwartet wird nv1 mit Hexziffern.");
-    const mask = BigInt("0x" + match[1]);
-    if (mask > CSV_PROTECTION_MAX_MASK) {
-      throw new Error("Ungültige CSV-Schutzmaske: Bits außerhalb der ersten 13 Felder sind gesetzt.");
-    }
-    return fields.slice(0, 13).map((value, index) => {
-      const text = String(value ?? "");
-      if ((mask & 1n << BigInt(index)) === 0n) return text;
-      if (!text.startsWith("'")) {
-        throw new Error("Ungültige CSV-Schutzmaske: Das markierte Feld besitzt kein Schutzapostroph.");
-      }
-      const unprotected = text.slice(1);
-      if (!FORMULA_PREFIX.test(unprotected)) {
-        throw new Error("Ungültige CSV-Schutzmaske: Das markierte Feld ist nicht schutzbedürftig.");
-      }
-      return unprotected;
-    });
-  }
-  function parseSemicolonCsv(text) {
-    const rows = [];
-    let fields = [], field = "", inQuotes = false, line = 1, rowStartLine = 1;
-    for (let i = 0; i < text.length; i++) {
-      const ch3 = text[i];
-      if (inQuotes) {
-        if (ch3 === '"') {
-          if (text[i + 1] === '"') {
-            field += '"';
-            i++;
-          } else inQuotes = false;
-        } else {
-          field += ch3;
-          if (ch3 === "\n") line++;
-        }
-        continue;
-      }
-      if (ch3 === '"' && field.trim() === "") {
-        inQuotes = true;
-        continue;
-      }
-      if (ch3 === ";") {
-        fields.push(field);
-        field = "";
-        continue;
-      }
-      if (ch3 === "\r" || ch3 === "\n") {
-        if (ch3 === "\r" && text[i + 1] === "\n") i++;
-        fields.push(field);
-        field = "";
-        if (fields.some((value) => String(value).trim() !== "")) rows.push({ fields, line: rowStartLine });
-        fields = [];
-        line++;
-        rowStartLine = line;
-        continue;
-      }
-      field += ch3;
-    }
-    if (inQuotes) throw new Error("Nicht geschlossenes Anführungszeichen ab Zeile " + rowStartLine + ".");
-    fields.push(field);
-    if (fields.some((value) => String(value).trim() !== "")) rows.push({ fields, line: rowStartLine });
-    return rows;
-  }
-  function validateCsvTransferHeader(actualHeader) {
-    const expectedHeader = [...CSV_TRANSFER_FIELDS, CSV_PROTECTION_FIELD];
-    const header = Array.isArray(actualHeader) ? actualHeader.map((value) => String(value || "").trim()) : [];
-    if (header.length < 8 || header.length > 14 || header.some((value, index) => value !== expectedHeader[index])) {
-      throw new Error("Die Kopfzeile muss aus den ersten 8 bis 13 Spalten oder zusätzlich aus CSV-Schutz bestehen.");
-    }
-    return { columnCount: header.length, expectedHeader };
-  }
-  function formatCsvImportIssuesText(issueList) {
-    return (issueList || []).map(
-      (e) => "Zeile " + (e && e.line ? e.line : "?") + "	" + (e && e.issues || []).join("; ")
-    ).join("\n");
-  }
-  function formatCsvImportIssuesCsv(issueList) {
-    const lines = ["Zeile;Fehler"];
-    for (const e of issueList || []) {
-      const issues = (e && e.issues || []).join("; ").replace(/"/g, '""');
-      lines.push((e && e.line ? e.line : "") + ';"' + issues + '"');
-    }
-    return "\uFEFF" + lines.join("\n");
-  }
-  function normalizeCsvDate(value) {
-    const text = String(value || "").trim();
-    if (!text) return "";
-    let year, month, day2;
-    const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (iso) {
-      year = Number(iso[1]);
-      month = Number(iso[2]);
-      day2 = Number(iso[3]);
-    }
-    const local = !iso ? text.match(/^(\d{1,2})[\.\/-](\d{1,2})[\.\/-](\d{2,4})$/) : null;
-    if (local) {
-      day2 = Number(local[1]);
-      month = Number(local[2]);
-      year = local[3];
-      if (String(year).length === 2) {
-        const shortYear = Number(year);
-        year = shortYear >= 50 ? 1900 + shortYear : 2e3 + shortYear;
-      }
-    }
-    if (!Number.isInteger(Number(year)) || !Number.isInteger(month) || !Number.isInteger(day2)) return null;
-    year = Number(year);
-    const check = new Date(Date.UTC(year, month - 1, day2));
-    if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day2) return null;
-    return String(year).padStart(4, "0") + "-" + String(month).padStart(2, "0") + "-" + String(day2).padStart(2, "0");
-  }
-
   // src/transfer/csv-decoding.js
   var SUPPORTED_ENCODINGS = /* @__PURE__ */ new Set(["utf-8", "windows-1252"]);
   var toString = Object.prototype.toString;
@@ -8687,116 +8853,6 @@ body.theme-dark .course-color-picker__preview {
       if (error instanceof CsvDecodeError) throw error;
       throw new CsvDecodeError(encoding, `Could not decode CSV bytes as ${encoding}`, error);
     }
-  }
-
-  // src/transfer/csv-import-rules.js
-  function parseCsvTransferContextFields(fields) {
-    const values = Array.isArray(fields) ? fields.map((value) => String(value || "").trim()) : [];
-    const contextProvided = values.some(Boolean);
-    const schemaText = values[0] || "";
-    const courseTypeText = values[1] || "";
-    const qualificationYearText = values[2] || "";
-    const writtenExamText = values[3] || "";
-    const issues = [];
-    const schemaModes = { "Sek I": SCHEMA_MODES.GRADES, "Sek II": SCHEMA_MODES.UPPERSEC };
-    const courseTypes = {
-      "GK": UPPERSEC_COURSE_TYPES.BASIC,
-      "LK": UPPERSEC_COURSE_TYPES.ADVANCED,
-      "Sonstiger Kurs": UPPERSEC_COURSE_TYPES.OTHER
-    };
-    const qualificationYears = {
-      "Q1/Q2": QUALIFICATION_YEARS.Q1_Q2,
-      "Q3/Q4": QUALIFICATION_YEARS.Q3_Q4
-    };
-    let schemaMode = SCHEMA_MODES.GRADES;
-    if (schemaText) {
-      if (!schemaModes[schemaText]) issues.push("Unbekanntes Schema; erlaubt sind Sek I oder Sek II.");
-      else schemaMode = schemaModes[schemaText];
-    }
-    let upperSecContext = null;
-    let writtenExamSubjectQ4 = false;
-    let writtenExamSubjectQ4Specified = false;
-    if (schemaMode === SCHEMA_MODES.UPPERSEC) {
-      const legacyContextlessCourse = !courseTypeText && !qualificationYearText && !writtenExamText;
-      if (!legacyContextlessCourse) {
-        if (!courseTypes[courseTypeText]) issues.push("Für Sek II ist eine gültige Kursart (GK, LK oder Sonstiger Kurs) erforderlich.");
-        if (!qualificationYears[qualificationYearText]) issues.push("Für Sek II ist ein gültiger Qualifikationsabschnitt (Q1/Q2 oder Q3/Q4) erforderlich.");
-        upperSecContext = {
-          courseType: courseTypes[courseTypeText] || null,
-          qualificationYear: qualificationYears[qualificationYearText] || null,
-          weightingDeviationReason: null
-        };
-        if (writtenExamText && writtenExamText !== "Ja" && writtenExamText !== "Nein") {
-          issues.push("Das 3. Pruefungsfach schriftlich muss Ja oder Nein sein.");
-        }
-        const supportsWrittenExamSubjectQ4 = upperSecContext.courseType === UPPERSEC_COURSE_TYPES.BASIC && upperSecContext.qualificationYear === QUALIFICATION_YEARS.Q3_Q4;
-        if (writtenExamText === "Ja") {
-          if (!supportsWrittenExamSubjectQ4) {
-            issues.push("Das 3. Pruefungsfach schriftlich ist nur bei einem GK in Q3/Q4 zulässig.");
-          } else {
-            writtenExamSubjectQ4 = true;
-            writtenExamSubjectQ4Specified = true;
-          }
-        } else if (writtenExamText === "Nein" && supportsWrittenExamSubjectQ4) {
-          writtenExamSubjectQ4Specified = true;
-        }
-      }
-    } else if (courseTypeText || qualificationYearText || writtenExamText) {
-      issues.push("Kursart, Qualifikationsabschnitt oder Pruefungsfach dürfen nur für Sek II gesetzt werden.");
-    }
-    return {
-      contextProvided,
-      schemaMode,
-      upperSecContext,
-      writtenExamSubjectQ4,
-      writtenExamSubjectQ4Specified,
-      issues
-    };
-  }
-  function validateCsvCourseContextConsistency(contextByCourseKey, courseKey, parsedContext) {
-    const issues = [];
-    if (!contextByCourseKey || !courseKey || !parsedContext || parsedContext.contextProvided === false || (parsedContext.issues || []).length > 0) return issues;
-    const comparable = {
-      schemaMode: parsedContext.schemaMode,
-      courseType: parsedContext.upperSecContext ? parsedContext.upperSecContext.courseType : null,
-      qualificationYear: parsedContext.upperSecContext ? parsedContext.upperSecContext.qualificationYear : null
-    };
-    const previous = contextByCourseKey.get(courseKey);
-    if (!previous) contextByCourseKey.set(courseKey, comparable);
-    else if (JSON.stringify(previous) !== JSON.stringify(comparable)) {
-      issues.push("Der Kurskontext weicht von der ersten vollständigen Zeile dieses Kurses ab.");
-    }
-    return issues;
-  }
-  function csvCourseContextMatches(course, parsedContext) {
-    if (course && parsedContext && parsedContext.contextProvided === false) return true;
-    if (!course || !parsedContext || course.schemaMode !== parsedContext.schemaMode) return false;
-    if (course.schemaMode !== SCHEMA_MODES.UPPERSEC) return true;
-    const local = course.upperSecContext || {};
-    const incoming = parsedContext.upperSecContext || {};
-    return local.courseType === incoming.courseType && local.qualificationYear === incoming.qualificationYear;
-  }
-  function validateCsvStudentIdentity(student, values) {
-    if (!student || !values) return ["Die zugeordnete Person ist nicht verfügbar."];
-    const identityFields = [
-      { key: "lastName", label: "Nachname", normalize: (value) => String(value || "").trim().toLowerCase() },
-      { key: "firstName", label: "Vorname", normalize: (value) => String(value || "").trim().toLowerCase() },
-      { key: "birthDate", label: "Geburtsdatum", normalize: (value) => String(value || "").trim() }
-    ];
-    const conflicts = [];
-    for (const field of identityFields) {
-      const existing = field.normalize(student[field.key]);
-      const incoming = field.normalize(values[field.key]);
-      if (existing && incoming && existing !== incoming) conflicts.push(field.label);
-    }
-    return conflicts;
-  }
-  function findCompatibleCsvStudent(students, values) {
-    const matches = (students || []).filter(function(student) {
-      return validateCsvStudentIdentity(student, values).length === 0;
-    });
-    if (matches.length === 1) return { studentId: matches[0].id, ambiguous: false };
-    return { studentId: null, ambiguous: matches.length > 1 };
   }
 
   // src/transfer/csv-import-orchestrator.js
@@ -8882,7 +8938,7 @@ body.theme-dark .course-color-picker__preview {
       const initialStudents = importCandidate.students.slice();
       const studentsById = new Map(initialStudents.map((student) => [student.id, student]));
       const legacyStudents = initialStudents.filter((student) => !student.importKey && !csvStudentIdentities.has(student.id));
-      const identityKey = (student) => JSON.stringify([normLower(student.lastName), normLower(student.firstName), norm(student.birthDate)]);
+      const identityKey = (student) => JSON.stringify([normLower(student.lastName), normLower(student.firstName), comparableStudentBirthDate(student.birthDate)]);
       const collect = (map, key, item) => {
         if (!map.has(key)) map.set(key, []);
         map.get(key).push(item);
@@ -8962,7 +9018,8 @@ body.theme-dark .course-color-picker__preview {
         const birthDate = normalizeCsvDate(birthDateRaw);
         const homeClass = transferHeader.columnCount >= 13 ? norm(parts[12]) : classLabel;
         const csvContext = parseCsvTransferContextFields(parts.slice(8, 12));
-        const csvContextKey = csvCourseKey ? "id:" + normLower(csvCourseKey) : normLower(courseName) + "|" + normLower(subject);
+        const explicitCourseClass = transferHeader.columnCount >= 13;
+        const csvContextKey = csvCourseKey ? "id:" + normLower(csvCourseKey) : JSON.stringify([normLower(courseName), normLower(subject), explicitCourseClass ? normLower(classLabel) : ""]);
         const contextIssues = csvContext.issues.concat(
           validateCsvCourseContextConsistency(csvCourseContexts, csvContextKey, csvContext)
         );
@@ -9009,7 +9066,7 @@ body.theme-dark .course-color-picker__preview {
           }
           if (classLabel) {
             const sameClass = candidates.filter((course) => normLower(course.classLabel) === normLower(classLabel));
-            if (sameClass.length > 0) candidates = sameClass;
+            if (explicitCourseClass || sameClass.length > 0) candidates = sameClass;
           }
           if (candidates.length === 1) {
             courseId = candidates[0].id;
@@ -13187,6 +13244,7 @@ body.theme-dark .course-color-picker__preview {
         termResultConflicts: 0,
         archiveConflicts: 0,
         upperSecContextConflicts: 0,
+        enrollmentStatusConflicts: 0,
         writtenExamSubjectConflicts: 0
       };
       const categoryIdMap = /* @__PURE__ */ new Map();
@@ -13214,15 +13272,25 @@ body.theme-dark .course-color-picker__preview {
       }
       const weightTemplateIdMap = /* @__PURE__ */ new Map();
       const resultTemplates = result.settings.weightTemplates || (result.settings.weightTemplates = []);
+      const orderedWeights = (items) => items.map((item) => [item.categoryId, item.weightPercent]).sort(([a, x], [b, y]) => a < b ? -1 : a > b ? 1 : x - y);
       for (const template of incoming.settings.weightTemplates || []) {
-        let target = resultTemplates.find((t) => t.id === template.id) || resultTemplates.find((t) => norm(t.name) === norm(template.name));
+        const items = (template.items || []).map((item) => ({
+          categoryId: categoryIdMap.get(item.categoryId) || item.categoryId,
+          weightPercent: item.weightPercent
+        }));
+        const weights = orderedWeights(items);
+        const sameWeights = (t) => semanticEqual(weights, orderedWeights(t.items));
+        let name = template.name;
+        let target = resultTemplates.find((t) => t.id === template.id && sameWeights(t));
+        for (let suffix = 1; !target; suffix++) {
+          const named = resultTemplates.filter((t) => norm(t.name) === norm(name));
+          if (!named.length) break;
+          target = named.find(sameWeights);
+          if (!target) name = template.name + (suffix === 1 ? " (Import)" : " (Import " + suffix + ")");
+        }
         if (!target) {
-          target = clone(template);
+          target = { ...clone(template), name, items };
           if (!target.id || resultTemplates.some((t) => t.id === target.id)) target.id = generateId2("wt");
-          target.items = (template.items || []).map((item) => ({
-            categoryId: categoryIdMap.get(item.categoryId) || item.categoryId,
-            weightPercent: Number(item.weightPercent) || 0
-          }));
           resultTemplates.push(target);
         }
         weightTemplateIdMap.set(template.id, target.id);
@@ -13232,14 +13300,22 @@ body.theme-dark .course-color-picker__preview {
       const studentsAddedByThisMerge = /* @__PURE__ */ new Set();
       const studentsById = new Map((result.students || []).map((s) => [s.id, s]));
       for (const student of incoming.students || []) {
-        let target = studentsById.get(student.id);
+        let target = studentsById.get(identityPreflight.studentTargetIds.get(student.id));
         if (!target) {
           target = clone(student);
           result.students.push(target);
           studentsById.set(target.id, target);
           summary.studentsAdded++;
           studentsAddedByThisMerge.add(target.id);
-        } else if (!target.homeClass && student.homeClass) target.homeClass = student.homeClass;
+        } else {
+          if (!target.homeClass && student.homeClass) target.homeClass = student.homeClass;
+          if (!target.importKey && student.importKey && student.importKey !== target.id) target.importKey = student.importKey;
+          if (target.importKey || student.importKey) {
+            for (const key of ["lastName", "firstName", "birthDate"]) {
+              if (!target[key] && student[key]) target[key] = student[key];
+            }
+          }
+        }
         studentIdMap.set(student.id, target.id);
       }
       const remapSnapshotEnrollments = (snapshot) => {
@@ -13364,6 +13440,7 @@ body.theme-dark .course-color-picker__preview {
           if (!mappedStudentId) continue;
           if (enrolledIds.has(mappedStudentId)) {
             const localEnrollment = target.enrollments.find((item) => item.studentId === mappedStudentId);
+            if (!!localEnrollment.withdrawn !== !!enrollment.withdrawn) summary.enrollmentStatusConflicts++;
             if (!!localEnrollment.writtenExamSubjectQ4 !== !!enrollment.writtenExamSubjectQ4) {
               summary.writtenExamSubjectConflicts++;
             }
@@ -13705,7 +13782,7 @@ body.theme-dark .course-color-picker__preview {
       const term = grading.resolveAssessmentTermFromDateValue(now, course, settings);
       const termLabel = term == null ? "Zeitraum nicht verfügbar" : normalizeText(grading.formatCourseTermLabel(term, course, settings));
       const studentCount = new Set(
-        course.enrollments.map((enrollment) => enrollment && enrollment.studentId).filter((studentId) => existingStudentIds.has(studentId))
+        course.enrollments.filter((enrollment) => enrollment && enrollment.withdrawn !== true).map((enrollment) => enrollment && enrollment.studentId).filter((studentId) => existingStudentIds.has(studentId))
       ).size;
       return {
         id: course.id,
@@ -14905,7 +14982,6 @@ body.theme-dark .course-color-picker__preview {
   try {
     window.addEventListener("beforeunload", function(event) {
       const unsaved = typeof observeUnsavedBeforeExit === "function" && observeUnsavedBeforeExit();
-      if (typeof maskBeforeHardBoundary === "function") maskBeforeHardBoundary();
       if (unsaved) {
         event.preventDefault();
         event.returnValue = "";
@@ -15092,6 +15168,15 @@ body.theme-dark .course-color-picker__preview {
         Storage.lockSession();
         if (error && ["SESSION_NOT_OWNER", "STORAGE_EXTERNAL_CHANGE", "STORAGE_GENERATION_STALE"].includes(error.code)) return;
         _sessionRootId = null;
+        if (error && error.code === "STARTUP_QUOTA" && error.encryptedBackup) {
+          renderStartupFailure(
+            rootElementId,
+            "Der Speicherplatz im Browser reicht für die Aktualisierung nicht aus. Sichern Sie den zuletzt gespeicherten Bestand, bevor Sie Speicherplatz freigeben.",
+            error.encryptedBackup,
+            error.portableBackup
+          );
+          return;
+        }
         throw error;
       }
     }
@@ -15269,7 +15354,7 @@ body.theme-dark .course-color-picker__preview {
         const enrollment = course && (course.enrollments || []).find(function(item) {
           return item.studentId === studentId;
         });
-        if (!course || !student || !enrollment) throw new Error("Die Noteneingabe ist für diese Zuordnung nicht mehr verfügbar.");
+        if (!course || !student || !enrollment || enrollment.withdrawn === true) throw new Error("Die Noteneingabe ist für diese Zuordnung nicht mehr verfügbar.");
         if (!assessment.scores || typeof assessment.scores !== "object") assessment.scores = {};
         const currentEntry = Object.prototype.hasOwnProperty.call(assessment.scores, studentId) ? { ...assessment.scores[studentId] } : null;
         const nextEntry = typeof nextEntryOrFactory === "function" ? nextEntryOrFactory(currentEntry, assessment, candidate) : nextEntryOrFactory;
@@ -15315,7 +15400,7 @@ body.theme-dark .course-color-picker__preview {
         const enrollment = course && (course.enrollments || []).find(function(item) {
           return item.studentId === studentId;
         });
-        if (!course || !student || !enrollment) throw new Error("Die Festsetzung ist für diese Zuordnung nicht mehr verfügbar.");
+        if (!course || !student || !enrollment || enrollment.withdrawn === true) throw new Error("Die Festsetzung ist für diese Zuordnung nicht mehr verfügbar.");
         DomainModel.setTermResult(candidate, courseId, studentId, term, nextPoints);
       }, { render: false }).then(function(candidate) {
         const course = DomainModel.findCourseById(candidate, courseId);
@@ -15401,7 +15486,8 @@ body.theme-dark .course-color-picker__preview {
       if (nextSchemaMode === DomainModel.SCHEMA_MODES.UPPERSEC && (!nextContext || !nextContext.courseType || !nextContext.qualificationYear)) {
         throw new Error("Bitte Kursart und Qualifikationsabschnitt vollständig auswählen.");
       }
-      if (currentCourse.schemaMode !== nextSchemaMode) {
+      const schemaChanged = currentCourse.schemaMode !== nextSchemaMode;
+      if (schemaChanged) {
         const hasScores = DomainModel.listAssessmentsForCourse(candidate, courseId).some((assessment) => Object.values(assessment.scores || {}).some((score) => score && (Number.isFinite(score.valueNumeric) || String(score.valueRaw ?? "").trim() !== "")));
         if (currentCourse.termResults?.length || hasScores) {
           const error = new Error("Der Kurs enthält Einzelbewertungen oder festgesetzte Halbjahresergebnisse. Das Bewertungsschema muss erhalten bleiben.");
@@ -15412,6 +15498,7 @@ body.theme-dark .course-color-picker__preview {
       currentCourse.schemaMode = nextSchemaMode;
       currentCourse.upperSecContext = nextContext;
       currentCourse.includePrevTermGrades = nextSchemaMode === DomainModel.SCHEMA_MODES.GRADES;
+      if (schemaChanged) recalcAssessmentTermsForCurrentState(candidate, courseId);
       return candidate;
     }
     function createUpperSecContextFields(options) {
@@ -15683,7 +15770,7 @@ body.theme-dark .course-color-picker__preview {
       let text = audience === "internal" && !entry ? "" : "–";
       if (audience === "internal" && status === DomainModel.SCORE_STATUS.MISSING && entry) text = "fehlt";
       else if (audience === "internal" && status === DomainModel.SCORE_STATUS.EXCUSED) text = "entsch.";
-      else if (entry && entry.valueRaw != null && entry.valueRaw !== "") text = String(entry.valueRaw);
+      else if (status === DomainModel.SCORE_STATUS.VALID && entry && entry.valueRaw != null && entry.valueRaw !== "" && (audience === "internal" || GradingLogic.isValidRawForCourse(entry.valueRaw, course, settings))) text = String(entry.valueRaw);
       let numeric = null;
       try {
         numeric = entry ? GradingLogic.getNumericScoreForEntry(entry, course, settings) : null;
@@ -15904,10 +15991,23 @@ body.theme-dark .course-color-picker__preview {
       }
       applyStoredSessionTimeout(state);
       recalcAssessmentTermsForCurrentState(state);
-      ensureInitialDemoData(state);
+      if (!Storage.isEncrypted() && !Storage.getRecoveryStatus().hasLocalData) ensureInitialDemoData(state);
       let encryptionRequired = !Storage.isEncrypted();
       if (persistStartup && Storage.hasSessionPassword()) {
-        await Storage.saveState(state);
+        try {
+          await Storage.saveState(state);
+        } catch (error) {
+          if (!error || error.name !== "QuotaExceededError") throw error;
+          const failure = new Error("Nicht genügend Speicherplatz.");
+          failure.code = "STARTUP_QUOTA";
+          failure.encryptedBackup = Storage.getConfirmedEncryptedBackup();
+          try {
+            validateImportedState(state);
+            failure.portableBackup = await Storage.encryptForBackup(JSON.stringify(state));
+          } catch (backupError) {
+          }
+          throw failure;
+        }
         if (attempt !== _startupEpoch) return;
         sessionCoordinator.assertHeld();
       }
@@ -16173,6 +16273,7 @@ body.theme-dark .course-color-picker__preview {
       let uiStateEpoch = 0;
       let settingsActiveStage = "seckI";
       let settingsPeriodDrafts = null;
+      let settingsPeriodDraftBase = "";
       let activeGradesheetEditorUnregisters = [];
       let focusTargetHeading = false;
       let navigationMenuOpen = false;
@@ -16447,8 +16548,27 @@ body.theme-dark .course-color-picker__preview {
           }
         }
       });
+      const draftValues = /* @__PURE__ */ new WeakMap();
+      function draftValue(field) {
+        return field.type === "checkbox" || field.type === "radio" ? field.checked : field.value;
+      }
+      function trackDraftFields(fields) {
+        for (const field of fields) {
+          field.setAttribute("data-lock-draft", "true");
+          draftValues.set(field, draftValue(field));
+        }
+      }
+      function hasFormDraft() {
+        if (settingsPeriodDrafts && JSON.stringify(settingsPeriodDrafts) !== settingsPeriodDraftBase) return true;
+        if (schoolProfileDraft) {
+          const confirmed = getSchoolProfile();
+          if (schoolProfileDraft.loading || ["name", "logoMode", "logoDataUrl"].some((key) => schoolProfileDraft[key] !== confirmed[key])) return true;
+        }
+        return Array.from(document.body.querySelectorAll('[data-lock-draft="true"]')).some((field) => draftValues.has(field) && draftValues.get(field) !== draftValue(field));
+      }
       function hasUnsavedInput() {
         if (manualLock && !manualLock.ending) return true;
+        if (hasFormDraft()) return true;
         if (captureBusy || pendingUiPersistencePromises.size || pendingStatePersistencePromises.size || diagnosticSaveFailed) return true;
         try {
           return dashboardTransition.listEditors().some((editor) => typeof editor.isClean === "function" && !editor.isClean());
@@ -16456,9 +16576,30 @@ body.theme-dark .course-color-picker__preview {
           return true;
         }
       }
+      const reportWindows = /* @__PURE__ */ new Set();
+      function openReportWindow() {
+        for (const report2 of reportWindows) if (report2.closed) reportWindows.delete(report2);
+        const report = window.open("", "_blank");
+        if (report) reportWindows.add(report);
+        return report;
+      }
       function maskPrivateRoot() {
         root.hidden = true;
         root.inert = true;
+        for (const report of reportWindows) {
+          try {
+            if (!report.closed) report.close();
+          } catch (error) {
+          }
+          try {
+            if (!report.closed) {
+              report.document.open();
+              report.document.close();
+            }
+          } catch (error) {
+          }
+        }
+        reportWindows.clear();
         for (const node of Array.from(document.body.children)) {
           if (node !== root && node !== privacyLockOverlay && node.tagName !== "SCRIPT") {
             node.hidden = true;
@@ -17722,6 +17863,7 @@ body.theme-dark .course-color-picker__preview {
             });
             document.addEventListener("keydown", onKeyDown);
             overlay.__closeForSessionLock = () => close(null, true);
+            trackDraftFields([retentionInput, noteInput]);
             overlay.appendChild(dialog);
             document.body.appendChild(overlay);
             retentionInput.focus();
@@ -17992,6 +18134,18 @@ body.theme-dark .course-color-picker__preview {
             cutoffFields.style.display = cutoffToggle.checked ? "flex" : "none";
           });
           form.appendChild(cutoffWrap);
+          trackDraftFields([
+            nameInput,
+            subjInput,
+            classInput,
+            schemaSelect,
+            wtSelect,
+            stdCheckbox,
+            prevCheckbox,
+            cutoffToggle,
+            h1EndInput,
+            h2StartInput
+          ]);
           dialog.appendChild(form);
           const row = document.createElement("div");
           row.style.display = "flex";
@@ -18680,6 +18834,7 @@ body.theme-dark .course-color-picker__preview {
             }
           });
           cutoffWrapper.appendChild(saveCutoffBtn);
+          trackDraftFields([cutoffToggle, h1EndInput, h2StartInput, nameInput, subjInput, classInput, schemaSelect]);
           form.appendChild(cutoffWrapper);
           generalPanel.appendChild(form);
           const smallHint = document.createElement("div");
@@ -18793,6 +18948,7 @@ body.theme-dark .course-color-picker__preview {
           manageRow.appendChild(lnInput);
           manageRow.appendChild(fnInput);
           manageRow.appendChild(bdInput);
+          trackDraftFields([existingSelect, lnInput, fnInput, bdInput]);
           manageRow.appendChild(addNewBtn);
           enrolledBox.appendChild(manageRow);
           if (enrollments.length === 0) {
@@ -18893,10 +19049,8 @@ body.theme-dark .course-color-picker__preview {
                   await commitStateChange(function(candidate) {
                     const course = requireActiveCourse(candidate, currentCourse.id);
                     requireStudent(candidate, stu.id);
-                    if (!Array.isArray(course.enrollments)) course.enrollments = [];
-                    course.enrollments = course.enrollments.filter(function(enrollment) {
-                      return enrollment.studentId !== stu.id;
-                    });
+                    const enrollment = DomainModel.findEnrollment(course, stu.id);
+                    if (enrollment) enrollment.withdrawn = true;
                   });
                 } catch (error) {
                   try {
@@ -19577,6 +19731,7 @@ body.theme-dark .course-color-picker__preview {
           }
           classTable.appendChild(kb);
           dialog.appendChild(classTable);
+          trackDraftFields(dialog.querySelectorAll("input, select, textarea"));
           function listFocusableElements() {
             return Array.from(dialog.querySelectorAll(
               'button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), select:not([disabled]):not([hidden]), textarea:not([disabled]):not([hidden]), a[href]:not([hidden]), [tabindex]:not([tabindex="-1"]):not([hidden])'
@@ -19694,9 +19849,10 @@ body.theme-dark .course-color-picker__preview {
                     for (const level of ["seckI", "seckII"]) {
                       const hys = nextState.settings?.halfYearSettings?.[level];
                       if (!hys) continue;
+                      const yearShift = targetYear - hys.schoolYearStartYear;
+                      hys.h1EndYear += yearShift;
+                      hys.h2StartYear += yearShift;
                       hys.schoolYearStartYear = targetYear;
-                      hys.h1EndYear = targetYear + 1;
-                      hys.h2StartYear = targetYear + 1;
                     }
                   }, { render: false });
                   return { committed: true, candidate, successorIds };
@@ -20095,7 +20251,7 @@ body.theme-dark .course-color-picker__preview {
                 }
                 return sectionHtml;
               };
-              const printWin = window.open("", "_blank");
+              const printWin = openReportWindow();
               if (!printWin) {
                 alert("Popup blockiert! Bitte erlauben Sie Popups für diese Seite.");
                 return;
@@ -20355,6 +20511,7 @@ ${buildPrintHeaderCss()}
             }
             termSelect.value = defaultTermValue;
           }, appendStudentField = function(parent, labelText, id2, input) {
+            trackDraftFields([input]);
             const field = document.createElement("div");
             field.className = "students-field";
             const label = document.createElement("label");
@@ -20784,7 +20941,8 @@ ${buildPrintHeaderCss()}
                 for (const course of courses) {
                   const badge = document.createElement("span");
                   badge.className = "students-course-badge";
-                  badge.textContent = (course.name || "Kurs") + (course.classLabel ? " · " + course.classLabel : "");
+                  const enrollment = DomainModel.findEnrollment(course, stu.id);
+                  badge.textContent = (course.name || "Kurs") + (course.classLabel ? " · " + course.classLabel : "") + (enrollment && enrollment.withdrawn === true ? " (ausgetragen)" : "");
                   tdCourseCount.appendChild(badge);
                 }
               }
@@ -21114,7 +21272,7 @@ ${buildPrintHeaderCss()}
               }
               updateTermsInDropdown();
               const selectedTerm = termSelect.value || null;
-              const printWin = window.open("", "_blank");
+              const printWin = openReportWindow();
               if (!printWin) {
                 alert("Popup blockiert! Bitte erlauben Sie Popups für diese Seite.");
                 return;
@@ -22608,6 +22766,7 @@ ${buildPrintHeaderCss()}
           btnRow.appendChild(saveBtn);
           dialog.appendChild(btnRow);
           dialog.appendChild(saveStatus);
+          trackDraftFields([titleInput2, dateInput2, catSelect2, subcatSelect2, termSelect2, weightInput2, visibleCheckbox2]);
           document.body.appendChild(dialog);
           dialog.showModal();
           titleInput2.focus();
@@ -23513,6 +23672,7 @@ ${buildPrintHeaderCss()}
         formRow.appendChild(addBtn);
         formRow.appendChild(addStatus);
         newAsmBox.appendChild(formRow);
+        trackDraftFields([titleInput, dateInput, catSelect, subcatSelect, termSelect, weightInput, visibleCheckbox]);
         assessmentManagement.appendChild(newAsmBox);
         if (directAssessmentCreateButton) {
           directAssessmentCreateButton.addEventListener("click", async function() {
@@ -23981,7 +24141,7 @@ ${buildPrintHeaderCss()}
                     },
                     commitStateChange
                   );
-                }, restoreTermScoreAfterSaveFailure = function(message) {
+                }, restoreConfirmedTermScore = function(message = "") {
                   const assessment = DomainModel.findAssessmentById(state, asm.id);
                   const restored = assessment && assessment.scores ? assessment.scores[stu.id] : null;
                   input.value = restored && restored.valueRaw != null ? String(restored.valueRaw) : "";
@@ -23990,7 +24150,8 @@ ${buildPrintHeaderCss()}
                   updateStatusIconFor(lastStatus, input.value);
                   updateCellPresentation(input.value, lastStatus, restored ? restored.valueNumeric : null);
                   updateAffectedAverages();
-                  showInputError(message, false);
+                  if (message) showInputError(message, false);
+                  else clearInputError();
                   lastSavedSignature = scoreChangeSignature(input.value, statusSelect.value);
                 }, validateCurrentTermScore = function(newRaw, newStatus, statusError) {
                   if (isAcceptableScoreEditorDraft(newRaw, newStatus)) return true;
@@ -23998,10 +24159,12 @@ ${buildPrintHeaderCss()}
                   return false;
                 }, saveCurrentTermScoreEditor = function() {
                   if (pendingSavePromise) {
+                    const revision = draftRevision;
                     const requestedSignature = scoreChangeSignature(input.value, statusSelect.value);
                     return pendingSavePromise.then(function(saved) {
-                      const requestIsStillCurrent = scoreChangeSignature(input.value, statusSelect.value) === requestedSignature;
-                      return saved || requestIsStillCurrent ? saveCurrentTermScoreEditor() : false;
+                      if (!saved && failedSaveBlocksNextFinish) return false;
+                      if (revision !== draftRevision || scoreChangeSignature(input.value, statusSelect.value) !== requestedSignature) return saved;
+                      return saveCurrentTermScoreEditor();
                     });
                   }
                   const newRaw = String(input.value || "").trim();
@@ -24019,20 +24182,28 @@ ${buildPrintHeaderCss()}
                     try {
                       const savedEntry = await persistTermScore(newRaw, newStatus);
                       lastSavedSignature = signature;
+                      lastStatus = newStatus;
+                      if (cancelledSignature === scoreChangeSignature(input.value, statusSelect.value)) {
+                        restoreConfirmedTermScore();
+                        return true;
+                      }
                       if (!isLatestInteraction() || scoreChangeSignature(input.value, statusSelect.value) !== signature) return true;
                       clearInputError();
-                      lastStatus = newStatus;
                       updateStatusIconFor(newStatus, savedEntry.valueRaw);
                       updateCellPresentation(savedEntry.valueRaw, savedEntry.status, savedEntry.valueNumeric);
                       updateAffectedAverages();
                       return true;
                     } catch (error) {
-                      if (!isLatestInteraction() || scoreChangeSignature(input.value, statusSelect.value) !== signature) return false;
-                      restoreTermScoreAfterSaveFailure("Speichern fehlgeschlagen. Die vorherige Eingabe bleibt erhalten.");
+                      const visible = scoreChangeSignature(input.value, statusSelect.value);
+                      if (visible !== cancelledSignature && (!isLatestInteraction() || visible !== signature)) return false;
+                      restoreConfirmedTermScore("Speichern fehlgeschlagen. Die vorherige Eingabe bleibt erhalten.");
                       failedSaveBlocksNextFinish = true;
                       return false;
                     } finally {
-                      if (pendingSavePromise === operation) pendingSavePromise = null;
+                      if (pendingSavePromise === operation) {
+                        pendingSavePromise = null;
+                        cancelledSignature = null;
+                      }
                     }
                   })();
                   pendingSavePromise = operation;
@@ -24142,6 +24313,8 @@ ${buildPrintHeaderCss()}
                 updateStatusIconFor(status, rawValue);
                 let lastStatus = status;
                 const beginScoreInteraction = createLatestInteractionGuard();
+                let draftRevision = 0;
+                let cancelledSignature = null;
                 let lastSavedSignature = null;
                 let pendingSavePromise = null;
                 let failedSaveBlocksNextFinish = false;
@@ -24158,6 +24331,8 @@ ${buildPrintHeaderCss()}
                   await saveCurrentTermScoreEditor();
                 });
                 statusSelect.addEventListener("change", async function() {
+                  draftRevision++;
+                  cancelledSignature = null;
                   const newStatus = this.value;
                   if (newStatus === DomainModel.SCORE_STATUS.VALID) {
                     if (!validateCurrentTermScore(String(input.value || "").trim(), newStatus, true)) {
@@ -24167,7 +24342,19 @@ ${buildPrintHeaderCss()}
                   }
                   await saveCurrentTermScoreEditor();
                 });
+                input.addEventListener("input", function() {
+                  draftRevision++;
+                  cancelledSignature = null;
+                });
                 input.addEventListener("keydown", async function(event) {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    draftRevision++;
+                    failedSaveBlocksNextFinish = false;
+                    restoreConfirmedTermScore();
+                    if (pendingSavePromise) cancelledSignature = lastSavedSignature;
+                    return;
+                  }
                   if (event.key === "Tab") {
                     await saveCurrentTermScoreEditor();
                     return;
@@ -24176,6 +24363,7 @@ ${buildPrintHeaderCss()}
                   const focusAtKeydown = document.activeElement;
                   const allInputs = Array.from(document.querySelectorAll(".gradesheet-input"));
                   const target = findNextGradesheetInput(allInputs, input, event.key);
+                  const navigationRevision = draftRevision;
                   const shouldSave = event.key === "Enter";
                   if (!target && !shouldSave) return;
                   event.preventDefault();
@@ -24184,7 +24372,7 @@ ${buildPrintHeaderCss()}
                     if (!saved) return false;
                   }
                   if (target) setTimeout(function() {
-                    if (document.activeElement !== focusAtKeydown) return;
+                    if (draftRevision !== navigationRevision || document.activeElement !== focusAtKeydown) return;
                     target.focus();
                     target.select();
                   }, 0);
@@ -25754,6 +25942,7 @@ ${buildPrintHeaderCss()}
           const settings = GradingLogic.getSettingsForCourse(course, state);
           const enrollments = DomainModel.listEnrollmentsForCourse(state, course.id);
           for (const enrollment of enrollments) {
+            if (isAssessmentNotScheduledForStudent(course, assessment, enrollment.studentId, settings)) continue;
             const entry = assessment.scores ? assessment.scores[enrollment.studentId] : void 0;
             const value = GradingLogic.getNumericScoreForEntry(entry, course, settings);
             if (value !== null && Number.isFinite(value)) {
@@ -25931,27 +26120,13 @@ ${buildPrintHeaderCss()}
         container.appendChild(section);
       }
       function editSubcategories(category) {
-        const overlay = document.createElement("div");
-        overlay.style.position = "fixed";
-        overlay.style.top = "0";
-        overlay.style.left = "0";
-        overlay.style.width = "100%";
-        overlay.style.height = "100%";
-        overlay.style.background = "rgba(0,0,0,0.5)";
-        overlay.style.display = "flex";
-        overlay.style.alignItems = "center";
-        overlay.style.justifyContent = "center";
-        overlay.style.zIndex = "10000";
-        const dialog = document.createElement("div");
-        dialog.style.background = "var(--bg-card, #fff)";
-        dialog.style.padding = "1.5rem";
-        dialog.style.borderRadius = "8px";
-        dialog.style.minWidth = "500px";
-        dialog.style.maxWidth = "90%";
-        dialog.style.maxHeight = "80vh";
-        dialog.style.overflow = "auto";
-        dialog.style.boxShadow = "0 4px 20px rgba(0,0,0,0.3)";
+        const dialog = document.createElement("dialog");
+        dialog.className = "subcategory-dialog";
+        dialog.dataset.sessionSensitiveOverlay = "true";
+        dialog.setAttribute("aria-labelledby", "subcategory-dialog-title");
+        dialog.addEventListener("close", () => dialog.remove());
         const title = document.createElement("h3");
+        title.id = "subcategory-dialog-title";
         title.textContent = "Unterkategorien für: " + category.name;
         title.style.marginTop = "0";
         dialog.appendChild(title);
@@ -26020,7 +26195,12 @@ ${buildPrintHeaderCss()}
             weightInput.style.width = "80px";
             weightInput.addEventListener("change", async function() {
               const subcategoryId = subcat.id;
-              const value = parseFloat(this.value) || 0;
+              const value = Number(this.value);
+              if (String(this.value).trim() === "" || !Number.isInteger(value) || value < 0 || value > 100) {
+                this.value = subcat.weightPercent ?? 0;
+                window.alert("Bitte ein ganzzahliges Gewicht zwischen 0 und 100 Prozent eingeben.");
+                return;
+              }
               try {
                 await commitStateChange(function(candidate) {
                   const candidateCategory = (candidate.settings.categories || []).find(function(item) {
@@ -26121,15 +26301,12 @@ ${buildPrintHeaderCss()}
         closeBtn.textContent = "Schließen";
         closeBtn.type = "button";
         closeBtn.addEventListener("click", function() {
-          try {
-            document.body.removeChild(overlay);
-          } catch (e) {
-          }
+          dialog.close();
         });
         btnRow.appendChild(closeBtn);
         dialog.appendChild(btnRow);
-        overlay.appendChild(dialog);
-        document.body.appendChild(overlay);
+        document.body.appendChild(dialog);
+        dialog.showModal();
       }
       function bindGradeMappingInput({ input, readState, label, commitStateChange: commitStateChange2, showAlert }) {
         const getStoredDisplayValue = () => {
@@ -26498,6 +26675,7 @@ ${buildPrintHeaderCss()}
             seckI: createSettingsPeriodDraft("seckI"),
             seckII: createSettingsPeriodDraft("seckII")
           };
+          settingsPeriodDraftBase = JSON.stringify(settingsPeriodDrafts);
         }
         function createHalfYearLevelUI(levelName, levelKey) {
           const levelBox = document.createElement("div");
@@ -26712,14 +26890,17 @@ ${buildPrintHeaderCss()}
               recalcAssessmentTermsForCurrentState(candidate);
             });
             if (settingsPeriodDrafts) {
+              const confirmedPeriods = {};
               for (const levelKey of ["seckI", "seckII"]) {
                 const confirmedDraft = createSettingsPeriodDraft(levelKey);
+                confirmedPeriods[levelKey] = confirmedDraft;
                 const currentDraft = settingsPeriodDrafts[levelKey];
                 const submittedDraft = submittedPeriodDrafts[levelKey];
                 for (const field of ["schoolYearStart", "h1End", "h2Start", "h1Name", "h2Name"]) {
                   if (currentDraft[field] === submittedDraft[field]) currentDraft[field] = confirmedDraft[field];
                 }
               }
+              settingsPeriodDraftBase = JSON.stringify(confirmedPeriods);
               render();
             }
             window.alert("Halbjahrs-Einstellungen gespeichert.");
@@ -27507,17 +27688,17 @@ ${buildPrintHeaderCss()}
             const style = backgroundColor ? { ...valueStyle, backgroundColor } : valueStyle;
             return createExcelTextCell(value, style);
           }
-          function createNumericValueCell(course, value) {
-            const backgroundColor = getExcelBackgroundForValue(course, value);
+          function createNumericValueCell(course, value, numericForColor = value) {
+            const backgroundColor = getExcelBackgroundForValue(course, numericForColor);
             const style = backgroundColor ? { ...valueStyle, backgroundColor } : valueStyle;
             return createExcelNumberCell(value, style);
           }
           function createScoreCell(course, presentation) {
             const text = String(presentation && presentation.text != null ? presentation.text : "");
             const numeric = presentation && presentation.numeric;
-            const isModifiedSekIGrade = course.schemaMode === DomainModel.SCHEMA_MODES.GRADES && /^[1-6][+-]$/.test(text.trim());
-            if (Number.isFinite(numeric) && !isModifiedSekIGrade) {
-              return createNumericValueCell(course, numeric);
+            if (Number.isFinite(numeric)) {
+              if (course.schemaMode !== DomainModel.SCHEMA_MODES.GRADES) return createNumericValueCell(course, numeric);
+              if (/^[1-6]$/.test(text)) return createNumericValueCell(course, Number(text), numeric);
             }
             return createValueCell(course, text, numeric);
           }
@@ -27962,7 +28143,7 @@ ${buildPrintHeaderCss()}
           validateImportedState(candidate);
           const modeText = mergeMode ? "zusammenführen" : "vollständig ersetzen";
           const details = candidate.students.length + " Schüler:innen, " + candidate.courses.length + " Kurse, " + candidate.assessments.length + " Leistungen" + repairNotice;
-          if (!window.confirm(sourceLabel + " wurde geprüft.\n\nZiel: " + modeText + "\nErgebnis: " + details + (mergeSummary ? "\nLeistungsmetadaten-Konflikte (lokale Werte bleiben): " + mergeSummary.assessmentMetadataConflicts + "\nScore-Konflikte (vorhandener Wert bleibt): " + mergeSummary.scoreConflicts + "\nFestsetzungs-Konflikte (lokaler Wert bleibt): " + mergeSummary.termResultConflicts + "\nSek-II-Kontextkonflikte (lokaler Wert bleibt): " + mergeSummary.upperSecContextConflicts + "\nQ4-Prüfungsfach-Konflikte (lokaler Wert bleibt): " + mergeSummary.writtenExamSubjectConflicts + "\nÜbersprungene Archivänderungen: " + mergeSummary.archiveConflicts : "") + "\n\nJetzt übernehmen?")) return false;
+          if (!window.confirm(sourceLabel + " wurde geprüft.\n\nZiel: " + modeText + "\nErgebnis: " + details + (mergeSummary ? "\nLeistungsmetadaten-Konflikte (lokale Werte bleiben): " + mergeSummary.assessmentMetadataConflicts + "\nScore-Konflikte (vorhandener Wert bleibt): " + mergeSummary.scoreConflicts + "\nFestsetzungs-Konflikte (lokaler Wert bleibt): " + mergeSummary.termResultConflicts + "\nSek-II-Kontextkonflikte (lokaler Wert bleibt): " + mergeSummary.upperSecContextConflicts + "\nQ4-Prüfungsfach-Konflikte (lokaler Wert bleibt): " + mergeSummary.writtenExamSubjectConflicts + "\nAbweichende Kursmitgliedschaften (lokaler Status bleibt): " + mergeSummary.enrollmentStatusConflicts + "\nÜbersprungene Archivänderungen: " + mergeSummary.archiveConflicts : "") + "\n\nJetzt übernehmen?")) return false;
           if (!mergeMode && !window.confirm("Der aktuelle Datenbestand wird ersetzt. Diese Aktion kann nur mit einem vorhandenen Backup rückgängig gemacht werden. Wirklich ersetzen?")) return false;
           if (mergeMode) {
             let actualSummary = null;
@@ -28888,6 +29069,11 @@ ${buildPrintHeaderCss()}
       function renderExamSection(container) {
         const section = document.createElement("section");
         section.className = "section exam-calculator";
+        const maxTablePoints = 1e4;
+        function readMaxPoints(input) {
+          const points = Number(input.value);
+          return Number.isInteger(points) && points >= 1 && points <= maxTablePoints ? points : null;
+        }
         function normalizeDecimalThreshold(value) {
           const match = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(String(value));
           if (!match) return null;
@@ -28984,11 +29170,12 @@ ${buildPrintHeaderCss()}
         maxWrapperSek1.className = "exam-field";
         const maxLabelSek1 = document.createElement("label");
         maxLabelSek1.setAttribute("for", "exam-sek1-max-points");
-        maxLabelSek1.textContent = "Maximalpunkte";
+        maxLabelSek1.textContent = "Maximalpunkte (ganze Zahl von 1 bis 10.000)";
         const maxInputSek1 = document.createElement("input");
         maxInputSek1.id = "exam-sek1-max-points";
         maxInputSek1.type = "number";
         maxInputSek1.min = "1";
+        maxInputSek1.max = String(maxTablePoints);
         maxInputSek1.step = "1";
         maxInputSek1.value = "50";
         maxWrapperSek1.appendChild(maxLabelSek1);
@@ -29184,11 +29371,11 @@ ${buildPrintHeaderCss()}
           while (resultBoxSek1.firstChild) {
             resultBoxSek1.removeChild(resultBoxSek1.firstChild);
           }
-          const maxPoints = parseInt(maxInputSek1.value, 10);
-          if (!Number.isFinite(maxPoints) || maxPoints <= 0) {
+          const maxPoints = readMaxPoints(maxInputSek1);
+          if (maxPoints === null) {
             const msg = document.createElement("div");
             msg.className = "text-muted";
-            msg.textContent = "Bitte eine gültige Maximalpunktzahl (> 0) eingeben.";
+            msg.textContent = "Bitte eine ganze Maximalpunktzahl von 1 bis 10.000 eingeben.";
             resultBoxSek1.appendChild(msg);
             lastGeneratedSek1 = null;
             return;
@@ -29259,7 +29446,7 @@ ${buildPrintHeaderCss()}
           };
         }
         function exportCsvSek1() {
-          const currentMaxPoints = parseInt(maxInputSek1.value, 10);
+          const currentMaxPoints = readMaxPoints(maxInputSek1);
           const currentThresholds = readThresholdsSek1();
           const validation = GradingLogic.validatePercentageThresholds(gradeScaleSek1, currentThresholds, "6");
           if (!validation.ok) {
@@ -29337,11 +29524,12 @@ ${buildPrintHeaderCss()}
         maxWrapperSek2.className = "exam-field";
         const maxLabelSek2 = document.createElement("label");
         maxLabelSek2.setAttribute("for", "exam-sek2-max-points");
-        maxLabelSek2.textContent = "Maximalpunkte";
+        maxLabelSek2.textContent = "Maximalpunkte (ganze Zahl von 1 bis 10.000)";
         const maxInputSek2 = document.createElement("input");
         maxInputSek2.id = "exam-sek2-max-points";
         maxInputSek2.type = "number";
         maxInputSek2.min = "1";
+        maxInputSek2.max = String(maxTablePoints);
         maxInputSek2.step = "1";
         maxInputSek2.value = "50";
         maxWrapperSek2.appendChild(maxLabelSek2);
@@ -29577,11 +29765,11 @@ ${buildPrintHeaderCss()}
           while (resultBoxSek2.firstChild) {
             resultBoxSek2.removeChild(resultBoxSek2.firstChild);
           }
-          const maxPoints = parseInt(maxInputSek2.value, 10);
-          if (!Number.isFinite(maxPoints) || maxPoints <= 0) {
+          const maxPoints = readMaxPoints(maxInputSek2);
+          if (maxPoints === null) {
             const msg = document.createElement("div");
             msg.className = "text-muted";
-            msg.textContent = "Bitte eine gültige Maximalpunktzahl (> 0) eingeben.";
+            msg.textContent = "Bitte eine ganze Maximalpunktzahl von 1 bis 10.000 eingeben.";
             resultBoxSek2.appendChild(msg);
             lastGeneratedSek2 = null;
             return;
@@ -29652,7 +29840,7 @@ ${buildPrintHeaderCss()}
           };
         }
         function exportCsvSek2() {
-          const currentMaxPoints = parseInt(maxInputSek2.value, 10);
+          const currentMaxPoints = readMaxPoints(maxInputSek2);
           const currentThresholds = readThresholdsSek2();
           const validation = GradingLogic.validatePercentageThresholds(gradeScaleSek2, currentThresholds, "0");
           if (!validation.ok) {
@@ -29734,6 +29922,7 @@ ${buildPrintHeaderCss()}
             settingsActiveArea = "periods";
             settingsActiveStage = "seckI";
             settingsPeriodDrafts = null;
+            settingsPeriodDraftBase = "";
             schoolProfileDraft = null;
             schoolLogoReadId += 1;
             lastNavigationFocusTarget = null;
@@ -30835,7 +31024,7 @@ ${buildPrintHeaderCss()}
       init
     };
   })();
-  function renderStartupFailure(rootElementId, safeMessage) {
+  function renderStartupFailure(rootElementId, safeMessage, encryptedBackup = null, portableBackup = null) {
     let root = document.getElementById(rootElementId);
     if (!root) {
       try {
@@ -30849,6 +31038,19 @@ ${buildPrintHeaderCss()}
       }
     }
     try {
+      let addBackupDownload = function(data, label, filename) {
+        const download = document.createElement("button");
+        download.type = "button";
+        download.textContent = label;
+        download.addEventListener("click", function() {
+          try {
+            downloadBlobFile(data, "application/json;charset=utf-8", filename);
+          } catch (error) {
+            window.alert("Download fehlgeschlagen. Bitte erneut versuchen.");
+          }
+        });
+        panel.appendChild(download);
+      };
       const panel = document.createElement("section");
       panel.className = "section info-box";
       panel.style.maxWidth = "36rem";
@@ -30859,6 +31061,8 @@ ${buildPrintHeaderCss()}
       const message = document.createElement("p");
       message.textContent = safeMessage || "Die Anwendung konnte lokal nicht vollständig geladen werden. Bitte versuche den Start erneut.";
       panel.appendChild(message);
+      if (portableBackup) addBackupDownload(portableBackup, "Backup für den Import sichern", "notenverwaltung_backup.enc.json");
+      if (encryptedBackup) addBackupDownload(encryptedBackup, "Verschlüsselten Originalbestand sichern", "notenverwaltung_original.enc.json");
       const retryButton = document.createElement("button");
       retryButton.type = "button";
       retryButton.textContent = "Erneut versuchen";

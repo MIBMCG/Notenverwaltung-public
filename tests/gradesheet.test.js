@@ -4975,3 +4975,98 @@ test('T06: failed and pending saves keep the confirmed trend, then a retry updat
   assert.equal(fixture.trendCell.textContent, '↘️');
   assert.match(fixture.trendCell.title, /Verschlechterung/);
 });
+
+test('Review 1: Escape und Tab behalten bestätigte Note und Status in der Halbjahrestabelle', async () => {
+  const fixture = renderSplitTermKeyboardFixture(0);
+  const { input } = fixture;
+  const status = collectElements(input.closest('td'), element => element.className === 'gradesheet-status')[0];
+  for (const [confirmed, marker] of [['10', 'valid'], ['12', 'excused']]) {
+    input.value = confirmed;
+    await input.dispatch('change');
+    status.value = marker;
+    await status.dispatch('change');
+    input.value = '11';
+    await input.dispatch('keydown', { key: 'Escape' });
+    assert.equal(input.value, confirmed);
+    await input.dispatch('keydown', { key: 'Tab' });
+    assert.equal(confirmedScore(fixture).valueRaw, confirmed);
+    assert.equal(confirmedScore(fixture).status, marker);
+  }
+});
+
+for (const schemaMode of ['uppersec', 'grades']) for (const format of ['V1', 'V2']) {
+  test('Review 1: ' + schemaMode + ' ' + format + ' behält die bestätigte Halbjahresnote nach Navigation und Neustart', async () => {
+    const dateImpl = fixedDateClass('2026-09-15');
+    const modules = loadModules({ dateImpl });
+    const ctx = buildCourseState(modules, {schemaMode, studentCount: 1});
+    if (schemaMode === 'uppersec') configureQ1Q2Course(modules, ctx.course);
+    const asm = addAssessment(modules, ctx, {title: 'Herbstleistung', term: '2026-H1', categoryId: ctx.categoryIds.written});
+    const corrected = schemaMode === 'uppersec' ? '10' : '2';
+    setScore(modules, asm, ctx.students[0].id, schemaMode === 'uppersec' ? '8' : '4');
+    const start = async options => {
+      const app = await loadDashboardUi({dateImpl, ...options});
+      await app.UiShell.init('app');
+      return app;
+    };
+    const open = async app => {
+      const card = findByAttribute(app.root, 'data-course-id', ctx.course.id);
+      await card.querySelectorAll('button').find(b => b.textContent.trim() === 'Noten öffnen').dispatch('click');
+      const row = app.root.querySelectorAll('tr').find(r => r.dataset.student === ctx.students[0].id && r.dataset.term === '2026-H1');
+      return [row.querySelector('.gradesheet-input'), row.querySelector('.gradesheet-status')];
+    };
+    let app;
+    if (format === 'V1') app = await start({state: ctx.state});
+    else {
+      const storage = localStorageStub();
+      const writer = loadModules({storage});
+      await writer.sessionReady;
+      const password = 'Synthetisches-Testpasswort-2026';
+      const enrollment = await writer.Storage.prepareRecoveryEnrollment({password, state: ctx.state});
+      await writer.Storage.confirmPreparedProtection(enrollment.token, enrollment.recoveryCode);
+      await writer.Storage.commitPreparedProtection(enrollment.token);
+      await writer.Storage.lockSession();
+      app = await start({storage, lockManager: writer.lockManager, useExistingStorage: true});
+    }
+    const [input, status] = await open(app);
+    input.value = corrected;
+    await input.dispatch('change');
+    status.value = 'excused';
+    await status.dispatch('change');
+    input.value = schemaMode === 'uppersec' ? '11' : '3';
+    await input.dispatch('input');
+    await input.dispatch('keydown', {key: 'Escape'});
+    await input.dispatch('keydown', {key: 'Tab'});
+    const overview = () => app.document.getElementById('main-navigation').querySelectorAll('button').find(b => b.textContent.trim() === 'Übersicht');
+    await overview().dispatch('click');
+    for (let i=0; i<200 && overview().getAttribute('aria-current') !== 'page'; ++i) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual((await open(app)).map(el => el.value), [corrected, 'excused']);
+    await app.Storage.lockSession();
+    const restarted = await start({storage: app.storage, lockManager: app.lockManager, useExistingStorage: true});
+    const [reopenedInput, reopenedStatus] = await open(restarted);
+    assert.deepEqual([reopenedInput.value, reopenedStatus.value], [corrected, 'excused']);
+    reopenedStatus.value = 'valid';
+    await reopenedStatus.dispatch('change');
+    const confirmed = (await restarted.Storage.loadCurrentSessionState()).assessments.find(item => item.id === asm.id).scores[ctx.students[0].id];
+    assert.deepEqual([confirmed.valueRaw, confirmed.status, confirmed.valueNumeric], [corrected, 'valid', Number(corrected)]);
+    await restarted.Storage.lockSession();
+  });
+}
+
+test('Review 1: Ein wartendes Tab speichert nach Escape keinen neu begonnenen Entwurf', async () => {
+  const fixture = renderSplitTermKeyboardFixture(0);
+  const {input, modules} = fixture;
+  const save = deferred();
+  modules.Storage.saveState = () => save.promise;
+  input.value = '12';
+  const submitted = input.dispatch('change');
+  await new Promise(resolve => setImmediate(resolve));
+  input.value = '9';
+  const queued = input.dispatch('keydown', {key: 'Tab'});
+  await input.dispatch('keydown', {key: 'Escape'});
+  input.value = '14';
+  await input.dispatch('input');
+  save.resolve();
+  await Promise.all([submitted, queued]);
+  assert.equal(confirmedScore(fixture).valueRaw, '12');
+  assert.equal(input.value, '14');
+});

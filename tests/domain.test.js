@@ -21,7 +21,7 @@ test('ensureStateShape accepts null, undefined and an empty object', () => {
   }
 });
 
-test('M26: a persisted reload clears all non-valid Sek-I score values without changing valid scores', async () => {
+for (const format of ['V1', 'V2']) test(`M26: ${format} encrypted reload preserves reversible inactive grades in both schemas`, async () => {
   const storage = localStorageStub();
   const writer = loadModules({ storage });
   const { DomainModel } = writer;
@@ -65,20 +65,31 @@ test('M26: a persisted reload clears all non-valid Sek-I score values without ch
     valueRaw: '12', status: DomainModel.SCORE_STATUS.VALID, valueNumeric: 12
   });
 
-  storage.setItem('notenverwaltung_v1_state', JSON.stringify(state));
+  addAssessmentWithScore('assessment_missing_sekii', sekiiCourse.id, { valueRaw: '12', status: 'missing', valueNumeric: null });
+  const password = 'Synthetic-status-password-2026';
   await writer.sessionReady;
+  if (format === 'V1') await writer.Storage.enableEncryption(password, state);
+  else {
+    const draft = await writer.Storage.prepareRecoveryEnrollment({ password, state });
+    await writer.Storage.confirmPreparedProtection(draft.token, draft.recoveryCode);
+    await writer.Storage.commitPreparedProtection(draft.token);
+  }
+  await writer.Storage.saveState(state);
   await writer.Storage.lockSession();
-  const reader = loadModules({ storage, lockManager: writer.lockManager });
+  const reader = loadModules({ storage, password, lockManager: writer.lockManager });
   await reader.sessionCoordinator.acquire();
   const loaded = await reader.Storage.loadState();
   const scoreFor = id => loaded.assessments.find(assessment => assessment.id === id).scores[student.id];
 
-  for (const id of ['assessment_m26_missing', 'assessment_m26_excused', 'assessment_m26_invalid']) {
+  assert.equal(scoreFor('assessment_missing_sekii').valueRaw, '12');
+  for (const id of ['assessment_m26_missing', 'assessment_m26_invalid']) {
     const score = scoreFor(id);
     assert.equal(score.valueRaw, null, `${id}: valueRaw wurde nicht geleert`);
     assert.equal(score.valueNumeric, null, `${id}: valueNumeric wurde nicht geleert`);
   }
   assert.equal(scoreFor('assessment_m26_missing').status, DomainModel.SCORE_STATUS.MISSING);
+  assert.equal(scoreFor('assessment_m26_excused').valueRaw, '2');
+  assert.equal(writer.GradingLogic.getNumericScoreForEntry(scoreFor('assessment_m26_excused'), sekiCourse, loaded.settings), null);
   assert.equal(scoreFor('assessment_m26_excused').status, DomainModel.SCORE_STATUS.EXCUSED);
   assert.equal(scoreFor('assessment_m26_invalid').status, 'invalid');
   assert.deepEqual(JSON.parse(JSON.stringify(scoreFor('assessment_m26_valid_seki'))), {
@@ -87,6 +98,17 @@ test('M26: a persisted reload clears all non-valid Sek-I score values without ch
   assert.deepEqual(JSON.parse(JSON.stringify(scoreFor('assessment_m26_valid_sekii'))), {
     valueRaw: '12', status: DomainModel.SCORE_STATUS.VALID, valueNumeric: 12
   });
+
+  for (const [id, course, expected] of [['assessment_m26_excused', sekiCourse, 2], ['assessment_missing_sekii', sekiiCourse, 12]]) {
+    const entry = scoreFor(id);
+    assert.equal(reader.GradingLogic.getNumericScoreForEntry(entry, course, loaded.settings), null);
+    entry.status = DomainModel.SCORE_STATUS.VALID;
+    assert.equal(reader.GradingLogic.getNumericScoreForEntry(entry, course, loaded.settings), expected);
+  }
+  await reader.Storage.saveState(loaded);
+  const reopened = await reader.Storage.loadCurrentSessionState();
+  assert.equal(reopened.assessments.find(a => a.id === 'assessment_missing_sekii').scores[student.id].status, 'valid');
+  await reader.Storage.lockSession();
 
   const portableBackup = await writer.Storage.exportStateEncrypted('M26-Testpasswort-2026', state);
   const imported = await writer.Storage.importStateEncryptedFromText(portableBackup, 'M26-Testpasswort-2026');

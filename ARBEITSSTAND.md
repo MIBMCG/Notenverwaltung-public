@@ -1,5 +1,9 @@
 # Aktueller Arbeitsstand
 
+## Lokaler Entwicklungsstand vom 9. Dezember 2026
+
+Die [Korrekturen zum Review der Version 1.7.3](docs/quality/2026-12-09-reviewkorrekturen.md) sind auf dem Entwicklungsbranch umgesetzt. Das veröffentlichte Release bleibt unverändert.
+
 ## 1.7.3 – 20.11.2026
 
 Die Korrekturen des November-Reviews schützen gespeicherte Bewertungen, vereinheitlichen Einzel- und Sammelberichte und beheben Zuordnungsfehler bei CSV-, Archiv- und Backup-Importen. [Änderungen und Umstieg](docs/releases/1.7.3.md).

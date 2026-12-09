@@ -255,6 +255,22 @@ test('Wave 3.1 archive and restore mutations preserve metadata, history, and clo
   assert.equal(mod.restoreCourse(direct, course.id), false);
 });
 
+test('deleting a reactivated predecessor produces an immediately restorable backup', () => {
+  const { DomainModel: domain } = require('./harness/load.js').loadModules();
+  const state = domain.createEmptyState();
+  for (const id of ['old', 'next', 'another', 'later']) state.courses.push(domain.createCourse({ id, name: id }));
+  state.courses[1].carriedForwardFromCourseId = 'old';
+  state.courses[2].carriedForwardFromCourseId = 'old';
+  state.courses[3].carriedForwardFromCourseId = 'next';
+  assert.equal(domain.archiveCourse(state, 'old', 'manual', {}), true);
+  assert.equal(domain.restoreCourse(state, 'old'), true);
+  domain.removeCourseFromState(state, 'old');
+  const backup = serializable(state);
+  assert.deepEqual(backup.courses.map(course => course.carriedForwardFromCourseId), [null, null, 'next']);
+  const { validateImportedState } = loadEsmGraph('src/transfer/import-validation.js').exports;
+  assert.doesNotThrow(() => validateImportedState(backup));
+});
+
 test('archiving and deleting the resumed course clear only its root reference', () => {
   const legacy = loadModules().DomainModel;
   const mod = loadCourses();

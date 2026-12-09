@@ -15,6 +15,107 @@ function loadImportMerge(modules) {
   }).mergeImportedStateIntoCurrent;
 }
 
+test('merge preserves both computed grades for colliding template names or IDs, including on replay', () => {
+  const modules = loadModules();
+  const merge = loadImportMerge(modules);
+  const setup = (id, writtenPercent) => {
+    const ctx = buildCourseState(modules, { studentCount: 1 });
+    ctx.course.weightTemplateId = id;
+    ctx.state.settings.weightTemplates.push({ id, name: 'Fachkonferenz', items: [
+      { categoryId: ctx.categoryIds.written, weightPercent: writtenPercent },
+      { categoryId: ctx.categoryIds.oral, weightPercent: 100 - writtenPercent }
+    ] });
+    for (const [categoryId, value] of [[ctx.categoryIds.written, '5'], [ctx.categoryIds.oral, '1']]) {
+      setScore(modules, addAssessment(modules, ctx, { categoryId }), ctx.students[0].id, value);
+    }
+    return ctx;
+  };
+  for (const importId of ['local-template', 'new-template']) {
+    const local = setup('local-template', 80);
+    const incoming = setup(importId, 20);
+    const { state } = merge(local.state, incoming.state);
+    for (const [ctx, expected] of [[local, 4.2], [incoming, 1.8]]) {
+      const course = state.courses.find(item => item.id === ctx.course.id);
+      const assessments = state.assessments.filter(item => item.courseId === course.id);
+      const grade = modules.GradingLogic.computeWeightedOverallForAssessments(assessments, course,
+        ctx.students[0].id, state.settings);
+      assert.ok(Math.abs(grade - expected) < 1e-8, 'expected ' + expected + ', got ' + grade);
+    }
+    assert.equal(merge(state, incoming.state).state.settings.weightTemplates.length, state.settings.weightTemplates.length);
+  }
+});
+
+test('merge compares all template entries even if a legacy template repeats one category', () => {
+  const modules = loadModules();
+  const local = buildCourseState(modules), incoming = buildCourseState(modules);
+  for (const [ctx, duplicate] of [[local, false], [incoming, true]]) {
+    ctx.course.weightTemplateId = 'individual';
+    const categories = [ctx.categoryIds.written, duplicate ? ctx.categoryIds.written : ctx.categoryIds.oral];
+    ctx.state.settings.weightTemplates.push({ id: 'individual', name: 'Fachkonferenz',
+      items: categories.map(categoryId => ({ categoryId, weightPercent: 50 })) });
+  }
+  const { state } = loadImportMerge(modules)(local.state, incoming.state);
+  const targetId = state.courses.find(c => c.id === incoming.course.id).weightTemplateId;
+  const template = state.settings.weightTemplates.find(t => t.id === targetId);
+  assert.deepEqual(Array.from(template.items, item => item.categoryId), [local.categoryIds.written, local.categoryIds.written]);
+});
+
+test('merge reports a different membership status and preserves the local enrollment', () => {
+  const modules = loadModules();
+  for (const localWithdrawn of [true, false]) {
+    const ctx = buildCourseState(modules, { studentCount: 1 });
+    const incoming = JSON.parse(JSON.stringify(ctx.state));
+    if (localWithdrawn) ctx.course.enrollments[0].withdrawn = true;
+    else incoming.courses[0].enrollments[0].withdrawn = true;
+    const merge = loadImportMerge(modules);
+    const result = merge(ctx.state, incoming);
+    assert.equal(result.summary.enrollmentStatusConflicts, 1);
+    assert.equal(!!result.state.courses[0].enrollments[0].withdrawn, localWithdrawn);
+    const imported = merge(modules.DomainModel.createEmptyState(), incoming);
+    assert.equal(imported.summary.enrollmentStatusConflicts, 0);
+    assert.equal(!!imported.state.courses[0].enrollments[0].withdrawn, !localWithdrawn);
+  }
+});
+
+test('merge rejects student keys that cannot round-trip in a CSV identity field', () => {
+  const modules = loadModules();
+  const merge = loadImportMerge(modules);
+  const base = modules.DomainModel.createEmptyState(), incoming = buildCourseState(modules).state;
+  for (const key of [' ext ', ' ', 42]) {
+    incoming.students[0].importKey = key;
+    assert.throws(() => merge(base, incoming), /Schülerkennung/);
+    assert.throws(() => merge(incoming, base), /Schülerkennung/);
+  }
+});
+
+test('merge resolves a unique external student key and the original CSV remains repeatable', () => {
+  const modules = loadModules();
+  const csv = loadEsmGraph('src/transfer/csv-import-orchestrator.js').exports.createCsvImportOrchestrator({
+    DomainModel: modules.DomainModel
+  });
+  const text = 'KursID;Kurs;Fach;Klasse;SchuelerID;Nachname;Vorname;Geburtstag\nbio;Bio;Biologie;8a;ext;Muster;Mia;2010-04-03';
+  const create = () => csv.prepareCsvImport(text, modules.DomainModel.createEmptyState()).importCandidate;
+  const base = create(), incoming = create();
+  const localId = base.students[0].id;
+  assert.notEqual(incoming.students[0].id, localId);
+  setScore(modules, incoming.assessments[0], incoming.students[0].id, '2');
+  const { state } = loadImportMerge(modules)(base, incoming);
+  assert.deepEqual(Array.from(state.students, s => s.id), [localId]);
+  assert.deepEqual(Array.from(state.courses[0].enrollments, e => e.studentId), [localId]);
+  assert.equal(state.assessments.find(a => a.id === incoming.assessments[0].id).scores[localId].valueRaw, '2');
+  const replay = csv.prepareCsvImport(text, state);
+  assert.deepEqual(Array.from(replay.errors), []);
+  assert.equal(replay.createdStudents + replay.createdEnrollments, 0);
+
+  const merge = loadImportMerge(modules);
+  incoming.students[0].birthDate = '2010-04-04';
+  assert.throws(() => merge(base, incoming), /Schüler|Person/);
+  incoming.students[0].birthDate = '2010-04-03';
+  incoming.students.push({ ...incoming.students[0], id: 'other' });
+  assert.throws(() => merge(base, incoming), /Schüler|Person/);
+  assert.throws(() => merge(incoming, base), /Schüler|Person/);
+});
+
 test('C1: imported active Q4 courses keep their written role when category IDs are mapped', () => {
   const modules = loadModules();
   const base = modules.DomainModel.createEmptyState();

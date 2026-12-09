@@ -530,6 +530,8 @@ Der Klausurnotenrechner erzeugt Punkt-zu-Note-Tabellen fuer:
 - Sek I: fein abgestufte Noten `1+` bis `6`.
 - Sek II: Oberstufenpunkte `15` bis `0`.
 
+In beiden Stufen muss die Maximalpunktzahl eine ganze Zahl von 1 bis 10.000 sein. Die Tabelle enthält eine Zeile je erreichbarer ganzer Punktzahl. Der CSV-Export verwendet dieselbe Maximalpunktzahl.
+
 Die Sek-I-Prozentprofile sind ausdruecklich schulinterne Beispiele und kein amtlicher Berliner Standardschluessel. `1+` bleibt als eigene Stufe enthalten.
 
 Fuer Sek II ist der Schluessel `95/90/85/80/75/70/65/60/55/50/45/40/33/27/20/0` als separates Preset `Abiturpruefung Berlin 2024-2029 (AV Pruefungen)` benannt. Er gilt fuer die Abiturpruefung und nicht allgemein fuer normale Oberstufenklausuren. Ein benutzerdefiniertes Fachkonferenzprofil bleibt moeglich.

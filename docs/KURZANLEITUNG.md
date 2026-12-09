@@ -131,6 +131,13 @@ kein Masterpasswort und keinen Support-Zugang. Alte Sicherungen ohne Codezugang
 benötigen ihr damaliges Passwort. Die neue Funktion kann einen bereits gesperrten
 Bestand ohne zuvor eingerichteten Code nicht nachträglich öffnen.
 
+Fehlt nach erfolgreicher Anmeldung Speicherplatz für die Startaktualisierung,
+kannst du den **verschlüsselten Originalbestand** herunterladen. Mit **Backup
+für den Import sichern** erhältst du zusätzlich eine verschlüsselte Kopie für
+den aktuellen Import, wenn die Anwendung den aufbereiteten Bestand prüfen konnte.
+Sichere die Dateien vor dem Freigeben von Speicherplatz. Bewahre das zugehörige
+Passwort und bei Beständen mit Codezugang auch den zugehörigen Code auf.
+
 ## Sperren und entsperren
 
 Mit **Sperren** verdeckt die Anwendung private Inhalte sofort und schließt
@@ -141,9 +148,15 @@ ebenfalls und meldet den möglichen Verlust der letzten Eingabe ohne private
 Details. Prüfe den Stand nach dem Entsperren. **Sofort sperren und
 ungespeicherte Eingaben verwerfen** bricht den Abschluss bewusst ab.
 
+Eine begonnene Schüleranlage erfordert weiterhin **Anlegen**. Beim Sperren
+wird ein unbestätigter Entwurf verworfen und die Anwendung weist darauf hin.
+Die manuelle und die automatische Sperre schließen die zugehörigen offenen
+Berichtsfenster. Bereits gespeicherte PDFs und erteilte Druckaufträge bleiben bestehen.
+
 Die automatische Sperre nach Inaktivität (voreingestellt 15 Minuten) und das
-Schließen oder Neuladen der Seite sperren sofort. Gerade offene Eingaben
-können dabei verloren gehen; ein Speichern beim Schließen ist nicht gesichert.
+tatsächliche Verlassen der Seite sperren sofort. Wenn du eine Browserwarnung beim
+Schließen oder Neuladen abbrichst, kannst du an der offenen Eingabe weiterarbeiten.
+Verlässt du die Seite, können ungespeicherte Eingaben verloren gehen.
 
 Zum Weiterarbeiten wählst du **Entsperren** und gibst das Passwort des lokalen Datenbestands ein.
 Wenn du die Passwortabfrage abbrichst oder das Passwort nicht stimmt, bleibt die Anwendung gesperrt. Wähle erneut **Entsperren**.

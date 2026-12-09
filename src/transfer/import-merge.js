@@ -39,6 +39,7 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
       termResultConflicts: 0,
       archiveConflicts: 0,
       upperSecContextConflicts: 0,
+      enrollmentStatusConflicts: 0,
       writtenExamSubjectConflicts: 0
     };
 
@@ -68,15 +69,26 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
 
     const weightTemplateIdMap = new Map();
     const resultTemplates = result.settings.weightTemplates || (result.settings.weightTemplates = []);
+    const orderedWeights = items => items.map(item => [item.categoryId, item.weightPercent])
+      .sort(([a, x], [b, y]) => a < b ? -1 : a > b ? 1 : x - y);
     for (const template of incoming.settings.weightTemplates || []) {
-      let target = resultTemplates.find(t => t.id === template.id) || resultTemplates.find(t => norm(t.name) === norm(template.name));
+      const items = (template.items || []).map(item => ({
+        categoryId: categoryIdMap.get(item.categoryId) || item.categoryId,
+        weightPercent: item.weightPercent
+      }));
+      const weights = orderedWeights(items);
+      const sameWeights = t => semanticEqual(weights, orderedWeights(t.items));
+      let name = template.name;
+      let target = resultTemplates.find(t => t.id === template.id && sameWeights(t));
+      for (let suffix = 1; !target; suffix++) {
+        const named = resultTemplates.filter(t => norm(t.name) === norm(name));
+        if (!named.length) break;
+        target = named.find(sameWeights);
+        if (!target) name = template.name + (suffix === 1 ? ' (Import)' : ' (Import ' + suffix + ')');
+      }
       if (!target) {
-        target = clone(template);
+        target = { ...clone(template), name, items };
         if (!target.id || resultTemplates.some(t => t.id === target.id)) target.id = generateId('wt');
-        target.items = (template.items || []).map(item => ({
-          categoryId: categoryIdMap.get(item.categoryId) || item.categoryId,
-          weightPercent: Number(item.weightPercent) || 0
-        }));
         resultTemplates.push(target);
       }
       weightTemplateIdMap.set(template.id, target.id);
@@ -87,12 +99,20 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
     const studentsAddedByThisMerge = new Set();
     const studentsById = new Map((result.students || []).map(s => [s.id, s]));
     for (const student of incoming.students || []) {
-      let target = studentsById.get(student.id);
+      let target = studentsById.get(identityPreflight.studentTargetIds.get(student.id));
       if (!target) {
         target = clone(student);
         result.students.push(target); studentsById.set(target.id, target); summary.studentsAdded++;
         studentsAddedByThisMerge.add(target.id);
-      } else if (!target.homeClass && student.homeClass) target.homeClass = student.homeClass;
+      } else {
+        if (!target.homeClass && student.homeClass) target.homeClass = student.homeClass;
+        if (!target.importKey && student.importKey && student.importKey !== target.id) target.importKey = student.importKey;
+        if (target.importKey || student.importKey) {
+          for (const key of ['lastName', 'firstName', 'birthDate']) {
+            if (!target[key] && student[key]) target[key] = student[key];
+          }
+        }
+      }
       studentIdMap.set(student.id, target.id);
     }
 
@@ -224,6 +244,7 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
         if (!mappedStudentId) continue;
         if (enrolledIds.has(mappedStudentId)) {
           const localEnrollment = target.enrollments.find(item => item.studentId === mappedStudentId);
+          if (!!localEnrollment.withdrawn !== !!enrollment.withdrawn) summary.enrollmentStatusConflicts++;
           if (!!localEnrollment.writtenExamSubjectQ4 !== !!enrollment.writtenExamSubjectQ4) {
             summary.writtenExamSubjectConflicts++;
           }

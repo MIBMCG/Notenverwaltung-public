@@ -241,14 +241,17 @@ test('double lock click and automatic lock during flush cannot restore the old s
   assert.equal(await storedScore(f), '4');
 });
 
-test('beforeunload requests a native warning for a dirty editor before the hard boundary', async () => {
+test('cancelling navigation leaves the warned editor usable with its unsaved grade', async () => {
   const f = await fixture();
   f.input.value = '2';
   const event = new Event('beforeunload', { cancelable: true });
   f.app.sandbox.window.dispatchEvent(event);
   assert.equal(event.defaultPrevented, true);
-  assert.equal(f.app.Storage.hasSessionPassword(), false);
-  assert.equal(f.app.root.textContent.includes('Synthetische Leistung'), false);
+  assert.equal(f.app.Storage.hasSessionPassword(), true);
+  assert.ok(!f.app.root.hidden && !f.app.root.inert);
+  assert.equal(f.input.value, '2');
+  await f.input.dispatch('change');
+  assert.equal((await f.app.Storage.loadCurrentSessionState()).assessments[0].scores[f.studentId].valueRaw, '2');
 });
 
 test('beforeunload does not request a warning when no input or write is pending', async () => {
@@ -258,7 +261,7 @@ test('beforeunload does not request a warning when no input or write is pending'
   const event = new Event('beforeunload', { cancelable: true });
   f.app.sandbox.window.dispatchEvent(event);
   assert.equal(event.defaultPrevented, false);
-  assert.equal(f.app.Storage.hasSessionPassword(), false);
+  assert.equal(f.app.Storage.hasSessionPassword(), true);
 });
 
 test('beforeunload warns for an unsettled write even after the editor is clean', async () => {
@@ -273,10 +276,64 @@ test('beforeunload warns for an unsettled write even after the editor is clean',
   const event = new Event('beforeunload', { cancelable: true });
   f.app.sandbox.window.dispatchEvent(event);
   assert.equal(event.defaultPrevented, true);
-  assert.equal(f.app.root.textContent.includes('Synthetische Leistung'), false);
+  assert.ok(!f.app.root.hidden && !f.app.root.inert);
   gate.resolve();
   await saving;
+  assert.equal((await f.app.Storage.loadCurrentSessionState()).assessments[0].scores[f.studentId].valueRaw, '2');
 });
+
+test('locking a changed student form reports discarded input without creating a student', async () => {
+  const f = await fixture();
+  await findByText(f.app.root.querySelector('.nav-main'), 'Stammdaten').dispatch('click');
+  await findByText(f.app.root, 'Schüler anlegen').dispatch('click');
+  findByAttribute(f.app.root, 'id', 'students-create-last-name').value = 'Testentwurf';
+  findByAttribute(f.app.root, 'id', 'students-create-first-name').value = 'Unbestätigt';
+  await f.app.root.querySelector('.header-lock').dispatch('click');
+  assert.match(lockedNotice(f.app), /Die letzte Eingabe wurde nicht gespeichert/);
+  assert.doesNotMatch(f.app.document.body.textContent, /Testentwurf|Unbestätigt/);
+  await f.app.sessionCoordinator.acquire();
+  assert.equal((await f.app.Storage.loadState()).students.length, 1);
+});
+
+test('locking a new assessment form warns only while a value differs from its initial value', async () => {
+  for (const edited of [true, false]) {
+    const f = await fixture();
+    const field = f.app.document.getElementById('gradesheet-new-title');
+    const initial = field.value;
+    field.value = 'Entwurf';
+    if (!edited) field.value = initial;
+    await f.lock.dispatch('click');
+    assert.equal(lockedNotice(f.app).includes('Die letzte Eingabe wurde nicht gespeichert'), edited);
+    await f.app.sessionCoordinator.acquire();
+    assert.equal((await f.app.Storage.loadState()).assessments.length, 1);
+  }
+});
+
+test('a grade committed during lock does not suppress the notice for a separate assessment draft', async () => {
+  const f = await fixture();
+  f.input.value = '2';
+  f.app.document.getElementById('gradesheet-new-title').value = 'Unbestätigte Leistung';
+  await f.lock.dispatch('click');
+  assert.match(lockedNotice(f.app), /Die letzte Eingabe wurde nicht gespeichert/);
+  assert.equal(await storedScore(f), '2');
+});
+
+for (const [area, id] of [['periods', 'settings-seckI-h1-name'], ['school', 'settings-school-name']]) {
+  test('locking warns about an unconfirmed setting after changing tabs: ' + area, async () => {
+    const f = await fixture();
+    await findByText(f.app.root, 'Einstellungen').dispatch('click');
+    await findByAttribute(f.app.root, 'data-settings-area', area).dispatch('click');
+    const input = f.app.document.getElementById(id);
+    input.value = 'Versuchsentwurf';
+    await input.dispatch('input');
+    await findByAttribute(f.app.root, 'data-settings-area', 'security').dispatch('click');
+    await f.app.root.querySelector('.header-lock').dispatch('click');
+    assert.match(lockedNotice(f.app), /Die letzte Eingabe wurde nicht gespeichert/);
+    assert.doesNotMatch(f.app.document.body.textContent, /Versuchsentwurf/);
+    await f.app.sessionCoordinator.acquire();
+    assert.doesNotMatch(JSON.stringify(await f.app.Storage.loadState()), /Versuchsentwurf/);
+  });
+}
 
 test('pagehide remains a hard boundary for a dirty editor', async () => {
   const f = await fixture();
