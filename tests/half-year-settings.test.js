@@ -309,3 +309,20 @@ test('R22: new-course cutoffs keep their calendar days in a negative UTC timezon
     else process.env.TZ = previousTimeZone;
   }
 });
+
+test('saving unchanged individual cutoffs keeps a historical automatic assignment', async () => {
+  const modules = loadModules();
+  const state = modules.DomainModel.createEmptyState();
+  const course = modules.DomainModel.createCourse({
+    id: 'keep', name: 'Bio', subject: 'Bio', classLabel: 'Q1', schemaMode: 'uppersec',
+    termCutoffs: { h1EndMonth: 12, h1EndDay: 31, h2StartMonth: 1, h2StartDay: 1 }
+  });
+  modules.DomainModel.addCourseToState(state, course);
+  modules.DomainModel.addAssessmentToState(state, modules.DomainModel.createAssessment({
+    id: 'jan', courseId: course.id, categoryId: state.settings.categories[0].id,
+    title: 'Januar', date: '2026-01-15', term: '2025-H1', termAssignment: 'auto'
+  }));
+  const { container, readState } = renderOpenCourseEditor(state, modules, course);
+  await container._find(element => element.tagName === 'BUTTON' && element.textContent === 'Stichtage speichern').dispatch('click');
+  assert.equal(readState().assessments[0].term, '2025-H1');
+});

@@ -1,3 +1,6 @@
+import { orderAssessmentColumns, moveAssessmentColumn, replaceVisibleSlots } from '../domain/assessment-column-order.js';
+import { renderExamWorkspace } from '../ui/exam-workspace.js';
+import { isWrittenTarget } from '../domain/exam-transfer.js';
 import { createDomainModel } from '../domain/domain-model.js';
 import { createGradingLogic } from '../domain/grading-logic.js';
 import { createInitialState } from '../domain/initial-state.js';
@@ -684,6 +687,39 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
         return { ok: true };
       }
 
+      async function confirmPeriodChanges(changes, introduction) {
+        const lines = changes.map(change =>
+          change.courseName + ' · ' + change.title + ' (' + change.date + ')\n' +
+          change.fromLabel + ' → ' + change.toLabel +
+          (change.hasFixedResult ? '\nFestsetzungen bleiben erhalten. Bitte prüfen.' : ''));
+        const message = [introduction, ...lines, 'Jetzt übernehmen?'].join('\n\n');
+        if (message.length <= 800 && message.split('\n').length <= 20) return window.confirm(message);
+
+        // Lange Browser-Bestätigungen können abgeschnitten werden.
+        return new Promise(resolve => {
+          const dialog = document.createElement('dialog');
+          dialog.className = 'period-preview';
+          dialog.setAttribute('aria-label', 'Änderungen prüfen');
+          const body = document.createElement('p');
+          body.textContent = message;
+          dialog.appendChild(body);
+          function finish(accepted) {
+            if (dialog.parentNode) dialog.parentNode.removeChild(dialog);
+            resolve(accepted);
+          }
+          for (const [label, accepted] of [['Abbrechen', false], ['Übernehmen', true]]) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.addEventListener('click', () => finish(accepted));
+            dialog.appendChild(button);
+          }
+          dialog.addEventListener('cancel', event => { event.preventDefault(); finish(false); });
+          document.getElementById('app').appendChild(dialog);
+          dialog.showModal();
+        });
+      }
+
       function applyHalfYearDateInputs(state, levels) {
         const nextSettings = {};
         for (const levelInput of levels) {
@@ -767,6 +803,9 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
           candidate.assessments = assessments.filter(function (assessment) {
             return !assessment || assessment.id !== assessmentId;
           });
+          if (course.assessmentColumnOrder?.manualIds) {
+            course.assessmentColumnOrder.manualIds = course.assessmentColumnOrder.manualIds.filter(id => id !== assessmentId);
+          }
           deleted = true;
         }).then(function () { return deleted; });
       }
@@ -890,6 +929,11 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
         }
         const schemaChanged = currentCourse.schemaMode !== nextSchemaMode;
         if (schemaChanged) {
+          if (candidate.assessments.some(a => a.courseId === courseId && a.correction)) {
+            const error = new Error('Der Kurs enthält Klausurkorrekturen. Das Bewertungsschema muss erhalten bleiben.');
+            error.code = 'COURSE_SCHEMA_HAS_RESULTS';
+            throw error;
+          }
           const hasScores = DomainModel.listAssessmentsForCourse(candidate, courseId).some(assessment =>
             Object.values(assessment.scores || {}).some(score => score &&
               (Number.isFinite(score.valueNumeric) || String(score.valueRaw ?? '').trim() !== '')));
@@ -1445,10 +1489,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
         if (Storage.isEncrypted() && !Storage.hasSessionPassword()) { Storage.lockSession(); return; }
         applyStoredSessionTimeout(state);
 
-        // Rechne alle Leistungs-Termine nach aktuellen Einstellungen neu
-        // (wichtig nach dem Laden, falls sich Halbjahrs-Einstellungen geändert haben)
-        recalcAssessmentTermsForCurrentState(state);
-
+        // Die Migration ergänzt fehlende Zuordnungen. Gespeicherte Semester bleiben erhalten.
         if (!Storage.isEncrypted() && !Storage.getRecoveryStatus().hasLocalData) ensureInitialDemoData(state);
 
         // Verschlüsselung ist verpflichtend: falls noch kein verschlüsselter
@@ -1776,10 +1817,23 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
         let settingsPeriodDrafts = null;
         let settingsPeriodDraftBase = '';
         let activeGradesheetEditorUnregisters = [];
+        let correctionView = null;
+        let disposeCorrection = null;
+        function canOpenCorrection(assessment) {
+          const course = state.courses.find(c => c.id === assessment.courseId);
+          return !!course && !course.archivedAt && (!!assessment.correction || isWrittenTarget(course, assessment, state.settings));
+        }
+        function openCorrection(assessmentId) {
+          const assessment = state.assessments.find(a => a.id === assessmentId);
+          if (!assessment || !canOpenCorrection(assessment)) return;
+          return requestGradesheetNavigation('exam', null, { courseId: assessment.courseId, assessmentId, mode: 'course' });
+        }
         let focusTargetHeading = false;
         let navigationMenuOpen = false;
         let navigationMenuElement = null;
         let navigationMenuToggle = null;
+        let statisticsReference = null;
+        let returningHeader = null;
         let pendingGradesheetNavigation = null;
         let lastNavigationFocusTarget = null;
 
@@ -1924,9 +1978,11 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
           onReady: function () {
             if (!dashboardIsAllowed()) return;
             const navigation = pendingGradesheetNavigation;
+            if (navigation?.correction) correctionView = navigation.correction;
             if (navigation && Object.prototype.hasOwnProperty.call(navigation, 'courseId')) {
               currentCourseId = navigation.courseId;
             }
+            statisticsReference = navigation?.statistics || null;
             currentSection = navigation ? navigation.sectionId : 'dashboard';
             gradesheetView = navigation && navigation.sectionId === 'gradesheet' && navigation.gradesheetView === 'year'
               ? 'year'
@@ -2368,6 +2424,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
         }
 
         function setSection(sectionId) {
+          statisticsReference = null;
           if (typeof encryptionRequired !== 'undefined' && encryptionRequired && sectionId !== 'settings') {
             try { window.alert('Verschlüsselung ist erforderlich. Bitte zuerst in den Einstellungen ein Passwort festlegen.'); } catch (e) {}
             currentSection = 'settings';
@@ -2385,15 +2442,21 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
           render();
         }
 
-        function requestGradesheetNavigation(sectionId) {
-          if (currentSection !== 'gradesheet') {
+        function requestAssessmentStatistics(reference) {
+          if (currentSection !== 'gradesheet' || currentCourseId !== reference.courseId) return Promise.resolve(false);
+          return requestGradesheetNavigation('stats', reference);
+        }
+
+        function requestGradesheetNavigation(sectionId, statistics = null, correction = null) {
+          if (currentSection !== 'gradesheet' && currentSection !== 'exam') {
             setSection(sectionId);
             return;
           }
-          const navigation = { sectionId: sectionId };
+          const navigation = { sectionId, statistics, correction };
           pendingGradesheetNavigation = navigation;
-          dashboardTransition.request().then(function (completed) {
+          return dashboardTransition.request().then(function (completed) {
             if (!completed && pendingGradesheetNavigation === navigation) pendingGradesheetNavigation = null;
+            return completed;
           }).catch(function (error) {
             if (pendingGradesheetNavigation === navigation) pendingGradesheetNavigation = null;
             try { console.error('Navigation konnte nicht abgeschlossen werden:', error); } catch (e) {}
@@ -2403,6 +2466,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
         function setCurrentCourse(courseId) {
           const nextCourseId = courseId || null;
           if (nextCourseId === currentCourseId) return Promise.resolve(true);
+          statisticsReference = null;
           if (currentSection !== 'gradesheet') {
             currentCourseId = nextCourseId;
             gradesheetView = 'entry';
@@ -4385,8 +4449,14 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
               const courseId = currentCourse.id;
               try {
                 await commitStateChange(function (candidate) {
-                  requireActiveCourse(candidate, courseId).termCutoffs = nextCutoffs;
-                  recalcAssessmentTermsForCurrentState(candidate, courseId);
+                  const course = requireActiveCourse(candidate, courseId);
+                  const reference = new Date();
+                  const before = GradingLogic.resolveSchoolYearBoundaries(reference, course, candidate.settings);
+                  course.termCutoffs = nextCutoffs;
+                  const after = GradingLogic.resolveSchoolYearBoundaries(reference, course, candidate.settings);
+                  if (before.h2Start.getTime() !== after.h2Start.getTime()) {
+                    recalcAssessmentTermsForCurrentState(candidate, courseId);
+                  }
                 });
               } catch (error) {
                 if (!isStateCommitAborted(error)) window.alert('Die Stichtage konnten nicht gespeichert werden: ' + error.message);
@@ -4664,7 +4734,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
                 deleteStudentBtn.className = "danger";
                 deleteStudentBtn.addEventListener("click", async function () {
                   const ok = window.confirm(
-                    "Schüler komplett löschen? Er wird aus allen Kursen entfernt und alle Noteneinträge werden gelöscht."
+                    "Schüler komplett löschen? Alle Kurszuordnungen, Noten, Korrekturen und Gutachten dieser Person werden gelöscht."
                   );
                   if (!ok) return;
                   try {
@@ -4736,7 +4806,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
             delCourseBtn.addEventListener("click", async function () {
               const ok = window.confirm(
-                "Diesen Kurs inklusive aller zugehörigen Leistungen und Noten wirklich löschen?"
+                "Diesen Kurs inklusive aller zugehörigen Leistungen, Noten, Korrekturen und Gutachten wirklich löschen?"
               );
               if (!ok) return;
               try {
@@ -7494,7 +7564,7 @@ ${buildPrintHeaderCss()}
               deleteBtn.addEventListener("click", async function () {
                 const ok = window.confirm(
                   "Schüler komplett löschen?\n" +
-                    "Er wird aus allen Kursen entfernt und alle Noteneinträge werden gelöscht."
+                    "Alle Kurszuordnungen, Noten, Korrekturen und Gutachten dieser Person werden gelöscht."
                 );
                 if (!ok) return;
 
@@ -7671,7 +7741,7 @@ ${buildPrintHeaderCss()}
         }
 
 
-        function renderGradesheetSection(container, dashboardTransition) {
+        function renderGradesheetSection(container, dashboardTransition, restore = null) {
           const section = document.createElement("section");
           section.className = "section gradesheet-workspace";
 
@@ -8424,7 +8494,9 @@ ${buildPrintHeaderCss()}
             const assessment = DomainModel.findAssessmentById(state, assessmentId);
             if (!isAssessmentInManagementScope(assessment)) return false;
             const ok = window.confirm(
-              "Diese Leistung inkl. aller eingetragenen Noten wirklich löschen?"
+              assessment.correction
+                ? "Diese Leistung einschließlich Noten, Korrekturen und bestätigten Gutachten wirklich löschen?"
+                : "Diese Leistung inkl. aller eingetragenen Noten wirklich löschen?"
             );
             if (!ok) return false;
             try {
@@ -8752,7 +8824,9 @@ ${buildPrintHeaderCss()}
                   }
                   let candidateTerm = input.selectedTerm;
                   if (input.automaticAssignment) {
-                    candidateTerm = input.date
+                    const changed = candidateAssessment.termAssignment !== 'auto' ||
+                      candidateAssessment.date !== input.date || !candidateAssessment.term;
+                    candidateTerm = input.date && changed
                       ? GradingLogic.resolveAssessmentTermFromDateValue(parseHalfYearDateValue(input.date), candidateCourse, candidate.settings)
                       : candidateAssessment.term;
                   }
@@ -9111,11 +9185,99 @@ ${buildPrintHeaderCss()}
           searchResult.setAttribute('role', 'status');
           searchResult.setAttribute('aria-live', 'polite');
           if (annualViewActions) gradesheetToolbar.appendChild(annualViewActions);
+          const mode = course.assessmentColumnOrder?.mode || 'manual';
+          const blocks = [];
+          let dragged = null;
+          let savingOrder = false;
+          const orderSelect = document.createElement('select');
+          orderSelect.className = 'gradesheet-column-order';
+          const orderLabel = document.createElement('label');
+          orderLabel.textContent = 'Spaltenfolge ';
+          for (const [value, text] of [
+            ['manual', 'Manuell'], ['date-asc', 'Datum ↑'], ['date-desc', 'Datum ↓'],
+            ['title-asc', 'Titel A–Z'], ['title-desc', 'Titel Z–A']
+          ]) {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = text;
+            orderSelect.appendChild(option);
+          }
+          orderSelect.value = mode;
+          orderSelect.addEventListener('change', () => saveOrder(orderSelect.value));
+          orderLabel.appendChild(orderSelect);
+          if (gradesheetView !== 'year' && assessmentsAll.length) gradesheetToolbar.appendChild(orderLabel);
+
+          function orderedGroups(groups) {
+            return groups.map(group => {
+              const assessments = orderAssessmentColumns(group.assessments, course.assessmentColumnOrder, assessmentsAll);
+              blocks.push(assessments);
+              return { ...group, assessments };
+            });
+          }
+
+          async function saveOrder(nextMode, move = null) {
+            orderSelect.value = mode;
+            if (savingOrder || (!move && nextMode === mode)) return;
+            savingOrder = true;
+            const previousFocus = document.activeElement;
+            try {
+              if (!await finishGradesheetEditors() || section.isConnected === false || course.id !== currentCourseId) return;
+              section.inert = true;
+              await commitStateChange(candidate => {
+                const live = requireActiveCourse(candidate, course.id);
+                const items = candidate.assessments.filter(item => item.courseId === course.id);
+                const byId = new Map(items.map(item => [item.id, item]));
+                const order = { ...live.assessmentColumnOrder, mode: nextMode };
+                if (nextMode === 'manual') {
+                  // Seed every displayed block once. Subsequent moves only replace visible slots.
+                  const saved = (order.manualIds || []).filter(id => byId.has(id));
+                  order.manualIds = [...new Set([...saved, ...byId.keys()])];
+                  if (!saved.length) {
+                    for (const block of blocks) {
+                      const ids = block.map(item => item.id).filter(id => byId.has(id));
+                      order.manualIds = replaceVisibleSlots(order.manualIds, ids);
+                    }
+                  }
+                }
+                if (move) {
+                  const ids = move.peers.map(item => item.id);
+                  const changed = move.peers.some(item => {
+                    const actual = byId.get(item.id);
+                    return !actual || actual.categoryId !== move.source.categoryId ||
+                      getTermValue(actual, null, live, candidate) !== getTermValue(item, null);
+                  });
+                  if (changed || !ids.includes(move.source.id) || !ids.includes(move.target.id)) {
+                    throw new Error('Die Leistungsspalten haben sich geändert.');
+                  }
+                  order.manualIds = moveAssessmentColumn(order.manualIds, ids, move.source.id, move.target.id);
+                }
+                live.assessmentColumnOrder = order;
+              }, { render: false });
+              if (section.isConnected === false || course.id !== currentCourseId) return;
+              returningHeader = { blockId: move?.blockId, search: studentSearch.value };
+              try { render(); } finally { returningHeader = null; }
+              const target = move
+                ? Array.from(document.querySelectorAll('.gradesheet-statistics-trigger')).find(button =>
+                    button.dataset.assessmentId === move.source.id && button.dataset.blockId === move.blockId)
+                : document.querySelector('.gradesheet-column-order');
+              target?.focus();
+            } catch (error) {
+              if (section.isConnected !== false) {
+                section.inert = false;
+                previousFocus?.focus();
+                window.alert('Spaltenfolge konnte nicht gespeichert werden. ' + error.message);
+              }
+            } finally {
+              section.inert = false;
+              savingOrder = false;
+            }
+          }
           gradesheetToolbar.appendChild(searchField);
           gradesheetToolbar.appendChild(searchResult);
           section.appendChild(gradesheetToolbar);
 
-          let appliedStudentSearch = '';
+          studentSearch.value = restore?.search || '';
+          let appliedStudentSearch = normalizeGradesheetSearch(studentSearch.value);
           let studentSearchSequence = 0;
           function applyStudentSearch(query) {
             for (const item of renderedStudentRows) {
@@ -10034,6 +10196,189 @@ ${buildPrintHeaderCss()}
           const table = document.createElement("table");
           table.className = "gradesheet-table";
 
+          function actionButton(label, handler) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.addEventListener('click', handler);
+            return button;
+          }
+
+          function appendCorrectionAction(parent, assessment) {
+            if (typeof canOpenCorrection !== 'function' || !canOpenCorrection(assessment)) return;
+            const button = actionButton('Korrigieren', () => openCorrection(assessment.id));
+            button.className = 'gradesheet-assessment-action';
+            button.setAttribute('aria-label', (assessment.title || 'Leistung') + ' korrigieren');
+            parent.appendChild(button);
+          }
+
+          async function previewAssessment(trigger) {
+            if (!await finishGradesheetEditors() || section.isConnected === false || currentCourseId !== course.id) return;
+            const { assessmentId, blockId } = trigger.dataset;
+            const liveCourse = DomainModel.listActiveCourses(state).find(item => item.id === course.id);
+            const assessment = state.assessments.find(item => item.id === assessmentId && item.courseId === course.id);
+            if (!liveCourse || !assessment || section.querySelector('.gradesheet-preview')) return;
+            const dialog = document.createElement('dialog');
+            dialog.className = 'gradesheet-preview';
+            const title = document.createElement('h3');
+            title.id = 'gradesheet-preview-title';
+            title.textContent = (assessment.title || 'Leistung') + (assessment.date ? ' · ' + assessment.date : '');
+            dialog.setAttribute('aria-labelledby', title.id);
+            dialog.appendChild(title);
+            appendAssessmentStatistics(dialog, liveCourse, assessment);
+            function close() {
+              dialog.close?.();
+              section.removeChild(dialog);
+              trigger.focus({ preventScroll: true });
+            }
+            dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+            dialog.appendChild(actionButton('Schließen', close));
+            dialog.appendChild(actionButton('Ausführliche Statistik', () => {
+              close();
+              return requestAssessmentStatistics({ courseId: course.id, assessmentId, blockId, search: studentSearch.value });
+            }));
+            section.appendChild(dialog);
+            dialog.showModal();
+          }
+
+          function createGradesheetAssessmentHeader(asm, blockId, peers) {
+            const th = document.createElement('th');
+            th.className = 'gradesheet-assessment-header';
+            th.dataset.assessmentId = asm.id;
+            th.dataset.blockId = blockId;
+            const trigger = actionButton('', () => previewAssessment(trigger));
+            trigger.className = 'gradesheet-statistics-trigger';
+            trigger.dataset.assessmentId = asm.id;
+            trigger.dataset.blockId = blockId;
+            trigger.setAttribute('aria-haspopup', 'dialog');
+            const spanTitle = document.createElement('span');
+            spanTitle.className = 'gradesheet-assessment-title';
+            spanTitle.textContent = asm.title || 'L';
+            trigger.appendChild(spanTitle);
+            const date = parseAssessmentDateValue(asm.date);
+            const shortDate = date ? String(date.getDate()).padStart(2, '0') + '.' +
+              String(date.getMonth() + 1).padStart(2, '0') + '.' : asm.date;
+            const factor = String(asm.weight ?? 1).replace('.', ',');
+            const detail = document.createElement('span');
+            detail.textContent = (shortDate ? ' · ' + shortDate : '') + ' · ×' + factor;
+            trigger.setAttribute('aria-label', [spanTitle.textContent, shortDate, 'Leistungsfaktor ' + factor, 'Statistik öffnen'].filter(Boolean).join(', '));
+            trigger.appendChild(detail);
+            th.appendChild(trigger);
+            const metadata = document.createElement("div");
+            metadata.className = "gradesheet-assessment-meta";
+
+            // Term / Archiv Indikator
+            const termVal = getTermValue(asm, null);
+            if (blockId === 'combined' && termVal && termVal !== currentTermLocal) {
+              const termBadge = document.createElement('span');
+              termBadge.className = 'term-badge';
+              termBadge.textContent = formatTermLabel(termVal, course.schemaMode, currentTermLocal);
+              termBadge.title = 'Archiviertes Halbjahr';
+              metadata.appendChild(termBadge);
+              th.classList.add('prev-term');
+              // Zeige zusätzlich an, ob diese Leistung in die Berechnung einfließt
+              if (showPrevTermAverages && termVal === prevTermLocal) {
+                const inc = document.createElement('span');
+                inc.className = 'badge';
+                inc.textContent = 'in Berechnung';
+                metadata.appendChild(inc);
+              }
+            }
+
+            // Sichtbarkeits-Indikator
+            if (asm.visible === false) {
+              const hiddenIcon = document.createElement("span");
+              hiddenIcon.textContent = "👁️‍🗨️";
+              hiddenIcon.title = "Nicht in PDF-Berichten sichtbar";
+              hiddenIcon.className = "gradesheet-assessment-meta-item";
+              metadata.appendChild(hiddenIcon);
+            }
+
+            // Unterkategorie anzeigen (falls vorhanden)
+            if (asm.subcategoryId) {
+              const category = (state.settings.categories || []).find(c => c.id === asm.categoryId);
+              if (category && category.subcategories) {
+                const subcat = category.subcategories.find(sc => sc.id === asm.subcategoryId);
+                if (subcat) {
+                  const subcatSpan = document.createElement("span");
+                  subcatSpan.className = "gradesheet-assessment-meta-item";
+                  subcatSpan.textContent = subcat.name;
+                  metadata.appendChild(subcatSpan);
+                }
+              }
+            }
+            if (metadata.children.length) th.appendChild(metadata);
+            appendCorrectionAction(th, asm);
+            if (mode === 'manual' && peers.length > 1) appendMoveControls(th, asm, blockId, peers);
+            return th;
+          }
+
+          function appendMoveControls(th, asm, blockId, peers) {
+            const controls = document.createElement('div');
+            controls.className = 'gradesheet-column-actions';
+            const index = peers.indexOf(asm);
+            for (const [step, label, arrow] of [[-1, 'Nach links', '←'], [1, 'Nach rechts', '→']]) {
+              const target = peers[index + step];
+              const button = actionButton(arrow, () => target && saveOrder('manual', { blockId, peers, source: asm, target }));
+              button.disabled = !target;
+              button.title = label;
+              button.setAttribute('aria-label', label + ' verschieben: ' + (asm.title || 'Leistung'));
+              controls.appendChild(button);
+            }
+            const grip = document.createElement('span');
+            grip.className = 'gradesheet-column-grip';
+            grip.textContent = '⠿';
+            grip.title = 'Spalte ziehen';
+            grip.draggable = true;
+            // Native HTML drag events are inconsistent on touch screens.
+            let touchTarget = null;
+            function clearTouchTarget() {
+              touchTarget?.classList.remove('gradesheet-column-target');
+              touchTarget = null;
+            }
+            grip.addEventListener('pointerdown', event => {
+              if (event.pointerType === 'mouse' || !event.isPrimary) return;
+              event.preventDefault();
+              grip.setPointerCapture(event.pointerId);
+            });
+            function updateTouchTarget(event) {
+              clearTouchTarget();
+              const header = document.elementFromPoint(event.clientX, event.clientY)?.closest('th');
+              if (!header || header === th || header.dataset.blockId !== blockId ||
+                  !peers.some(item => item.id === header.dataset.assessmentId)) return;
+              touchTarget = header;
+              header.classList.add('gradesheet-column-target');
+            }
+            grip.addEventListener('pointermove', event => {
+              if (grip.hasPointerCapture(event.pointerId)) updateTouchTarget(event);
+            });
+            grip.addEventListener('lostpointercapture', clearTouchTarget);
+            grip.addEventListener('pointerup', event => {
+              if (!grip.hasPointerCapture(event.pointerId)) return;
+              updateTouchTarget(event);
+              const target = peers.find(item => item.id === touchTarget?.dataset.assessmentId);
+              clearTouchTarget();
+              if (target) return saveOrder('manual', { blockId, peers, source: asm, target });
+            });
+            grip.addEventListener('dragstart', event => {
+              dragged = { blockId, peers, source: asm };
+              event.dataTransfer.setData('application/x-notenverwaltung-column', asm.id);
+              event.dataTransfer.effectAllowed = 'move';
+            });
+            grip.addEventListener('dragend', () => { dragged = null; });
+            const accepts = () => dragged?.blockId === blockId && dragged.peers === peers && dragged.source !== asm;
+            th.addEventListener('dragover', event => { if (accepts()) event.preventDefault(); });
+            th.addEventListener('drop', event => {
+              if (!accepts()) return;
+              event.preventDefault();
+              const move = { ...dragged, target: asm };
+              dragged = null;
+              return saveOrder('manual', move);
+            });
+            controls.appendChild(grip);
+            th.appendChild(controls);
+          }
+
           function appendAssessmentActionControls(headerCell, assessment) {
             const displayTitle = assessment.title || "L";
             const actions = document.createElement("div");
@@ -10051,6 +10396,7 @@ ${buildPrintHeaderCss()}
               editAssessment(assessment, editBtn);
             });
             actions.appendChild(editBtn);
+            appendCorrectionAction(actions, assessment);
 
             const delBtn = document.createElement("button");
             delBtn.type = "button";
@@ -10081,7 +10427,7 @@ ${buildPrintHeaderCss()}
             const collapsedFlag = persistCollapse
               ? (isPrev ? !!course._prevCollapsed : !!course._currCollapsed)
               : false;
-            const isOpen = !collapsedFlag;
+            const isOpen = !collapsedFlag || restore?.blockId === termKeyRaw;
             header.className = 'collapsible-header' + (isOpen ? '' : ' collapsed');
             header.setAttribute('aria-expanded', String(isOpen));
 
@@ -10136,7 +10482,7 @@ ${buildPrintHeaderCss()}
               if (!g) { g = { category: cat, assessments: [] }; groupMap2.set(cat.id, g); }
               g.assessments.push(a);
             }
-            const groupsTerm = Array.from(groupMap2.values());
+            const groupsTerm = orderedGroups(Array.from(groupMap2.values()));
             groupsTerm.sort((a,b)=>compareText(a.category.name, b.category.name));
 
             const table2 = document.createElement('table');
@@ -10156,22 +10502,7 @@ ${buildPrintHeaderCss()}
             const r2 = document.createElement('tr');
             for (const g of groupsTerm) {
               for (const asm of g.assessments) {
-                const th = document.createElement('th');
-                th.className = 'gradesheet-assessment-header';
-                const sp = document.createElement('span');
-                sp.className = 'gradesheet-assessment-title';
-                sp.textContent = asm.title || 'L';
-                th.appendChild(sp);
-                if (asm.date) {
-                  const metadata = document.createElement('div');
-                  metadata.className = 'gradesheet-assessment-meta';
-                  const ds = document.createElement('span');
-                  ds.className = 'gradesheet-assessment-meta-item';
-                  ds.textContent = asm.date;
-                  metadata.appendChild(ds);
-                  th.appendChild(metadata);
-                }
-                r2.appendChild(th);
+                r2.appendChild(createGradesheetAssessmentHeader(asm, termKeyRaw, g.assessments));
               }
             }
             for (const g of groupsTerm) { const th = document.createElement('th'); th.className = 'gradesheet-summary-column'; th.textContent = 'Ø ' + g.category.name; r2.appendChild(th); }
@@ -10210,6 +10541,7 @@ ${buildPrintHeaderCss()}
                 for (const asm of g.assessments) {
                   const currentAssessmentColumn = assessmentColumnIndex++;
                   const td = document.createElement('td');
+                  td.dataset.assessmentId = asm.id;
                   const entry = asm.scores ? asm.scores[stu.id] : undefined;
                   if (isAssessmentNotScheduledForStudent(course, asm, stu.id, state.settings)) {
                     const unavailable = document.createElement('div');
@@ -10299,8 +10631,10 @@ ${buildPrintHeaderCss()}
 
                   function updateStatusIconFor(statusVal, statusRawValue) {
                     let svg = '';
-                    const hasValue = String(statusRawValue == null ? input.value : statusRawValue).trim() !== '';
-                    if (statusVal === DomainModel.SCORE_STATUS.VALID && hasValue) {
+                    const raw = statusRawValue == null ? input.value : statusRawValue;
+                    const score = { status: statusVal, valueRaw: raw };
+                    const statusKey = getAssessmentScoreState(score, GradingLogic.getNumericScoreForEntry(score, course, state.settings), false);
+                    if (statusKey === 'valid') {
                       svg = '<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M2 9l3 3 9-9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
                       statusIcon.classList.toggle('status-valid', true);
                       statusIcon.classList.toggle('status-missing', false);
@@ -10320,9 +10654,9 @@ ${buildPrintHeaderCss()}
                       statusIcon.classList.remove('status-valid','status-missing','status-excused');
                     }
                     iconSpan.innerHTML = svg;
-                    entryState.textContent = statusVal === DomainModel.SCORE_STATUS.MISSING
-                      ? 'fehlt'
-                      : (statusVal === DomainModel.SCORE_STATUS.EXCUSED ? 'entschuldigt' : '');
+                    entryState.textContent = { open: 'Noch nicht bewertet', missing: 'fehlt', excused: 'entschuldigt' }[statusKey] || '';
+                    entryState.id = errorEl.id + '-state';
+                    input.setAttribute('aria-describedby', errorEl.id + (entryState.textContent ? ' ' + entryState.id : ''));
                     entryState.hidden = entryState.textContent === '';
                   }
 
@@ -10633,12 +10967,6 @@ ${buildPrintHeaderCss()}
                 })
               })).filter(g => g.assessments.length > 0)
             : groups;
-          const displayGroups = showPrevTermAverages
-            ? mainGroups.map(g => ({
-                category: g.category,
-                assessments: g.assessments.filter(a => getTermValue(a, null) === currentTermLocal)
-              })).filter(g => g.assessments.length > 0)
-            : mainGroups;
           if (needsSplit) {
             const assessmentsCurr = (assessmentsAll || []).filter(a => getTermValue(a, null) === currentTermLocal);
             const assessmentsPrev = (assessmentsAll || []).filter(a => getTermValue(a, null) === prevTermLocal);
@@ -10650,10 +10978,18 @@ ${buildPrintHeaderCss()}
             }
             section.appendChild(renderTermSection(formatTermLabel(prevTermLocal, course.schemaMode, currentTermLocal) || 'vorj.', assessmentsPrev, true, prevTermLocal));
 
+            applyStudentSearch(appliedStudentSearch);
             section.appendChild(tableHelp);
             container.appendChild(section);
             return;
           }
+
+          const displayGroups = orderedGroups(showPrevTermAverages
+            ? mainGroups.map(g => ({
+                category: g.category,
+                assessments: g.assessments.filter(a => getTermValue(a, null) === currentTermLocal)
+              })).filter(g => g.assessments.length > 0)
+            : mainGroups);
           const thead = document.createElement("thead");
 
           // Erste Kopfzeile: Schüler + Kategorien + Block für Durchschnitte
@@ -10691,69 +11027,7 @@ ${buildPrintHeaderCss()}
           const tr2 = document.createElement("tr");
           for (const g of displayGroups) {
             for (const asm of g.assessments) {
-              const th = document.createElement("th");
-              th.className = "gradesheet-assessment-header";
-
-              const spanTitle = document.createElement("span");
-              spanTitle.className = "gradesheet-assessment-title";
-              spanTitle.textContent = asm.title || "L";
-
-              const metadata = document.createElement("div");
-              metadata.className = "gradesheet-assessment-meta";
-
-              // Term / Archiv Indikator
-              const termVal = getTermValue(asm, null);
-              if (termVal && termVal !== currentTermLocal) {
-                const termBadge = document.createElement('span');
-                termBadge.className = 'term-badge';
-                termBadge.textContent = formatTermLabel(termVal, course.schemaMode, currentTermLocal);
-                termBadge.title = 'Archiviertes Halbjahr';
-                metadata.appendChild(termBadge);
-                th.classList.add('prev-term');
-                // Zeige zusätzlich an, ob diese Leistung in die Berechnung einfließt
-                if (showPrevTermAverages && termVal === prevTermLocal) {
-                  const inc = document.createElement('span');
-                  inc.className = 'badge';
-                  inc.textContent = 'in Berechnung';
-                  metadata.appendChild(inc);
-                }
-              }
-
-              // Sichtbarkeits-Indikator
-              if (asm.visible === false) {
-                const hiddenIcon = document.createElement("span");
-                hiddenIcon.textContent = "👁️‍🗨️";
-                hiddenIcon.title = "Nicht in PDF-Berichten sichtbar";
-                hiddenIcon.className = "gradesheet-assessment-meta-item";
-                metadata.appendChild(hiddenIcon);
-              }
-
-              th.appendChild(spanTitle);
-
-              // Unterkategorie anzeigen (falls vorhanden)
-              if (asm.subcategoryId) {
-                const category = (state.settings.categories || []).find(c => c.id === asm.categoryId);
-                if (category && category.subcategories) {
-                  const subcat = category.subcategories.find(sc => sc.id === asm.subcategoryId);
-                  if (subcat) {
-                    const subcatSpan = document.createElement("span");
-                    subcatSpan.className = "gradesheet-assessment-meta-item";
-                    subcatSpan.textContent = subcat.name;
-                    metadata.appendChild(subcatSpan);
-                  }
-                }
-              }
-
-              // Datum unter der Unterkategorie/dem Titel anzeigen (falls vorhanden)
-              if (asm.date) {
-                const dateSpan = document.createElement("span");
-                dateSpan.className = "gradesheet-assessment-meta-item";
-                dateSpan.textContent = asm.date;
-                metadata.appendChild(dateSpan);
-              }
-
-              if (metadata.children.length > 0) th.appendChild(metadata);
-              tr2.appendChild(th);
+              tr2.appendChild(createGradesheetAssessmentHeader(asm, 'combined', g.assessments));
             }
           }
 
@@ -11125,6 +11399,7 @@ ${buildPrintHeaderCss()}
               for (const asm of g.assessments) {
                 const currentAssessmentColumn = assessmentColumnIndex++;
                 const td = document.createElement("td");
+                td.dataset.assessmentId = asm.id;
 
                 const termVal = getTermValue(asm, null);
                 const isPrevTerm = termVal === prevTermLocal;
@@ -11245,8 +11520,10 @@ ${buildPrintHeaderCss()}
                 function updateStatusIconFor(statusVal, statusRawValue) {
                   // Kleine Inline-SVGs nutzen, die `currentColor` übernehmen, damit die Statusfarbe greift
                   let svg = '';
-                  const hasValue = String(statusRawValue == null ? input.value : statusRawValue).trim() !== '';
-                  if (statusVal === DomainModel.SCORE_STATUS.VALID && hasValue) {
+                  const raw = statusRawValue == null ? input.value : statusRawValue;
+                  const score = { status: statusVal, valueRaw: raw };
+                  const statusKey = getAssessmentScoreState(score, GradingLogic.getNumericScoreForEntry(score, course, state.settings), false);
+                  if (statusKey === 'valid') {
                     svg = '<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M2 9l3 3 9-9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
                     statusIcon.classList.toggle('status-valid', true);
                     statusIcon.classList.toggle('status-missing', false);
@@ -11266,9 +11543,9 @@ ${buildPrintHeaderCss()}
                     statusIcon.classList.remove('status-valid','status-missing','status-excused');
                   }
                   iconSpan.innerHTML = svg;
-                  entryState.textContent = statusVal === DomainModel.SCORE_STATUS.MISSING
-                    ? 'fehlt'
-                    : (statusVal === DomainModel.SCORE_STATUS.EXCUSED ? 'entschuldigt' : '');
+                  entryState.textContent = { open: 'Noch nicht bewertet', missing: 'fehlt', excused: 'entschuldigt' }[statusKey] || '';
+                  entryState.id = errorEl.id + '-state';
+                  input.setAttribute('aria-describedby', errorEl.id + (entryState.textContent ? ' ' + entryState.id : ''));
                   entryState.hidden = entryState.textContent === '';
                 }
 
@@ -11736,8 +12013,6 @@ ${buildPrintHeaderCss()}
           }
 
           table.appendChild(tbody);
-          applyStudentSearch(appliedStudentSearch);
-
           // Wrapper für horizontales Scrollen
           const tableWrapper = document.createElement("div");
           tableWrapper.className = "gradesheet-table-wrapper";
@@ -11772,6 +12047,7 @@ ${buildPrintHeaderCss()}
             }
           }
 
+          applyStudentSearch(appliedStudentSearch);
           section.appendChild(tableHelp);
           container.appendChild(section);
         }
@@ -11797,9 +12073,176 @@ ${buildPrintHeaderCss()}
           return labels[kind] || (upperSec ? 'Rechenwert' : 'Gesamtnote');
         }
 
-        function renderStatsSection(container) {
+        function metricValue(value) {
+          return value !== null && Number.isFinite(value)
+            ? (formatLegacyFixed(value, 2) ?? String(value))
+            : "–";
+        }
+
+        function createDistributionChart(distribution, totalCount, schemaMode, label, sortedContributions) {
+          const maxCount = Math.max.apply(null, distribution.map(function (bucket) {
+            return bucket.count;
+          }).concat([1]));
+          const contributions = Array.isArray(sortedContributions) ? sortedContributions : [];
+          const bandLabels = {
+            best: 'sehr gut',
+            good: 'gut',
+            middle: 'befriedigend',
+            notice: 'ausreichend',
+            critical: 'kritisch',
+            neutral: 'neutral'
+          };
+          let contributionIndex = 0;
+          const chart = document.createElement("div");
+          chart.className = "stats-distribution";
+          chart.setAttribute("role", "list");
+          chart.setAttribute("aria-label", label);
+
+          for (const bucket of distribution) {
+            const bucketContributions = contributions.slice(
+              contributionIndex, contributionIndex + bucket.count
+            );
+            contributionIndex += bucket.count;
+            if (bucket.count === 0) continue;
+            const row = document.createElement("div");
+            row.className = "stats-distribution-row";
+            row.setAttribute("role", "listitem");
+
+            const bucketLabel = document.createElement("span");
+            bucketLabel.className = "stats-distribution-label";
+            bucketLabel.textContent = bucket.label;
+            row.appendChild(bucketLabel);
+
+            const track = document.createElement("span");
+            track.className = "stats-distribution-track";
+            track.setAttribute("aria-hidden", "true");
+            const bar = document.createElement("span");
+            bar.className = "stats-distribution-bar";
+            bar.style.width = (bucket.count / maxCount * 100) + "%";
+            const bandCounts = new Map();
+            for (const contribution of bucketContributions) {
+              const value = contribution && typeof contribution === 'object'
+                ? contribution.value
+                : contribution;
+              const rawString = contribution && typeof contribution === 'object'
+                ? contribution.rawString
+                : null;
+              const band = resolveGradeColorBand(schemaMode, value, rawString) || 'neutral';
+              bandCounts.set(band, (bandCounts.get(band) || 0) + 1);
+            }
+            if (bucketContributions.length < bucket.count) {
+              bandCounts.set('neutral', (bandCounts.get('neutral') || 0) +
+                bucket.count - bucketContributions.length);
+            }
+            for (const [band, bandCount] of bandCounts) {
+              const segment = document.createElement("span");
+              segment.className = "stats-distribution-segment stats-distribution-bar--" + band;
+              segment.style.width = (bandCount / bucket.count * 100) + "%";
+              bar.appendChild(segment);
+            }
+            track.appendChild(bar);
+            row.appendChild(track);
+
+            const count = document.createElement("span");
+            count.className = "stats-distribution-count";
+            const percentValue = totalCount > 0 ? bucket.count / totalCount * 100 : 0;
+            count.textContent = bucket.count + " (" +
+              (formatLegacyFixed(percentValue, 1) ?? String(percentValue)) + " %)";
+            const bandSummary = Array.from(bandCounts).map(function (entry) {
+              return bandLabels[entry[0]] + ': ' + entry[1];
+            }).join(', ');
+            count.setAttribute('aria-label', bucket.label + ': ' + count.textContent +
+              '. Enthaltene Notenbereiche: ' + bandSummary + '.');
+            count.title = 'Enthaltene Notenbereiche: ' + bandSummary;
+            row.appendChild(count);
+            chart.appendChild(row);
+          }
+          return chart;
+        }
+
+        function appendEmptyState(panel, text) {
+          const empty = document.createElement("p");
+          empty.className = "stats-empty text-muted";
+          empty.textContent = text;
+          panel.appendChild(empty);
+        }
+
+        function assessmentDistribution(values, course) {
+          const distribution = [];
+          if (course.schemaMode === DomainModel.SCHEMA_MODES.GRADES) {
+            [
+              { label: "1", range: [0, 1.5] },
+              { label: "2", range: [1.5, 2.5] },
+              { label: "3", range: [2.5, 3.5] },
+              { label: "4", range: [3.5, 4.5] },
+              { label: "5", range: [4.5, 5.5] },
+              { label: "6", range: [5.5, 7] }
+            ].forEach(function (bucket) {
+              distribution.push({
+                label: bucket.label,
+                count: values.filter(function (value) {
+                  return value >= bucket.range[0] && value < bucket.range[1];
+                }).length
+              });
+            });
+          } else {
+            for (let points = 0; points <= 15; points++) {
+              distribution.push({
+                label: String(points),
+                count: values.filter(function (value) {
+                  return Math.round(value) === points;
+                }).length
+              });
+            }
+          }
+          return distribution;
+        }
+
+        function getAssessmentScoreState(entry, numericValue, notScheduled) {
+          if (notScheduled) return 'not-scheduled';
+          if (entry?.status === DomainModel.SCORE_STATUS.MISSING) return 'missing';
+          if (entry?.status === DomainModel.SCORE_STATUS.EXCUSED) return 'excused';
+          return Number.isFinite(numericValue) ? 'valid' : 'open';
+        }
+
+        function appendAssessmentStatistics(content, course, assessment) {
+          const contributions = [];
+          const counts = { open: 0, missing: 0, excused: 0, 'not-scheduled': 0 };
+          const settings = GradingLogic.getSettingsForCourse(course, state);
+          for (const { studentId } of DomainModel.listEnrollmentsForCourse(state, course.id)) {
+            const excluded = isAssessmentNotScheduledForStudent(course, assessment, studentId, settings);
+            const entry = assessment.scores?.[studentId];
+            const value = excluded ? null : GradingLogic.getNumericScoreForEntry(entry, course, settings);
+            const status = getAssessmentScoreState(entry, value, excluded);
+            if (status === 'valid') contributions.push({ value, rawString: entry.valueRaw == null ? null : String(entry.valueRaw) });
+            else counts[status]++;
+          }
+          contributions.sort((a, b) => a.value - b.value);
+          const values = contributions.map(item => item.value);
+          const n = values.length;
+          const mean = n ? values.reduce((sum, value) => sum + value, 0) / n : null;
+          const median = n ? (values[Math.floor((n - 1) / 2)] + values[Math.floor(n / 2)]) / 2 : null;
+          const metrics = document.createElement('div');
+          metrics.className = 'stats-assessment-metrics';
+          metrics.textContent = 'Anzahl: ' + n + ' · Mittelwert: ' + metricValue(mean) + ' · Median: ' + metricValue(median);
+          content.appendChild(metrics);
+          const statuses = document.createElement('p');
+          statuses.textContent = 'Noch nicht bewertet: ' + counts.open + ' · Fehlt: ' + counts.missing +
+            ' · Entschuldigt: ' + counts.excused + ' · Nicht vorgesehen: ' + counts['not-scheduled'];
+          content.appendChild(statuses);
+          if (!n) return appendEmptyState(content, 'Keine gültigen Bewertungen für diese Leistung.');
+          content.appendChild(createDistributionChart(
+            assessmentDistribution(values, course),
+            values.length,
+            course.schemaMode,
+            "Verteilung " + (assessment.title || "Leistung"),
+            contributions
+          ));
+        }
+
+        function renderStatsSection(container, reference = null) {
           const activeCourses = DomainModel.listActiveCourses(state);
-          let activeTabId = "overview";
+          let activeTabId = reference ? 'details' : 'overview';
           let detailCourseId = activeCourses.some(function (course) {
             return course.id === currentCourseId;
           }) ? currentCourseId : (activeCourses[0] ? activeCourses[0].id : null);
@@ -11810,6 +12253,17 @@ ${buildPrintHeaderCss()}
           const h2 = document.createElement("h2");
           h2.textContent = "Statistik";
           section.appendChild(h2);
+          const back = document.createElement('button');
+          if (reference) {
+            back.type = 'button';
+            back.textContent = 'Zurück zur Notentabelle';
+            back.addEventListener('click', () => {
+              currentCourseId = reference.courseId;
+              returningHeader = reference;
+              setSection('gradesheet');
+            });
+            section.appendChild(back);
+          }
 
           const hint = document.createElement("div");
           hint.className = "section-hint stats-intro";
@@ -11821,12 +12275,6 @@ ${buildPrintHeaderCss()}
             return course.schemaMode === DomainModel.SCHEMA_MODES.GRADES
               ? "Noten (1–6)"
               : "Punkte (0–15)";
-          }
-
-          function metricValue(value) {
-            return value !== null && Number.isFinite(value)
-              ? (formatLegacyFixed(value, 2) ?? String(value))
-              : "–";
           }
 
           function scopeLabel(course) {
@@ -11846,87 +12294,6 @@ ${buildPrintHeaderCss()}
             return labels.length === 1
               ? "Berechnungsumfang: " + labels[0] + " (ein Halbjahr)."
               : "Berechnungsumfang: aktuelles Halbjahr gemäß Kursregeln.";
-          }
-
-          function createDistributionChart(distribution, totalCount, schemaMode, label, sortedContributions) {
-            const maxCount = Math.max.apply(null, distribution.map(function (bucket) {
-              return bucket.count;
-            }).concat([1]));
-            const contributions = Array.isArray(sortedContributions) ? sortedContributions : [];
-            const bandLabels = {
-              best: 'sehr gut',
-              good: 'gut',
-              middle: 'befriedigend',
-              notice: 'ausreichend',
-              critical: 'kritisch',
-              neutral: 'neutral'
-            };
-            let contributionIndex = 0;
-            const chart = document.createElement("div");
-            chart.className = "stats-distribution";
-            chart.setAttribute("role", "list");
-            chart.setAttribute("aria-label", label);
-
-            for (const bucket of distribution) {
-              const bucketContributions = contributions.slice(
-                contributionIndex, contributionIndex + bucket.count
-              );
-              contributionIndex += bucket.count;
-              if (bucket.count === 0) continue;
-              const row = document.createElement("div");
-              row.className = "stats-distribution-row";
-              row.setAttribute("role", "listitem");
-
-              const bucketLabel = document.createElement("span");
-              bucketLabel.className = "stats-distribution-label";
-              bucketLabel.textContent = bucket.label;
-              row.appendChild(bucketLabel);
-
-              const track = document.createElement("span");
-              track.className = "stats-distribution-track";
-              track.setAttribute("aria-hidden", "true");
-              const bar = document.createElement("span");
-              bar.className = "stats-distribution-bar";
-              bar.style.width = (bucket.count / maxCount * 100) + "%";
-              const bandCounts = new Map();
-              for (const contribution of bucketContributions) {
-                const value = contribution && typeof contribution === 'object'
-                  ? contribution.value
-                  : contribution;
-                const rawString = contribution && typeof contribution === 'object'
-                  ? contribution.rawString
-                  : null;
-                const band = resolveGradeColorBand(schemaMode, value, rawString) || 'neutral';
-                bandCounts.set(band, (bandCounts.get(band) || 0) + 1);
-              }
-              if (bucketContributions.length < bucket.count) {
-                bandCounts.set('neutral', (bandCounts.get('neutral') || 0) +
-                  bucket.count - bucketContributions.length);
-              }
-              for (const [band, bandCount] of bandCounts) {
-                const segment = document.createElement("span");
-                segment.className = "stats-distribution-segment stats-distribution-bar--" + band;
-                segment.style.width = (bandCount / bucket.count * 100) + "%";
-                bar.appendChild(segment);
-              }
-              track.appendChild(bar);
-              row.appendChild(track);
-
-              const count = document.createElement("span");
-              count.className = "stats-distribution-count";
-              const percentValue = totalCount > 0 ? bucket.count / totalCount * 100 : 0;
-              count.textContent = bucket.count + " (" +
-                (formatLegacyFixed(percentValue, 1) ?? String(percentValue)) + " %)";
-              const bandSummary = Array.from(bandCounts).map(function (entry) {
-                return bandLabels[entry[0]] + ': ' + entry[1];
-              }).join(', ');
-              count.setAttribute('aria-label', bucket.label + ': ' + count.textContent +
-                '. Enthaltene Notenbereiche: ' + bandSummary + '.');
-              count.title = 'Enthaltene Notenbereiche: ' + bandSummary;
-              row.appendChild(count);
-              chart.appendChild(row);
-            }
-            return chart;
           }
 
           const tabs = document.createElement("div");
@@ -11999,13 +12366,6 @@ ${buildPrintHeaderCss()}
               activateTab(tabDefinitions[nextIndex].id, true);
             });
           });
-
-          function appendEmptyState(panel, text) {
-            const empty = document.createElement("p");
-            empty.className = "stats-empty text-muted";
-            empty.textContent = text;
-            panel.appendChild(empty);
-          }
 
           function renderOverview() {
             const panel = panelElements.get("overview");
@@ -12174,37 +12534,6 @@ ${buildPrintHeaderCss()}
             }
           }
 
-          function assessmentDistribution(values, course) {
-            const distribution = [];
-            if (course.schemaMode === DomainModel.SCHEMA_MODES.GRADES) {
-              [
-                { label: "1", range: [0, 1.5] },
-                { label: "2", range: [1.5, 2.5] },
-                { label: "3", range: [2.5, 3.5] },
-                { label: "4", range: [3.5, 4.5] },
-                { label: "5", range: [4.5, 5.5] },
-                { label: "6", range: [5.5, 7] }
-              ].forEach(function (bucket) {
-                distribution.push({
-                  label: bucket.label,
-                  count: values.filter(function (value) {
-                    return value >= bucket.range[0] && value < bucket.range[1];
-                  }).length
-                });
-              });
-            } else {
-              for (let points = 0; points <= 15; points++) {
-                distribution.push({
-                  label: String(points),
-                  count: values.filter(function (value) {
-                    return Math.round(value) === points;
-                  }).length
-                });
-              }
-            }
-            return distribution;
-          }
-
           function renderAssessment(panel, course, assessment, assessmentIndex) {
             const box = document.createElement("div");
             box.className = "stats-assessment";
@@ -12223,43 +12552,12 @@ ${buildPrintHeaderCss()}
             content.id = contentId;
             content.hidden = true;
 
-            const contributions = [];
-            const settings = GradingLogic.getSettingsForCourse(course, state);
-            const enrollments = DomainModel.listEnrollmentsForCourse(state, course.id);
-            for (const enrollment of enrollments) {
-              if (isAssessmentNotScheduledForStudent(course, assessment, enrollment.studentId, settings)) continue;
-              const entry = assessment.scores ? assessment.scores[enrollment.studentId] : undefined;
-              const value = GradingLogic.getNumericScoreForEntry(entry, course, settings);
-              if (value !== null && Number.isFinite(value)) {
-                contributions.push({
-                  value: value,
-                  rawString: entry && entry.valueRaw != null ? String(entry.valueRaw) : null
-                });
-              }
-            }
-            contributions.sort(function (a, b) { return a.value - b.value; });
-            const values = contributions.map(function (contribution) { return contribution.value; });
-
-            if (values.length === 0) {
-              appendEmptyState(content, "Keine gültigen Bewertungen für diese Leistung.");
-            } else {
-              const mean = values.reduce(function (sum, value) { return sum + value; }, 0) / values.length;
-              const median = values.length % 2 === 0
-                ? (values[values.length / 2 - 1] + values[values.length / 2]) / 2
-                : values[Math.floor(values.length / 2)];
-              const metrics = document.createElement("div");
-              metrics.className = "stats-assessment-metrics";
-              metrics.textContent = "Anzahl: " + values.length +
-                " · Mittelwert: " + metricValue(mean) +
-                " · Median: " + metricValue(median);
-              content.appendChild(metrics);
-              content.appendChild(createDistributionChart(
-                assessmentDistribution(values, course),
-                values.length,
-                course.schemaMode,
-                "Verteilung " + (assessment.title || "Leistung"),
-                contributions
-              ));
+            appendAssessmentStatistics(content, course, assessment);
+            button.dataset.assessmentId = assessment.id;
+            if (reference?.courseId === course.id && reference.assessmentId === assessment.id) {
+              button.setAttribute('aria-expanded', 'true');
+              content.hidden = false;
+              content.classList.remove('hidden');
             }
 
             button.addEventListener("click", function () {
@@ -12306,6 +12604,10 @@ ${buildPrintHeaderCss()}
             select.value = course.id;
             select.addEventListener("change", function () {
               if (!activeCourses.some(function (candidate) { return candidate.id === select.value; })) return;
+              if (reference) {
+                reference = statisticsReference = null;
+                section.removeChild(back);
+              }
               detailCourseId = select.value;
               const replacementSelector = renderDetails();
               if (replacementSelector) replacementSelector.focus();
@@ -12932,10 +13234,10 @@ ${buildPrintHeaderCss()}
           }
 
           function createSettingsPeriodDraft(levelKey) {
-            const currentYr = new Date().getFullYear();
-            const currentMth = new Date().getMonth() + 1;
-            const defaultSchoolYearStart = currentMth <= 8 ? currentYr - 1 : currentYr;
-            const hys = (state.settings.halfYearSettings && state.settings.halfYearSettings[levelKey]) || {
+            const today = new Date();
+            const defaultSchoolYearStart = today.getFullYear() - (today.getMonth() < 8 ? 1 : 0);
+            const stored = state.settings.halfYearSettings?.[levelKey];
+            const hys = levelKey === 'seckII' ? GradingLogic.completeUpperSecPeriods(stored, today) : stored || {
               schoolYearStartYear: defaultSchoolYearStart,
               schoolYearStartMonth: 9,
               schoolYearStartDay: 8,
@@ -13077,6 +13379,20 @@ ${buildPrintHeaderCss()}
 
             levelBox.appendChild(rowInputs);
             levelBox.appendChild(namesRow);
+            if (levelKey === 'seckII') {
+              const standard = document.createElement('button');
+              standard.type = 'button';
+              standard.textContent = 'Sek-II-Standard einsetzen';
+              standard.addEventListener('click', () => {
+                const start = parseHalfYearDateValue(syStartInput.value);
+                if (!start) return window.alert('Bitte zuerst einen gültigen Schuljahresbeginn wählen.');
+                const periods = DomainModel.createUpperSecPeriods(start.getFullYear());
+                for (const [key, input] of [['schoolYearStart', syStartInput], ['h1End', h1EndInput], ['h2Start', h2StartInput]]) {
+                  draft[key] = input.value = formatSettingsDate(periods, key + 'Year', key + 'Month', key + 'Day');
+                }
+              });
+              levelBox.appendChild(standard);
+            }
 
             return { levelBox, syStartInput, h1EndInput, h2StartInput, h1NameInput, h2NameInput };
           }
@@ -13183,11 +13499,22 @@ ${buildPrintHeaderCss()}
             const submittedPeriodDrafts = JSON.parse(JSON.stringify(settingsPeriodDrafts));
 
             try {
+              const draft = { settings: { ...state.settings, halfYearNames: names } };
+              const dateResult = applyHalfYearDateInputs(draft, dateInputs);
+              if (!dateResult.ok) throw new Error(dateResult.message);
+              const periodBase = settings => JSON.stringify([settings.halfYearSettings, settings.halfYearNames]);
+              const base = periodBase(state.settings);
+              const changes = GradingLogic.previewPeriodChanges(state, draft.settings);
+              if (changes.length && !await confirmPeriodChanges(changes, 'Diese Leistungen wechseln den Zeitraum.')) return;
               await commitStateChange(function (candidate) {
-                const dateResult = applyHalfYearDateInputs(candidate, dateInputs);
-                if (!dateResult.ok) throw new Error(dateResult.message);
-                candidate.settings.halfYearNames = JSON.parse(JSON.stringify(names));
-                recalcAssessmentTermsForCurrentState(candidate);
+                const current = GradingLogic.previewPeriodChanges(candidate, draft.settings);
+                if (periodBase(candidate.settings) !== base || JSON.stringify(current) !== JSON.stringify(changes)) {
+                  throw new Error('Die Zeiträume oder Leistungen haben sich geändert. Bitte die Vorschau erneut prüfen.');
+                }
+                candidate.settings.halfYearSettings = draft.settings.halfYearSettings;
+                candidate.settings.halfYearNames = names;
+                const byId = new Map(candidate.assessments.map(item => [item.id, item]));
+                for (const change of changes) byId.get(change.assessmentId).term = change.to;
               });
               if (settingsPeriodDrafts) {
                 const confirmedPeriods = {};
@@ -14605,13 +14932,20 @@ ${buildPrintHeaderCss()}
             validateImportedState(candidate);
             const modeText = mergeMode ? 'zusammenführen' : 'vollständig ersetzen';
             const details = candidate.students.length + ' Schüler:innen, ' + candidate.courses.length + ' Kurse, ' + candidate.assessments.length + ' Leistungen' + repairNotice;
-            if (!window.confirm(sourceLabel + ' wurde geprüft.\n\nZiel: ' + modeText + '\nErgebnis: ' + details + (mergeSummary ? '\nLeistungsmetadaten-Konflikte (lokale Werte bleiben): ' + mergeSummary.assessmentMetadataConflicts + '\nScore-Konflikte (vorhandener Wert bleibt): ' + mergeSummary.scoreConflicts + '\nFestsetzungs-Konflikte (lokaler Wert bleibt): ' + mergeSummary.termResultConflicts + '\nSek-II-Kontextkonflikte (lokaler Wert bleibt): ' + mergeSummary.upperSecContextConflicts + '\nQ4-Prüfungsfach-Konflikte (lokaler Wert bleibt): ' + mergeSummary.writtenExamSubjectConflicts + '\nAbweichende Kursmitgliedschaften (lokaler Status bleibt): ' + mergeSummary.enrollmentStatusConflicts + '\nÜbersprungene Archivänderungen: ' + mergeSummary.archiveConflicts : '') + '\n\nJetzt übernehmen?')) return false;
+            const introduction = sourceLabel + ' wurde geprüft.\n\nZiel: ' + modeText + '\nErgebnis: ' + details + (mergeSummary ? '\nLeistungsmetadaten-Konflikte (lokale Werte bleiben): ' + mergeSummary.assessmentMetadataConflicts + '\nScore-Konflikte (vorhandener Wert bleibt): ' + mergeSummary.scoreConflicts + '\nFestsetzungs-Konflikte (lokaler Wert bleibt): ' + mergeSummary.termResultConflicts + '\nSek-II-Kontextkonflikte (lokaler Wert bleibt): ' + mergeSummary.upperSecContextConflicts + '\nQ4-Prüfungsfach-Konflikte (lokaler Wert bleibt): ' + mergeSummary.writtenExamSubjectConflicts + '\nAbweichende Kursmitgliedschaften (lokaler Status bleibt): ' + mergeSummary.enrollmentStatusConflicts + '\nÜbersprungene Archivänderungen: ' + mergeSummary.archiveConflicts : '');
+            const changes = mergeSummary?.periodChanges || [];
+            if (changes.length
+              ? !await confirmPeriodChanges(changes, introduction + '\n\nDiese importierten Leistungen wechseln den Zeitraum.')
+              : !window.confirm(introduction + '\n\nJetzt übernehmen?')) return false;
             if (!mergeMode && !window.confirm('Der aktuelle Datenbestand wird ersetzt. Diese Aktion kann nur mit einem vorhandenen Backup rückgängig gemacht werden. Wirklich ersetzen?')) return false;
             if (mergeMode) {
               let actualSummary = null;
               await commitStateChange(function (currentCandidate) {
                 const actualMerge = mergeImportedStateIntoCurrent(currentCandidate, incoming, archiveImport.predecessor);
                 validateImportedState(actualMerge.state);
+                if (JSON.stringify(actualMerge.summary.periodChanges) !== JSON.stringify(changes)) {
+                  throw new Error('Die Semesterzuordnung hat sich geändert. Bitte den Import erneut prüfen.');
+                }
                 actualSummary = actualMerge.summary;
                 overwriteStateObject(currentCandidate, actualMerge.state);
               }, { render: false });
@@ -15635,7 +15969,7 @@ ${buildPrintHeaderCss()}
 
       const h2 = document.createElement("h2");
       h2.id = "exam-calculator-title";
-      h2.textContent = "Klausurnotenrechner";
+      h2.textContent = "Schnellrechner für Notenschlüssel";
       section.appendChild(h2);
       section.setAttribute("aria-labelledby", h2.id);
 
@@ -16531,6 +16865,8 @@ ${buildPrintHeaderCss()}
           disposeDashboard();
           dashboardTransition.invalidate();
           clearActiveGradesheetEditors();
+          if (disposeCorrection) { disposeCorrection(); disposeCorrection = null; }
+          if (isLocked) correctionView = null;
           // Falls verschlüsselter Speicher aktiv ist, aber kein Sitzungspasswort vorliegt,
           // die UI blockieren und den Benutzer zum Entsperren (Passwort eingeben) auffordern.
           try {
@@ -16541,7 +16877,7 @@ ${buildPrintHeaderCss()}
               navigationMenuToggle = null;
               appearanceControlElements = null;
               appearanceFeedbackElement = null;
-              pendingGradesheetNavigation = null;
+              pendingGradesheetNavigation = statisticsReference = returningHeader = null;
               gradesheetView = 'entry';
               courseEditorOpenForId = null;
               courseEditorActiveTab = 'general';
@@ -16668,11 +17004,11 @@ ${buildPrintHeaderCss()}
               renderStudentsSection(main);
               break;
             case "gradesheet":
-              renderGradesheetSection(main, gradesheetTransition);
+              renderGradesheetSection(main, gradesheetTransition, returningHeader);
               if (gradesheetView === 'entry') recordGradesheetVisit(currentCourseId);
               break;
             case "stats":
-              renderStatsSection(main);
+              renderStatsSection(main, statisticsReference);
               break;
             case "settings":
               renderSettingsSection(main);
@@ -16681,6 +17017,29 @@ ${buildPrintHeaderCss()}
               renderImportSection(main);
               break;
             case "exam":
+              if (!correctionView) correctionView = { courseId: currentCourseId, mode: 'course' };
+              disposeCorrection = renderExamWorkspace(main, correctionView, {
+                read: () => state,
+                active: () => dashboardIsAllowed() && currentSection === 'exam' && !root.hidden,
+                register: editor => dashboardTransition.register(editor),
+                commit: change => commitStateChange(change, { render: false }),
+                navigate: next => { correctionView = next; render(); },
+                back: (courseId, assessmentId) => {
+                  currentCourseId = courseId;
+                  setSection('gradesheet');
+                  const header = Array.from(root.querySelectorAll('[data-assessment-id]'))
+                    .find(node => node.getAttribute('data-assessment-id') === assessmentId);
+                  header?.querySelector('button')?.focus();
+                },
+                print: html => {
+                  const report = openReportWindow();
+                  if (!report) throw new Error('Bitte das Druckfenster im Browser zulassen.');
+                  report.document.open();
+                  report.document.write(html);
+                  report.document.close();
+                  printWhenAssetsReady(report);
+                }
+              });
               renderExamSection(main);
               break;
             default:
@@ -16696,6 +17055,14 @@ ${buildPrintHeaderCss()}
             if (heading) {
               heading.setAttribute('tabindex', '-1');
               heading.focus();
+            }
+            const target = returningHeader || statisticsReference;
+            if (target) {
+              const selector = returningHeader ? '.gradesheet-statistics-trigger' : '.stats-assessment-toggle';
+              const button = Array.from(main.querySelectorAll(selector)).find(item =>
+                item.dataset.assessmentId === target.assessmentId && (!returningHeader || item.dataset.blockId === target.blockId));
+              if (button) button.focus();
+              returningHeader = null;
             }
             focusTargetHeading = false;
           }

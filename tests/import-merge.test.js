@@ -165,6 +165,8 @@ test('merge assigns newly imported dated automatic assessments to the effective 
   const merge = loadImportMerge(modules);
   const first = merge(base, ctx.state);
   assert.deepEqual(Array.from(first.state.assessments, item => item.term), ['2026-H2', '2026-H1', '2026-H1']);
+  assert.deepEqual(Array.from(first.summary.periodChanges, c => [c.title, c.from, c.to]), [['dated', '2026-H1', '2026-H2']]);
+  assert.equal(merge(first.state, ctx.state).summary.periodChanges.length, 0);
   assert.equal(merge(first.state, ctx.state).summary.assessmentMetadataConflicts, 0);
 });
 
@@ -449,4 +451,33 @@ test('D2 preserves metadata on existing local archives while carrying metadata o
 
   const identicalArchive = merge(local.state, JSON.parse(JSON.stringify(local.state)));
   assert.equal(identicalArchive.summary.archiveConflicts, 0, 'unchanged archive metadata remains conflict-free');
+});
+
+test('correction merge remaps private rows, survives replay and rejects conflicting identity or feedback',()=>{
+  const m=loadModules(),merge=loadImportMerge(m);
+  const local=buildCourseState(m,{studentCount:1});
+  const student=local.students[0];
+  const a=addAssessment(m,local,{categoryId:local.categoryIds.written,term:'2026-H1'});
+  const incoming=JSON.parse(JSON.stringify(local.state));
+  const other=incoming.students[0];
+  other.importKey=student.id;
+  other.id='external-student';
+  incoming.courses[0].enrollments[0].studentId=other.id;
+  const {createRow,createSheet}=loadEsmGraph('src/domain/exam-sheet.js').exports;
+  const {suggestProfile}=loadEsmGraph('src/domain/exam-marking.js').exports;
+  const sheet=createSheet(suggestProfile(local.course));
+  sheet.rows.push({...createRow(other.id),comment:'Individuell'});
+  incoming.assessments[0].correction=sheet;
+  const merged=merge(local.state,incoming).state;
+  assert.equal(merged.assessments[0].correction.rows[0].studentId,student.id);
+  assert.equal(merge(merged,incoming).state.assessments[0].correction.rows.length,1);
+  sheet.rows[0].comment='Abweichend';
+  assert.throws(()=>merge(merged,incoming),/Korrektur/);
+  assert.equal(a.correction,undefined);
+  other.id=student.id;
+  delete other.importKey;
+  other.lastName='Andere Person';
+  sheet.rows[0].studentId=student.id;
+  incoming.courses[0].enrollments[0].studentId=student.id;
+  assert.throws(()=>merge(local.state,incoming),/Identität/);
 });

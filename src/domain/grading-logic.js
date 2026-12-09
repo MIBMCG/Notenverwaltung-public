@@ -13,6 +13,8 @@ export function createGradingLogic({ now, diagnostics } = {}) {
     getUpperSecGradeLabel: grading.getUpperSecGradeLabel,
     validatePercentageThresholds: grading.validatePercentageThresholds,
     getSettingsForCourse,
+    completeUpperSecPeriods: terms.completeUpperSecPeriods,
+    previewPeriodChanges: terms.previewPeriodChanges,
     resolveSchoolYearBoundaries: terms.resolveSchoolYearBoundaries,
     resolveAssessmentTermFromDateValue: terms.resolveAssessmentTermFromDateValue,
     resolveUpperSecGradingContext: grading.resolveUpperSecGradingContext,

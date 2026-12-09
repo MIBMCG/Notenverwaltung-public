@@ -256,13 +256,14 @@ test('H5: array-shaped nested settings are replaced with serializable objects', 
   assert.ok(roundTripped.settings.termCutoffs && !Array.isArray(roundTripped.settings.termCutoffs));
 });
 
-test('M6: generated half-year settings end H1 in the year after school starts', () => {
+test('M6: generated H1 ends in December for upper and in January for lower courses', () => {
   const state = DomainModel.createEmptyState();
   state.settings.halfYearSettings = {};
   const result = DomainModel.ensureStateShape(state);
   for (const level of ['seckI', 'seckII']) {
     const settings = result.settings.halfYearSettings[level];
-    assert.equal(settings.h1EndYear, settings.schoolYearStartYear + 1);
+    assert.equal(settings.h1EndYear, settings.schoolYearStartYear + (level === 'seckI' ? 1 : 0));
+    assert.equal(settings.h1EndMonth, level === 'seckI' ? 1 : 12);
   }
 });
 

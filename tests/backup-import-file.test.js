@@ -208,6 +208,10 @@ test('a file merge saves a dated automatic assessment in the target period befor
   }));
   h.merge.checked = true;
   const text = await h.app.Storage.exportStateEncrypted(h.app.password, incoming);
+  h.setDialogs({ passwords: [h.app.password], confirms: [false] });
+  await h.importFile({ name: 'dated.enc.json', text });
+  assert.match(h.confirmations[0], /Test.*2027-02-08[\s\S]*H1 → .*H2/);
+  assert.equal((await h.loadedState()).assessments.length, 0);
   h.setDialogs({ passwords: [h.app.password], confirms: [true] });
   await h.importFile({ name: 'dated.enc.json', text });
   assert.equal((await h.loadedState()).assessments[0].term, '2026-H2', h.alerts.join(' '));
@@ -724,3 +728,72 @@ test('a late load event after a file read error is ignored without a second aler
     'Import fehlgeschlagen. Der bisherige Datenbestand bleibt erhalten. Synthetischer Lesefehler'
   ]);
 });
+
+test('encrypted replacement preserves manual columns, empty upper-secondary scores and reversible absence after unlock', async () => {
+  const h = await createImportHarness();
+  const incoming = createState(h.app.DomainModel, 'Order');
+  const course = incoming.courses[0];
+  course.schemaMode = 'uppersec';
+  course.upperSecContext = { courseType: 'basic', qualificationYear: 'q1-q2' };
+  const expected = [
+    { status: 'valid', valueRaw: null, valueNumeric: null },
+    { status: 'excused', valueRaw: '0', valueNumeric: null },
+    { status: 'missing', valueRaw: null, valueNumeric: null }
+  ];
+  expected.forEach((score, i) => {
+    const assessment = h.app.DomainModel.createAssessment({
+      id: 'a' + i, title: 'Test ' + i, courseId: course.id,
+      categoryId: incoming.settings.categories[0].id, term: '2026-H1'
+    });
+    assessment.scores[incoming.students[0].id] = score;
+    incoming.assessments.push(assessment);
+  });
+  course.assessmentColumnOrder = { mode: 'date-desc', manualIds: ['a2', 'a0', 'a1'] };
+  const text = await h.app.Storage.exportStateEncrypted(h.app.password, incoming);
+  h.setDialogs({ passwords: [h.app.password], confirms: [true, true] });
+  await h.importFile({ name: 'order.enc.json', text });
+  await h.app.Storage.lockSession();
+  const reopened = await loadDashboardUi({ storage: h.app.storage, lockManager: h.app.lockManager, useExistingStorage: true });
+  await reopened.UiShell.init('app');
+  const restored = JSON.parse(JSON.stringify(await reopened.Storage.loadState()));
+  assert.deepEqual(restored.courses[0].assessmentColumnOrder, course.assessmentColumnOrder, h.alerts.join(' '));
+  assert.deepEqual(restored.assessments.map(a => a.scores[incoming.students[0].id]), expected);
+});
+
+for (const protection of ['V1', 'V2']) {
+  test(protection + ' restores accepted exam feedback, current draft and archived references after unlocking', async () => {
+    const { loadEsmGraph } = require('./harness/load-esm-graph');
+    const { createSheet, createRow } = loadEsmGraph('src/domain/exam-sheet.js').exports;
+    const { suggestProfile } = loadEsmGraph('src/domain/exam-marking.js').exports;
+    const { previewTransfer, applyTransfer } = loadEsmGraph('src/domain/exam-transfer.js').exports;
+    const source = await createImportHarness(() => {}, protection);
+    const { DomainModel, Storage, password } = source.app;
+    const data = createState(DomainModel, 'Korrektur');
+    const course = data.courses[0], id = data.students[0].id;
+    const assessment = DomainModel.createAssessment({
+      courseId:course.id, categoryId:data.settings.categories[0].id, title:'Test', term:'2026-H1'
+    });
+    data.assessments.push(assessment);
+    const sheet = createSheet({...suggestProfile(course), reviewed:true});
+    sheet.tasks.push({id:'a',title:'1a',max:2});
+    sheet.rows.push({...createRow(id),points:{a:0},comment:'Vertraulicher Testtext'});
+    assessment.correction = sheet;
+    applyTransfer(data,previewTransfer(data,assessment.id,[id]),'2026-12-09T12:00:00.000Z');
+    sheet.rows[0].points.a = 1;
+    DomainModel.archiveCourse(data,course.id,'school-year-change',{});
+    const text = protection === 'V2' ? await Storage.encryptForBackup(JSON.stringify(data))
+      : await Storage.exportStateEncrypted(password,data);
+    assert.ok(!text.includes('Vertraulicher Testtext'));
+    const target = await createImportHarness();
+    target.setDialogs({passwords:[password],confirms:[true,true]});
+    await target.importFile({name:'Korrektur.enc.json',text});
+    assert.equal(target.confirmations.length,2,target.alerts.join(' '));
+    await target.app.Storage.lockSession();
+    const reopened = await loadDashboardUi({storage:target.app.storage,lockManager:target.app.lockManager,useExistingStorage:true});
+    await reopened.UiShell.init('app');
+    const restored = await reopened.Storage.loadState();
+    assert.deepEqual(plain(restored.assessments[0].correction),plain(sheet));
+    assert.equal(DomainModel.restoreCourse(restored,course.id),true);
+    assert.deepEqual(plain(restored.assessments[0].correction),plain(sheet));
+  });
+}

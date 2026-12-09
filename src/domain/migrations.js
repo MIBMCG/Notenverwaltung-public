@@ -1,3 +1,4 @@
+import { repairColumnOrder } from './assessment-column-order.js';
 import {
   SCHEMA_MODES, SCORE_STATUS, STANDARD_GRADE_LABELS,
   createDefaultGradeMapping, createDefaultCategories, createDefaultWeightTemplates,
@@ -7,7 +8,7 @@ import { isCanonicalTerm, normalizeAssessmentTerm } from './assessments.js';
 import { normalizeCourseSymbol } from './course-symbols.js';
 import { normalizeCourseCardHue } from './course-colors.js';
 import { isValidRawForCourse } from './grading.js';
-import { parseAssessmentDateValue } from './terms.js';
+import { completeUpperSecPeriods, parseAssessmentDateValue } from './terms.js';
 import {
   courseImportScope, normalizeArchiveHistory, normalizeArchiveRetentionUntil, normalizeArchiveNote,
   normalizeUpperSecContext, resolveUpperSecWrittenCategoryId
@@ -252,6 +253,7 @@ function repairStateReferences(state) {
         !categoryScope.ambiguousCategoryIds.has(assessment.categoryId);
     })()
   );
+  for (const course of state.courses) repairColumnOrder(course, state.assessments);
   for (const assessment of state.assessments) {
     const course = coursesById.get(assessment.courseId);
     const categoryScope = course && course.archivedAt
@@ -297,7 +299,9 @@ export function ensureStateShape(raw, now, termServices) {
 
   // 1. Grundcheck: Ist das überhaupt ein Objekt?
   if (!isRecord(raw)) {
-    return createEmptyState();
+    const empty = createEmptyState();
+    empty.settings.halfYearSettings.seckII = completeUpperSecPeriods({}, now());
+    return empty;
   }
 
   // Archivregeln müssen vor jeder reparierenden Normalisierung geprüft werden.
@@ -310,7 +314,10 @@ export function ensureStateShape(raw, now, termServices) {
   raw.students = Array.isArray(raw.students) ? raw.students.filter(isRecord) : [];
   raw.courses = Array.isArray(raw.courses) ? raw.courses.filter(isRecord) : [];
   raw.assessments = Array.isArray(raw.assessments) ? raw.assessments.filter(isRecord) : [];
-  raw.settings = isRecord(raw.settings) ? raw.settings : createDefaultSettings();
+  if (!isRecord(raw.settings)) {
+    raw.settings = createDefaultSettings();
+    delete raw.settings.halfYearSettings.seckII;
+  }
   raw.settings.schoolProfile = normalizeSchoolProfile(
     Object.prototype.hasOwnProperty.call(raw.settings, 'schoolProfile')
       ? raw.settings.schoolProfile
@@ -405,81 +412,21 @@ export function ensureStateShape(raw, now, termServices) {
   }
 
   // 5b. Halbjahres-Einstellungen (Sek I und Sek II) sicherstellen
-  const currentYear = now().getFullYear();
-  const currentMonth = now().getMonth() + 1; // 1-12
-
-  // Logik für Schuljahresbeginn:
-  // - Januar bis August (1-8): September des VORJAHRES
-  // - September bis Dezember (9-12): September des AKTUELLEN Jahres
-  const schoolYearStartYear = currentMonth <= 8 ? currentYear - 1 : currentYear;
-
-  if (!isRecord(raw.settings.halfYearSettings)) {
-    raw.settings.halfYearSettings = {
-      seckI: {
-        schoolYearStartYear: schoolYearStartYear,
-        schoolYearStartMonth: 9,
-        schoolYearStartDay: 8,
-        h1EndYear: schoolYearStartYear + 1,
-        h1EndMonth: 1,
-        h1EndDay: 30,
-        h2StartYear: schoolYearStartYear + 1,
-        h2StartMonth: 2,
-        h2StartDay: 9
-      },
-      seckII: {
-        schoolYearStartYear: schoolYearStartYear,
-        schoolYearStartMonth: 9,
-        schoolYearStartDay: 8,
-        h1EndYear: schoolYearStartYear + 1,
-        h1EndMonth: 1,
-        h1EndDay: 30,
-        h2StartYear: schoolYearStartYear + 1,
-        h2StartMonth: 2,
-        h2StartDay: 9
-      }
-    };
-  } else {
-    // Normalisiere existierende Werte
-    for (const level of ['seckI', 'seckII']) {
-      if (!isRecord(raw.settings.halfYearSettings[level])) {
-        raw.settings.halfYearSettings[level] = {
-          schoolYearStartYear: schoolYearStartYear,
-          schoolYearStartMonth: 9,
-          schoolYearStartDay: 8,
-          h1EndYear: schoolYearStartYear + 1,
-          h1EndMonth: 1,
-          h1EndDay: 30,
-          h2StartYear: schoolYearStartYear + 1,
-          h2StartMonth: 2,
-          h2StartDay: 9
-        };
-      } else {
-        const hys = raw.settings.halfYearSettings[level];
-        // Vorsicht: 0 ist gültig für Monate (Januar = 1), nutze !== undefined statt ||
-        // Jahr-Felder: Falls nicht vorhanden (alte Backups), intelligente Standardwerte setzen
-
-        // Schuljahr-Start: intelligente Standardwerte basierend auf aktuellem Monat
-        if (typeof hys.schoolYearStartYear !== 'number' || isNaN(hys.schoolYearStartYear)) {
-          hys.schoolYearStartYear = schoolYearStartYear;
-        }
-        hys.schoolYearStartMonth = (typeof hys.schoolYearStartMonth === 'number' && !isNaN(hys.schoolYearStartMonth)) ? hys.schoolYearStartMonth : 9;
-        hys.schoolYearStartDay = (typeof hys.schoolYearStartDay === 'number' && !isNaN(hys.schoolYearStartDay)) ? hys.schoolYearStartDay : 8;
-
-        // H1 Ende: im Kalenderjahr nach dem Schuljahresbeginn (Januar)
-        if (typeof hys.h1EndYear !== 'number' || isNaN(hys.h1EndYear)) {
-          hys.h1EndYear = hys.schoolYearStartYear + 1;
-        }
-        hys.h1EndMonth = (typeof hys.h1EndMonth === 'number' && !isNaN(hys.h1EndMonth)) ? hys.h1EndMonth : 1;
-        hys.h1EndDay = (typeof hys.h1EndDay === 'number' && !isNaN(hys.h1EndDay)) ? hys.h1EndDay : 30;
-
-        // H2 Start: im Jahr nach dem Schuljahresbeginn (Februar)
-        if (typeof hys.h2StartYear !== 'number' || isNaN(hys.h2StartYear)) {
-          hys.h2StartYear = hys.schoolYearStartYear + 1;
-        }
-        hys.h2StartMonth = (typeof hys.h2StartMonth === 'number' && !isNaN(hys.h2StartMonth)) ? hys.h2StartMonth : 2;
-        hys.h2StartDay = (typeof hys.h2StartDay === 'number' && !isNaN(hys.h2StartDay)) ? hys.h2StartDay : 9;
-      }
-    }
+  const referenceDate = now();
+  const schoolYearStartYear = referenceDate.getFullYear() - (referenceDate.getMonth() < 8 ? 1 : 0);
+  if (!isRecord(raw.settings.halfYearSettings)) raw.settings.halfYearSettings = {};
+  const periods = raw.settings.halfYearSettings;
+  periods.seckII = completeUpperSecPeriods(isRecord(periods.seckII) ? periods.seckII : {}, referenceDate);
+  if (!isRecord(periods.seckI)) periods.seckI = {};
+  const lower = periods.seckI;
+  if (!Number.isFinite(lower.schoolYearStartYear)) lower.schoolYearStartYear = schoolYearStartYear;
+  const lowerDefaults = {
+    schoolYearStartMonth: 9, schoolYearStartDay: 8,
+    h1EndYear: lower.schoolYearStartYear + 1, h1EndMonth: 1, h1EndDay: 30,
+    h2StartYear: lower.schoolYearStartYear + 1, h2StartMonth: 2, h2StartDay: 9
+  };
+  for (const [key, value] of Object.entries(lowerDefaults)) {
+    if (!Number.isFinite(lower[key])) lower[key] = value;
   }
   // 5b. Halbjahres-Namen (Sek I und Sek II) - Benutzerdefinierte Namen für Halbjahre
   if (!isRecord(raw.settings.halfYearNames)) {
@@ -574,6 +521,11 @@ export function ensureStateShape(raw, now, termServices) {
           const rawValue = score.valueRaw === null || score.valueRaw === undefined
             ? ""
             : String(score.valueRaw).trim();
+          if (!rawValue && score.valueNumeric == null) {
+            score.valueRaw = null;
+            score.valueNumeric = null;
+            continue;
+          }
           const rawNumber = /^\d+$/.test(rawValue) ? Number(rawValue) : NaN;
           const storedNumber = typeof score.valueNumeric === "number" ? score.valueNumeric : NaN;
           const normalized = Number.isInteger(rawNumber) && rawNumber >= 0 && rawNumber <= 15
@@ -614,7 +566,7 @@ export function ensureStateShape(raw, now, termServices) {
       return n1 - n2;
     }
 
-    const currentDate = now();
+    const currentDate = referenceDate;
     const fallbackTermByCourse = new Map();
     function getFallbackTermForCourse(course) {
       const cacheKey = course && course.id ? course.id : '__unknown_course__';

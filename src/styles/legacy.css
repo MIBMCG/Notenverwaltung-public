@@ -1198,6 +1198,14 @@
 
     .settings-save-scope { margin-top: 14px; font-size: 0.8rem; }
 
+    .period-preview {
+      max-width: min(42rem, calc(100vw - 3rem));
+      max-height: 80vh;
+      overflow: auto;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+
     .settings-save-periods { margin-top: 8px; }
 
     .settings-category-table { min-width: 520px; }
@@ -2117,6 +2125,28 @@
       z-index: 10;
     }
 
+    .gradesheet-table-wrapper:not(.gradesheet-annual-table-wrapper),
+    .term-section > .collapsible-content {
+      scroll-padding-inline-start: 12.25rem;
+    }
+
+    @media (max-width: 600px) {
+      .gradesheet-table:not(.gradesheet-annual-table) :is(th, td).gradesheet-student-name {
+        width: 5rem;
+        min-width: 5rem;
+        max-width: 5rem;
+        padding-inline: 0.25rem;
+        overflow-wrap: anywhere;
+      }
+
+      .gradesheet-table-wrapper:not(.gradesheet-annual-table-wrapper),
+      .term-section > .collapsible-content {
+        scroll-padding-inline-start: 5.6rem;
+      }
+
+      .gradesheet-editor-cell .gradesheet-entry-state { white-space: normal; }
+    }
+
     .gradesheet-table th.gradesheet-student-name {
       background: var(--table-header-bg);
       z-index: 11;
@@ -2140,6 +2170,47 @@
       white-space: normal;
       vertical-align: top;
     }
+
+    .gradesheet-statistics-trigger {
+      width: 100%;
+      padding: 0.25rem 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      cursor: pointer;
+    }
+
+    .gradesheet-statistics-trigger .gradesheet-assessment-title {
+      display: inline;
+      text-decoration: underline;
+      text-underline-offset: 0.15em;
+    }
+
+    .gradesheet-column-actions {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 2px;
+      margin-top: 0.25rem;
+    }
+
+    .gradesheet-column-actions button {
+      min-width: 1.65rem;
+      min-height: 1.85rem;
+      padding: 0.1rem;
+    }
+
+    .gradesheet-column-grip { cursor: grab; padding: 0.2rem; touch-action: none; user-select: none; }
+    .gradesheet-column-target { outline: 2px solid currentColor; outline-offset: -2px; }
+    .gradesheet-column-actions button:last-of-type { order: 1; }
+    .gradesheet-column-order { max-width: 100%; }
+    .gradesheet-preview { overflow-wrap: anywhere; }
+    .gradesheet-preview h3 { margin-top: 0; }
+    .gradesheet-preview button { margin: 0.6rem 0.35rem 0 0; }
 
     .gradesheet-assessment-title {
       display: block;
@@ -2793,6 +2864,7 @@
       margin-inline: 0;
     }
 
+    .gradesheet-preview,
     .subcategory-dialog,
     .gradesheet-assessment-dialog {
       box-sizing: border-box;
@@ -2809,6 +2881,7 @@
       box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
     }
 
+    .gradesheet-preview::backdrop,
     .subcategory-dialog::backdrop,
     .gradesheet-assessment-dialog::backdrop {
       background: rgba(0, 0, 0, 0.5);
@@ -3393,3 +3466,47 @@ body.theme-dark .course-color-picker__preview {
 .school-settings-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .school-logo-preview { min-height: 5rem; display: flex; align-items: center; justify-content: center; padding: 0.75rem; border: 1px solid var(--border-soft); border-radius: 0.6rem; }
 .school-logo-image { max-width: 100%; max-height: 8rem; object-fit: contain; }
+
+/* Linked correction workspace. The explicit foreground keeps BE colors readable in dark mode. */
+.exam-workspace { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.exam-workspace .exam-bar, .exam-legend { display:flex; flex-wrap:wrap; align-items:end; gap:.65rem; margin:.85rem 0; }
+.exam-workspace label { display:grid; gap:.25rem; min-width:0; max-width:100%; font-size:.9rem; }
+.exam-workspace label.exam-check { display:flex; align-items:center; gap:.45rem; }
+.exam-workspace input:not([type=checkbox]), .exam-workspace select, .exam-workspace textarea { box-sizing:border-box; max-width:100%; min-width:0; padding:.55rem; border:1px solid var(--border-strong); border-radius:.4rem; font:inherit; background:var(--bg-card); color:var(--text-main); }
+.exam-workspace textarea { width:100%; min-height:7rem; resize:vertical; }
+.exam-workspace button { white-space:normal; min-height:2.4rem; }
+.exam-workspace button[aria-pressed=true] { outline:2px solid currentColor; outline-offset:1px; font-weight:700; }
+.exam-workspace :focus-visible { outline:3px solid #3482c6; outline-offset:3px; }
+.exam-save { min-height:1.4em; font-size:.9rem; }
+.exam-error,.exam-invalid { border-inline-start:4px solid #c43333!important; padding-inline-start:.6rem; font-weight:600; }
+.exam-limits,.exam-points,.exam-columns { display:grid; gap:.7rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr)); margin-block:1rem; }
+.exam-columns { grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr)); }
+.exam-matrix { width:min(64rem,92vw); max-height:86vh; box-sizing:border-box; border:1px solid #8797a2; border-radius:1rem; padding:1.25rem; overflow:auto; }
+.exam-matrix::backdrop { background:#0b1c34aa; }
+.exam-confirm { width:min(38rem,90vw); max-height:85vh; box-sizing:border-box; background:var(--bg-card); color:var(--text-main); border:1px solid var(--border-strong); border-radius:var(--ui-radius); }
+.exam-confirm p { max-height:55vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
+.exam-confirm::backdrop { background:#0b1c34aa; }
+.exam-columns button { width:100%; display:block; text-align:left; margin:.55rem 0; padding:.65rem; line-height:1.4; }
+.exam-columns button[aria-pressed=true] { background:#d5ecff; color:#12344b; }
+.exam-scroll { overflow:auto; max-width:100%; max-height:65vh; }
+.exam-scroll table { min-width:100%; width:max-content; table-layout:auto; border-collapse:separate; border-spacing:0; }
+.exam-scroll :is(td,th) { padding:.65rem; vertical-align:top; white-space:normal; border-bottom:1px solid #8997a557; }
+.exam-scroll th { position:sticky; top:0; background:#243c51; color:white; z-index:1; }
+.exam-scroll td { min-width:7rem; max-width:17rem; }
+.exam-scroll input[type=number] { width:7rem; }
+.exam-scroll small,.exam-points small { display:block; margin-top:.3rem; }
+.exam-summary { font-variant-numeric:tabular-nums; line-height:1.6; margin:.35rem 0; padding:.65rem; background:var(--bg-subtle); border-radius:var(--ui-radius); }
+.exam-workspace { background:var(--bg-card); border:1px solid var(--border-soft); border-radius:var(--ui-radius); padding:clamp(.65rem,2vw,1.4rem); box-sizing:border-box; margin-bottom:1.5rem; }
+.exam-workspace .primary,.exam-workspace .exam-bar button[aria-pressed=true] { background:var(--accent); color:var(--on-accent); outline:none; }
+.exam-workspace .exam-bar button:focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
+.exam-workspace .exam-matrix { color:var(--text-main); background:var(--bg-card); }
+.exam-workspace .exam-points { grid-template-columns:repeat(auto-fill,minmax(min(100%,10rem),1fr)); }
+.exam-scroll td:first-child { position:sticky; left:0; background:var(--bg-card); max-width:12rem; }
+.exam-scroll th:first-child { left:0; z-index:2; }
+@media(max-width:600px) { .exam-scroll td:first-child,.exam-scroll th:first-child { position:static; } }
+.exam-legend span { padding:.3rem .55rem; border-radius:.4rem; font-size:.85rem; }
+.exam-workspace .exam-red { background:#ffd5d2!important; color:#471913!important; }
+.exam-workspace .exam-orange { background:#ffdfb4!important; color:#462707!important; }
+.exam-workspace .exam-yellow { background:#fff1a8!important; color:#383000!important; }
+.exam-workspace .exam-lightgreen { background:#dcf2bf!important; color:#20370e!important; }
+.exam-workspace .exam-green { background:#9fdfb8!important; color:#103926!important; }

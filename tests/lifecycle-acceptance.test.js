@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 
 const {
   loadDashboardUi,
+  loadGeneratedDashboardUi,
   findByText,
   findByAttribute
 } = require('./harness/dashboard-app');
@@ -260,7 +261,70 @@ test('Schuljahreswechsel speichert Archiv, Klassenfortschreibung und leeren Nach
   assert.equal(saveCalls, 1, 'Archiv, Nachfolger, Klassen und Zeiträume müssen gemeinsam gespeichert werden');
   for (const level of ['seckI', 'seckII']) {
     assert.equal(stored.settings.halfYearSettings[level].schoolYearStartYear, 2026);
-    assert.equal(stored.settings.halfYearSettings[level].h1EndYear, 2027);
+    assert.equal(stored.settings.halfYearSettings[level].h1EndYear, level === 'seckII' ? 2026 : 2027);
     assert.equal(stored.settings.halfYearSettings[level].h2StartYear, 2027);
   }
+});
+
+test('opening and reopening retains a stored automatic January assignment under newer upper limits', async () => {
+  const { state, course, assessment } = createLifecycleState(await loadDashboardUi());
+  course.schemaMode = 'uppersec';
+  assessment.termAssignment = 'auto';
+  const app = await loadDashboardUi({ state });
+  await openCourses(app);
+  const reopened = await reloadApp(app);
+  const stored = await reopened.Storage.loadState();
+  assert.equal(stored.assessments[0].term, '2025-H1');
+  assert.equal(stored.assessments[0].termAssignment, 'auto');
+});
+
+test('generated HTML previews all January changes and freezes the adopted dates on rollover', async () => {
+  const { buildArtifact } = await import('../scripts/build.mjs');
+  const artifact = await buildArtifact();
+  const fresh = await loadGeneratedDashboardUi({ artifact, encrypted: false });
+  await fresh.start();
+  const initial = (await fresh.Storage.loadState()).settings.halfYearSettings;
+  assert.equal(initial.seckII.h2StartMonth, 1);
+  assert.equal(initial.seckI.h2StartMonth, 2);
+  await fresh.Storage.lockSession();
+
+  const { state, course, assessment } = createLifecycleState(await loadDashboardUi());
+  state.settings.halfYearSettings.seckII = { ...state.settings.halfYearSettings.seckI };
+  course.schemaMode = 'uppersec';
+  course.upperSecContext = { courseType: 'basic', qualificationYear: 'q1-q2' };
+  assessment.termAssignment = 'auto';
+  for (let i = 1; i <= 25; i++) {
+    state.assessments.push({ ...assessment, id: 'a' + i, title: 'Januar ' + i });
+  }
+  const app = await loadGeneratedDashboardUi({ artifact, state });
+  await app.start();
+  await findByText(app.root, 'Einstellungen').dispatch('click');
+  await findByAttribute(app.root, 'data-settings-stage', 'seckII').dispatch('click');
+  await findByText(app.root, 'Sek-II-Standard einsetzen').dispatch('click');
+  for (const accept of [false, true]) {
+    const saving = findByText(app.root, 'Zeiträume für Sek I und Sek II speichern').dispatch('click');
+    const preview = app.root._find('DIALOG');
+    assert.match(preview.textContent, /Januar 25[\s\S]*Q1 → .*Q2/);
+    await findByText(preview, accept ? 'Übernehmen' : 'Abbrechen').dispatch('click');
+    await saving;
+    assert.ok((await app.Storage.loadState()).assessments.every(item => item.term === (accept ? '2025-H2' : '2025-H1')));
+  }
+  await app.Storage.lockSession();
+  const reopened = await loadGeneratedDashboardUi({
+    artifact, storage: app.storage, lockManager: app.lockManager, useExistingStorage: true
+  });
+  await reopened.start();
+  await findByText(reopened.root, 'Kurse').dispatch('click');
+  reopened.sandbox.window.confirm = () => true;
+  const { dialog, apply } = await openSchoolYearAssistant(reopened);
+  dialog._find(element => element.type === 'checkbox' && !element.disabled).checked = true;
+  const applying = apply.dispatch('click');
+  await findByText(currentOverlay(reopened), 'Angaben übernehmen').dispatch('click');
+  await applying;
+  const saved = await reopened.Storage.loadState();
+  const frozen = saved.courses.find(item => item.id === course.id).archiveSnapshot.halfYearSettings.seckII;
+  assert.deepEqual([frozen.h1EndYear, frozen.h2StartYear], [2025, 2026]);
+  const next = saved.settings.halfYearSettings.seckII;
+  assert.deepEqual([next.h1EndYear, next.h2StartYear], [2026, 2027]);
+  assert.ok(saved.assessments.every(item => item.term === '2025-H2'));
 });

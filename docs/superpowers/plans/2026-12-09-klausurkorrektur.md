@@ -1,5 +1,7 @@
 # Klausurkorrektur – Umsetzungsplan
 
+**Lokal umgesetzt.** Der [Prüfbericht](../reports/2026-12-09-notenverwaltung-abnahme.md) hält Ergebnisse und Abweichungen vom ursprünglichen Ablauf fest. Die folgenden Schritte dokumentieren die Planung.
+
 > Für die Umsetzung paketweise `superpowers:executing-plans` oder bei gewählter Delegation `superpowers:subagent-driven-development` verwenden. Die Kästchen dokumentieren den Fortschritt.
 
 **Ziel** ist ein gemeinsamer Korrekturbogen je schriftlicher Leistung mit Einzelansicht, Kursübersicht, bewusster Übernahme und nachdruckbarem Gutachten.

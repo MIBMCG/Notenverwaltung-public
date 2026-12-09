@@ -38,6 +38,9 @@ export function removeStudentFromState(state, studentId) {
 
   // Schüler aus allen Leistungs-Einträgen entfernen
   for (const asm of state.assessments) {
+    if (asm.correction?.rows) {
+      asm.correction.rows = asm.correction.rows.filter(row => row.studentId !== studentId);
+    }
     if (asm.scores && Object.prototype.hasOwnProperty.call(asm.scores, studentId)) {
       delete asm.scores[studentId];
     }

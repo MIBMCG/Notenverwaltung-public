@@ -327,12 +327,14 @@ function loadGradesheetRenderer(overrides = {}, moduleOptions = {}) {
     `${extractFunction(lines, 'formatGradesheetTermLabel')}\n` +
     `${extractFunction(lines, 'resolveGradeColorBand')}\n` +
     'const enqueueStatePersistenceTransaction = createSerializedTransactionQueue();\n' +
+    extractFunction(lines, 'getAssessmentScoreState') + '\n' +
     `${extractFunction(lines, 'renderGradesheetSection')}\n` +
     'globalThis.__renderGradesheet = renderGradesheetSection;';
   Object.assign(modules.sandbox, {
     document,
     parseAssessmentDateValue: modules.sandbox.__terms_exports.parseAssessmentDateValue,
     window: { alert() {}, confirm() { return true; } },
+    returningHeader: null,
     gradesheetView: 'entry',
     requestGradesheetAnnualView() {},
     setCurrentCourse() {},
@@ -355,7 +357,7 @@ function loadGradesheetRenderer(overrides = {}, moduleOptions = {}) {
       while (mountedContainer.firstChild) mountedContainer.removeChild(mountedContainer.firstChild);
     }
     if (!mountedContainer) return null;
-    return renderGradesheet(mountedContainer, mountedTransition);
+    return renderGradesheet(mountedContainer, mountedTransition, modules.sandbox.returningHeader);
   }
   modules.sandbox.render = render;
   return { modules, document, render };
@@ -5070,3 +5072,125 @@ test('Review 1: Ein wartendes Tab speichert nach Escape keinen neu begonnenen En
   assert.equal(confirmedScore(fixture).valueRaw, '12');
   assert.equal(input.value, '14');
 });
+
+for (const schemaMode of ['grades','uppersec']) {
+  test('assessment factors, open cells and persisted manual movement in ' + schemaMode, async () => {
+    const {modules,document,render} = loadGradesheetRenderer();
+    const ctx = buildCourseState(modules,{schemaMode,studentCount:1});
+    const items = [2,0,1.5,undefined].map((weight,i) => {
+      const item = addAssessment(modules,ctx,{categoryId:ctx.categoryIds.oral,title:'Klausur '+(i+1),term:'2025-H2',termAssignment:'manual',date:i ? null : '2026-11-17'});
+      item.weight = weight;
+      return item;
+    });
+    Object.assign(modules.sandbox,{state:ctx.state,currentCourseId:ctx.course.id});
+    const container = document.createElement('main');
+    document.body.appendChild(container);
+    render(container);
+    const headers = () => collectElements(container,e => e.tagName==='th' && e.dataset.assessmentId);
+    assert.deepEqual(headers().map(e => e.dataset.assessmentId),items.map(a=>a.id));
+    const text = e => (e.textContent || '') + e.children.map(text).join('');
+    assert.deepEqual(headers().map(e=>text(e.children[0])),['Klausur 1 · 17.11. · ×2','Klausur 2 · ×0','Klausur 3 · ×1,5','Klausur 4 · ×1']);
+    assert.equal(collectElements(container,e=>e.textContent==='Noch nicht bewertet').length,4);
+    await collectElements(headers()[1],e=>e.title==='Nach links')[0].dispatch('click');
+    const ids = [items[1],items[0],...items.slice(2)].map(a=>a.id);
+    assert.deepEqual(headers().map(e=>e.dataset.assessmentId),ids);
+    assert.deepEqual(collectElements(container,e=>e.tagName==='td' && e.dataset.assessmentId).map(e=>e.dataset.assessmentId),ids);
+    assert.deepEqual([...modules.sandbox.state.courses[0].assessmentColumnOrder.manualIds],ids);
+  });
+}
+
+test('renaming an automatic January assessment preserves its saved historical semester', async () => {
+  const { modules, document, render } = loadGradesheetRenderer({}, { dateImpl: fixedDateClass('2025-11-15') });
+  const ctx = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
+  configureQ1Q2Course(modules, ctx.course);
+  const assessment = addAssessment(modules, ctx, {
+    categoryId: ctx.categoryIds.written, title: 'Januar', date: '2026-01-15',
+    term: '2025-H1', termAssignment: 'auto'
+  });
+  Object.assign(modules.sandbox, { state: ctx.state, currentCourseId: ctx.course.id });
+  const container = document.createElement('main');
+  document.body.appendChild(container);
+  render(container);
+  await collectElements(container, el => el.dataset?.editAssessmentId === assessment.id)[0].dispatch('click');
+  const dialog = collectElements(document.body, el => el.tagName === 'h3' && el.textContent === 'Leistung bearbeiten')[0].parentNode;
+  collectElements(dialog, el => el.id === 'gradesheet-edit-title')[0].value = 'Neuer Titel';
+  await collectElements(dialog, el => el.tagName === 'button' && el.textContent === 'Speichern')[0].dispatch('click');
+  const saved = modules.DomainModel.findAssessmentById(modules.sandbox.state, assessment.id);
+  assert.equal(saved.title, 'Neuer Titel');
+  assert.equal(saved.term, '2025-H1');
+});
+
+test('split manual order preserves hidden slots, rolls back failures and keeps automatic order on first switch', async () => {
+  const { modules, document, render } = loadGradesheetRenderer();
+  const ctx = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
+  const items = ['Z', 'H1', 'B', 'H2', 'A'].map((title, index) => addAssessment(modules, ctx, {
+    title, categoryId: ctx.categoryIds.oral, term: index % 2 ? '2021-H1' : '2025-H2'
+  }));
+  const [z, h1, b, h2, a] = items.map(item => item.id);
+  Object.assign(modules.sandbox, { state: ctx.state, currentCourseId: ctx.course.id });
+  const container = document.createElement('main');
+  document.body.appendChild(container);
+  render(container);
+  const headers = () => collectElements(container, el => el.tagName === 'th' && el.dataset.assessmentId);
+  const ids = () => headers().map(el => el.dataset.assessmentId);
+  async function changeMode(mode) {
+    const select = collectElements(container, el => el.className === 'gradesheet-column-order')[0];
+    select.value = mode;
+    await select.dispatch('change');
+  }
+  assert.deepEqual(ids(), [z,b,a]);
+  await changeMode('title-asc');
+  await changeMode('manual');
+  assert.deepEqual(ids(), [a,b,z]);
+  const move = () => collectElements(headers()[1], el => el.title === 'Nach links')[0].dispatch('click');
+  const save = modules.sandbox.persistState;
+  modules.sandbox.persistState = async () => { throw new Error('Speicherfehler'); };
+  await move();
+  assert.deepEqual(ids(), [a,b,z]);
+  modules.sandbox.persistState = save;
+  await move();
+  assert.deepEqual(ids(), [b,a,z]);
+  assert.deepEqual([...modules.sandbox.state.courses[0].assessmentColumnOrder.manualIds], [b,h1,a,h2,z]);
+  await changeMode('title-desc');
+  await changeMode('manual');
+  assert.deepEqual(ids(), [b,a,z]);
+});
+
+for (const schemaMode of ['grades', 'uppersec']) {
+  test('open score, reversible absence and clearing remain accessible in ' + schemaMode, async () => {
+    const { modules, document, render } = loadGradesheetRenderer();
+    const ctx = buildCourseState(modules, { schemaMode, studentCount: 1 });
+    addAssessment(modules, ctx, { categoryId: ctx.categoryIds.oral, term: '2025-H2' });
+    Object.assign(modules.sandbox, { state: ctx.state, currentCourseId: ctx.course.id });
+    const container = document.createElement('main');
+    document.body.appendChild(container);
+    render(container);
+    const byClass = name => collectElements(container, el => el.className === name)[0];
+    const input = byClass('gradesheet-input');
+    const status = byClass('gradesheet-status');
+    const label = byClass('gradesheet-entry-state');
+    const raw = schemaMode === 'uppersec' ? '0' : '2';
+    const score = () => modules.sandbox.state.assessments[0].scores[ctx.students[0].id];
+    const change = async (control, value) => { control.value = value; await control.dispatch('change'); };
+    assert.ok(input.attributes.get('aria-describedby').split(' ').includes(label.id));
+    await change(input, raw);
+    assert.equal(score().valueNumeric, Number(raw));
+    assert.equal(label.hidden, true);
+    for (const [marker, text] of [['missing', 'fehlt'], ['excused', 'entschuldigt']]) {
+      await change(status, marker);
+      assert.equal(label.textContent, text);
+      assert.equal(score().valueRaw, raw);
+      assert.equal(score().valueNumeric, null);
+    }
+    await change(input, '3');
+    assert.equal(score().status, 'excused');
+    assert.equal(score().valueNumeric, null);
+    await change(status, 'valid');
+    assert.equal(score().valueNumeric, 3);
+    await change(input, '');
+    assert.equal(score().status, 'valid');
+    assert.equal(score().valueRaw, null);
+    assert.equal(score().valueNumeric, null);
+    assert.equal(label.textContent, 'Noch nicht bewertet');
+  });
+}

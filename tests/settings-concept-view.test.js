@@ -125,6 +125,8 @@ test('R07/R22: Zeitraumänderungen behalten manuelle Zuordnungen und berechnen n
   seed.DomainModel.archiveCourse(state, archivedCourse.id, 'manual', {});
 
   const app = await settingsApp({ state });
+  app.sandbox.window.confirm = () => true;
+  assert.ok(findByText(app.root, 'Sek-II-Standard einsetzen'));
   assert.match(areaPanel(app, 'periods').textContent, /H2-Start.*Vorrang/i);
   assert.match(areaPanel(app, 'periods').textContent, /Lücke.*H1.*Überlappung.*H2/i);
   for (const stage of ['seckI', 'seckII']) {
@@ -466,4 +468,64 @@ test('abgebrochenes und fehlgeschlagenes Zurücksetzen bewahren Zeitraum- und Na
     assert.equal(JSON.stringify(await app.Storage.loadState()), storedBefore);
     assert.equal(alerts.length, mode === 'fehler' ? 1 : 0);
   }
+});
+
+test('Sek-II-Standard zeigt nur betroffene Leistungen, schützt Festsetzungen und behält den Entwurf bei Fehlern', async () => {
+  const { DomainModel: model } = loadModules();
+  const state = model.createEmptyState();
+  state.settings.halfYearSettings.seckII = { ...state.settings.halfYearSettings.seckI };
+  const student = model.createStudent({ id: 's', firstName: 'Ada', lastName: 'Test' });
+  model.addStudentToState(state, student);
+  for (const id of ['normal', 'individuell', 'archiv', 'sekI']) {
+    const course = model.createCourse({
+      id, name: id, subject: 'Biologie', classLabel: id, schemaMode: id === 'sekI' ? 'grades' : 'uppersec',
+      upperSecContext: id === 'sekI' ? null : { courseType: 'basic', qualificationYear: 'q1-q2' },
+      termCutoffs: id === 'individuell' ? { h2StartMonth: 2, h2StartDay: 15 } : null
+    });
+    model.addCourseToState(state, course);
+    model.enrollStudentInCourse(state, id, student.id);
+    for (const kind of ['auto', 'manual', 'undatiert']) {
+      model.addAssessmentToState(state, model.createAssessment({
+        id: id + kind, courseId: id, title: id + kind, categoryId: state.settings.categories[0].id,
+        date: kind === 'undatiert' ? null : '2026-01-15', term: '2025-H1',
+        termAssignment: kind === 'manual' ? 'manual' : 'auto'
+      }));
+    }
+    if (id === 'normal') model.setTermResult(state, id, student.id, '2025-H2', 0);
+    if (id === 'archiv') model.archiveCourse(state, id, 'manual', {});
+  }
+  const app = await settingsApp({ state });
+  const save = () => findByText(app.root, 'Zeiträume für Sek I und Sek II speichern').dispatch('click');
+  const field = key => findByAttribute(app.root, 'id', 'settings-seckII-' + key);
+  const alerts = [];
+  const previews = [];
+  let accept = false;
+  app.sandbox.window.alert = message => alerts.push(message);
+  app.sandbox.window.confirm = message => { previews.push(message); return accept; };
+  await stageTab(app, 'seckII').dispatch('click');
+  await findByText(app.root, 'Sek-II-Standard einsetzen').dispatch('click');
+  assert.equal(field('h1-end').value, '2025-12-31');
+  assert.equal(field('h2-start').value, '2026-01-01');
+  const before = JSON.stringify(await app.Storage.loadState());
+  await save();
+  assert.match(previews[0], /normalauto.*2026-01-15[\s\S]*Q1 → .*Q2[\s\S]*Festsetzungen/);
+  assert.doesNotMatch(previews[0], /manual|undatiert|archiv|individuell|sekI/);
+  assert.equal(JSON.stringify(await app.Storage.loadState()), before);
+  accept = true;
+  const originalSave = app.Storage.saveState;
+  app.Storage.saveState = async () => { throw new Error('Schreibfehler'); };
+  await save();
+  assert.match(alerts.at(-1), /Schreibfehler/);
+  assert.equal(field('h2-start').value, '2026-01-01');
+  assert.equal(JSON.stringify(await app.Storage.loadState()), before);
+  app.Storage.saveState = originalSave;
+  await Promise.all([save(), save()]);
+  assert.ok(alerts.some(message => /Vorschau erneut/.test(message)), alerts.join(' '));
+  const stored = await app.Storage.loadState();
+  assert.deepEqual(Array.from(stored.assessments.filter(item => item.term === '2025-H2'), item => item.id), ['normalauto']);
+  assert.equal(stored.courses.find(item => item.id === 'normal').termResults[0].points, 0);
+  const count = previews.length;
+  field('h1-name').value = 'Herbst';
+  await save();
+  assert.equal(previews.length, count);
 });

@@ -1,3 +1,5 @@
+import { columnModes } from '../domain/assessment-column-order.js';
+import { validateRawCorrections } from '../domain/exam-sheet.js';
 import { SCHEMA_MODES, UPPERSEC_COURSE_TYPES, QUALIFICATION_YEARS } from '../domain/state.js';
 import { normalizeAssessmentTerm } from '../domain/assessments.js';
 import { courseImportScope, courseYearScope } from '../domain/courses.js';
@@ -65,6 +67,8 @@ export function repairLegacyWeightReferences(candidate) {
 }
 
 export function validateImportedState(candidate) {
+  const correctionErrors = validateRawCorrections(candidate);
+  if (correctionErrors.length) throw new Error(correctionErrors.join(' '));
   if (!candidate || typeof candidate !== 'object') throw new Error('Die Datei enthält keinen gültigen Datenbestand.');
   if (!Array.isArray(candidate.students) || !Array.isArray(candidate.courses) || !Array.isArray(candidate.assessments) || !candidate.settings || typeof candidate.settings !== 'object') {
     throw new Error('Erforderliche Bereiche students, courses, assessments oder settings fehlen.');
@@ -83,6 +87,16 @@ export function validateImportedState(candidate) {
   const studentIds = requireUniqueIds(candidate.students, 'Schüler');
   const courseIds = requireUniqueIds(candidate.courses, 'Kurse');
   requireUniqueIds(candidate.assessments, 'Leistungen');
+  const owners = new Map(candidate.assessments.map(a => [a.id, a.courseId]));
+  for (const course of candidate.courses) {
+    if (course.assessmentColumnOrder === undefined) continue;
+    const order = course.assessmentColumnOrder;
+    const ids = order?.manualIds === undefined ? [] : order.manualIds;
+    if (!columnModes.includes(order?.mode) || !Array.isArray(ids) ||
+        new Set(ids).size !== ids.length || ids.some(id => owners.get(id) !== course.id)) {
+      throw new Error('Ungültige Spaltenreihenfolge im Kurs.');
+    }
+  }
   if (!Array.isArray(candidate.settings.categories) || !Array.isArray(candidate.settings.weightTemplates)) {
     throw new Error('Kategorien oder Gewichtungsvorlagen fehlen.');
   }
@@ -269,13 +283,17 @@ export function validateMergeIdentityPreflight(base, incoming) {
   indexStudentKeys(incoming.students);
   const studentTargetIds = new Map();
   const claimedStudents = new Set();
+  const correctionIds = state => new Set(state.assessments.flatMap(a =>
+    (a.correction?.rows || []).map(row => row.studentId)));
+  const localCorrections = correctionIds(base);
+  const incomingCorrections = correctionIds(incoming);
   for (const student of incoming.students) {
     const matches = new Set(studentKeys(student).map(key => baseStudents.get(key)).filter(Boolean));
     if (matches.size > 1) throw new Error('Die interne und die externe Schülerkennung verweisen auf verschiedene Personen.');
     const [target] = matches;
     if (target) {
       if (claimedStudents.has(target.id)) throw new Error('Mehrere Personen beanspruchen dieselbe Schülerkennung.');
-      if ((target.importKey || student.importKey) &&
+      if ((target.importKey || student.importKey || localCorrections.has(target.id) || incomingCorrections.has(student.id)) &&
           ((target.importKey && student.importKey && target.importKey !== student.importKey) ||
            validateCsvStudentIdentity(target, student).length)) {
         throw new Error('Zu einer Schülerkennung liegen widersprüchliche Identitätsangaben vor.');

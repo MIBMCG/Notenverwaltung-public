@@ -341,3 +341,74 @@ test('M7: gradesheet labels use archived snapshot names', () => {
   const format = loadUiTermHelper('formatGradesheetTermLabel', modules);
   assert.equal(format('2025-H1', course, state), '25/26 Archiv-H1');
 });
+
+test('local August and January boundaries apply in both years even without upper settings', () => {
+  const { parseAssessmentDateValue, resolveAssessmentTermFromDateValue, resolveSchoolYearBoundaries } = modules.sandbox.__terms_exports;
+  const previous = process.env.TZ;
+  try {
+    process.env.TZ = 'America/Los_Angeles';
+    for (const year of [2026, 2027]) {
+      const course = { schemaMode: 'uppersec' };
+      const settings = { halfYearSettings: { seckI: DomainModel.createEmptyState().settings.halfYearSettings.seckI } };
+      for (const [date, expected] of [
+        [year+'-08-01', year+'-H1'], [year+'-12-31', year+'-H1'],
+        [(year+1)+'-01-01', year+'-H2'], [(year+1)+'-07-31', year+'-H2'],
+        [(year+1)+'-08-01', (year+1)+'-H1']
+      ]) {
+        const local = parseAssessmentDateValue(date);
+        assert.equal(resolveAssessmentTermFromDateValue(local, course, settings), expected);
+        assert.equal(resolveSchoolYearBoundaries(local, course, settings).h1End.getFullYear(), Number(expected.slice(0,4)));
+      }
+    }
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+});
+
+test('preview respects historical terms until an effective assignment boundary changes', () => {
+  const state = DomainModel.createEmptyState();
+  const course = { id: 'course', name: 'Bio', schemaMode: 'uppersec', upperSecContext: { qualificationYear: 'q3-q4' } };
+  state.courses.push(course);
+  state.assessments.push({
+    id: 'jan', courseId: course.id, title: 'Januar', date: '2026-01-15', termAssignment: 'auto', term: '2025-H1'
+  });
+  const original = JSON.stringify(state);
+  const next = JSON.parse(JSON.stringify(state.settings));
+  next.halfYearNames.seckII.h1 = 'Herbst';
+  next.halfYearSettings.seckII.h1EndDay = 30;
+  assert.equal(GradingLogic.previewPeriodChanges(state, next).length, 0);
+  next.halfYearSettings.seckII.h2StartDay = 2;
+  const changes = GradingLogic.previewPeriodChanges(state, next);
+  assert.equal(changes.length, 1);
+  assert.match(changes[0].fromLabel, /Q3/);
+  assert.match(changes[0].toLabel, /Q4/);
+  assert.equal(JSON.stringify(state), original);
+});
+
+test('individual semester cutoffs still follow a changed school-year start for August assessments', () => {
+  const state = DomainModel.createEmptyState();
+  state.settings.halfYearSettings.seckII = { ...state.settings.halfYearSettings.seckI };
+  const course = {
+    id: 'custom', name: 'Bio', schemaMode: 'uppersec',
+    termCutoffs: { h1EndMonth: 1, h1EndDay: 31, h2StartMonth: 2, h2StartDay: 1 }
+  };
+  state.courses.push(course);
+  for (const [id, date, term] of [
+    ['August', '2026-08-18', '2025-H2'],
+    ['Januar', '2026-01-18', '2025-H1'],
+    ['historisch', '2026-01-19', '2025-H2']
+  ]) {
+    state.assessments.push({ id, title: id, date, term, courseId: course.id, termAssignment: 'auto' });
+  }
+  const next = DomainModel.createEmptyState().settings;
+  const before = JSON.stringify(state);
+  const changes = GradingLogic.previewPeriodChanges(state, next);
+  assert.deepEqual(Array.from(changes, c => [c.assessmentId, c.from, c.to]), [['August', '2025-H2', '2026-H1']]);
+  assert.equal(JSON.stringify(state), before);
+  const bounds = GradingLogic.resolveSchoolYearBoundaries(new Date(2026, 7, 18), course, next);
+  assert.equal(bounds.h1End.getMonth(), 0);
+  assert.equal(bounds.h1End.getDate(), 31);
+  assert.equal(bounds.h2Start.getMonth(), 1);
+  assert.equal(bounds.h2Start.getDate(), 1);
+});

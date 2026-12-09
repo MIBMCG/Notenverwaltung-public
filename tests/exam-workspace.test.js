@@ -1,0 +1,113 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {loadEsmGraph} = require('./harness/load-esm-graph.js');
+const {loadModules} = require('./harness/load.js');
+const {buildCourseState,addAssessment} = require('./harness/fixtures.js');
+const {loadDashboardUi,findByText}=require('./harness/dashboard-app.js');
+
+test('real calculator opens the linked workspace alongside the quick calculator',async()=>{
+  const app=await loadDashboardUi();
+  await app.UiShell.init('app');
+  await app.root._find(e=>e.tagName==='BUTTON' && e.textContent.includes('Klausurnotenrechner')).dispatch('click');
+  assert.ok(findByText(app.root,'Klausurkorrektur'));
+});
+test('raw backup validation rejects malformed private correction data',()=>{
+  const m=loadModules(),ctx=buildCourseState(m);
+  addAssessment(m,ctx,{categoryId:ctx.categoryIds.written}).correction={version:99};
+  const {validateImportedState}=loadEsmGraph('src/transfer/import-validation.js').exports;
+  assert.throws(()=>validateImportedState(ctx.state),/Korrektur/);
+});
+
+test('long transfer previews include every target and distinguish people with identical names',async()=>{
+  const {createStartDocument}=require('./harness/start-dom');
+  const {document,root}=createStartDocument();
+  const {confirmExamList,personLabels}=loadEsmGraph('src/ui/exam-workspace.js',{globals:{document}}).exports;
+  const people=Array.from({length:40},(_,i)=>({id:'s'+i,firstName:'A',lastName:'B',homeClass:'T'}));
+  const labels=personLabels(people);
+  assert.equal(new Set(labels.values()).size,40);
+  const answer=confirmExamList(root,[...labels.values()].join('\n'),'Übernehmen');
+  const dialog=root.querySelector('dialog');
+  assert.ok(dialog.textContent.includes(labels.get('s39')));
+  await dialog._find(e=>e.textContent==='Abbrechen').dispatch('click');
+  assert.equal(await answer,false);
+});
+
+test('exam editor drains newer revisions, keeps failed edits for retry and rejects stale writes', async () => {
+  const {createExamEditor} = loadEsmGraph('src/ui/exam-editor.js',{globals:{setTimeout,clearTimeout}}).exports;
+  let release, fail = true;
+  const saved = [];
+  const editor = createExamEditor({initial:{n:0}, focus(){}, notify(){}, async save(before,next){
+    assert.equal(before.n,saved.at(-1) || 0);
+    if(fail) throw Error('storage');
+    if(next.n===1) await new Promise(resolve=>{release=resolve});
+    saved.push(next.n);
+  }});
+  editor.update({n:1});
+  assert.equal(await editor.finish(),false);
+  assert.equal(editor.isClean(),false);
+  fail=false;
+  const writing=editor.finish();
+  editor.update({n:2});
+  release();
+  assert.equal(await writing,true);
+  assert.deepEqual(saved,[1,2]);
+  editor.update({n:3},'Ungültig');
+  assert.equal(await editor.finish(),false);
+  assert.deepEqual(saved,[1,2]);
+  editor.update({n:4});
+  editor.block('Unvollständige nächste Eingabe');
+  assert.equal(await editor.finish(),false);
+  assert.deepEqual(saved,[1,2,4]);
+  editor.dispose();
+});
+test('removing a person clears their private draft and an archived draft alone protects identity',()=>{
+  const m=loadModules(),ctx=buildCourseState(m,{studentCount:2});
+  const a=addAssessment(m,ctx,{categoryId:ctx.categoryIds.written});
+  a.correction={rows:ctx.students.map(s=>({studentId:s.id,comment:'privat'}))};
+  const [first,second]=ctx.students;
+  assert.equal(m.DomainModel.removeStudentFromState(ctx.state,first.id),true);
+  assert.equal(a.correction.rows.length,1);
+  ctx.course.enrollments=[];
+  ctx.course.archivedAt='2026-12-01';
+  assert.equal(m.DomainModel.removeStudentFromState(ctx.state,second.id),false);
+});
+
+test('invalid BE cannot strand the editor via matrix, corrected zero survives view switch and transfer',async()=>{
+  const {createStartDocument}=require('./harness/start-dom');
+  const {document,root}=createStartDocument();
+  const m=loadModules(),ctx=buildCourseState(m,{schemaMode:'uppersec'});
+  ctx.course.subject='Biologie';
+  ctx.course.upperSecContext={courseType:'basic',qualificationYear:'q1-q2'};
+  const a=addAssessment(m,ctx,{categoryId:ctx.categoryIds.written,term:'2026-H1'});
+  const globals={document,setTimeout,clearTimeout,window:{confirm:()=>true,alert:assert.fail}};
+  const {renderExamWorkspace}=loadEsmGraph('src/ui/exam-workspace.js',{globals}).exports;
+  let editor,notice;
+  const dispose=renderExamWorkspace(root,{courseId:ctx.course.id,assessmentId:a.id},{
+    read:()=>ctx.state,active:()=>true,register:e=>{editor=e;return ()=>{};},
+    commit:async fn=>fn(ctx.state),navigate:next=>{notice=next.notice;}
+  });
+  const click=text=>root._find(e=>e.tagName==='BUTTON' && e.textContent===text).dispatch('click');
+  await click('Als schriftliche Leistung einrichten');
+  await click('Aufgabe hinzufügen');
+  await click('Einrichtung übernehmen');
+  await click('Einzelkorrektur');
+  const points=root.querySelector('[data-task]');
+  points.validity={badInput:false};
+  points.value='2';await points.dispatch('input');
+  assert.equal(await editor.finish(),false);
+  await click('Sprachmatrix öffnen');
+  assert.equal(root.querySelector('dialog'),null);
+  points.value='0';await points.dispatch('input');
+  assert.equal(points.className,'exam-red');
+  const language=root._find(e=>e.tagName==='SELECT' && e.parentNode.textContent.startsWith('Sprachnote'));
+  language.value='15';await language.dispatch('change');
+  await click('Kursübersicht');
+  assert.equal(await editor.finish(),true);
+  assert.equal(a.correction.rows[0].language,15);
+  assert.equal(Object.keys(a.scores).length,0);
+  await click('Vollständige Noten übernehmen');
+  assert.match(notice,/1 Note/);
+  assert.equal(a.scores[ctx.students[0].id].valueNumeric,1);
+  dispose();
+});

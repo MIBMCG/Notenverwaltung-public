@@ -266,6 +266,7 @@ test('H8: the real statistics renderer removes an existing state block after deb
   const source = [
     extractFunction(readSourceLines(), 'removeDebugModeArtifacts'),
     extractFunction(readSourceLines(), 'runWhenDebugModeEnabled'),
+    extractFunction(readSourceLines(), 'appendEmptyState'),
     extractFunction(readSourceLines(), 'renderStatsSection'),
     'globalThis.__renderStatsSection = renderStatsSection;'
   ].join('\n\n');
@@ -392,6 +393,10 @@ test('H13: the real render lock branch cleans overlays before showing the lock v
     pendingLockNotice: false,
     LOST_INPUT_NOTICE: 'synthetic neutral notice',
     dashboardMount: null,
+    disposeCorrection: null,
+    statisticsReference: { assessmentId: "private" },
+    correctionView: { assessmentId: "private" },
+    returningHeader: { assessmentId: "private" },
     stopAppearanceEffects() { lockSteps.push('effects-stopped'); },
     // This isolated lock-branch extract has no gradesheet DOM to unregister.
     clearActiveGradesheetEditors() {},
@@ -408,6 +413,8 @@ test('H13: the real render lock branch cleans overlays before showing the lock v
   vm.runInContext(source, sandbox, { filename: 'render-lock.js' });
 
   sandbox.__render();
+  assert.equal(sandbox.statisticsReference, null);
+  assert.equal(sandbox.returningHeader, null);
 
   assert.deepEqual(lockSteps, ['effects-stopped', 'overlay-closed'],
     'die Sperre muss laufende Darstellungseffekte vor dem Schließen sensibler Overlays stoppen');

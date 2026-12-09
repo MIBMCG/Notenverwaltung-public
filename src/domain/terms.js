@@ -1,7 +1,32 @@
-import { SCHEMA_MODES } from './state.js';
+import { SCHEMA_MODES, createUpperSecPeriods } from './state.js';
 import { getSettingsForCourse } from './course-settings.js';
 import { listAssessmentsForCourse } from './assessments.js';
 import { resolveQualificationPhase } from './courses.js';
+
+function yearOffset(month, day, startMonth, startDay) {
+  return month < startMonth || (month === startMonth && day < startDay) ? 1 : 0;
+}
+
+export function completeUpperSecPeriods(input, referenceDate) {
+  const periods = { ...input };
+  const valid = key => Number.isInteger(Number(periods[key])) && Number(periods[key]) > 0;
+  for (const [key, value] of Object.entries(createUpperSecPeriods(2000))) {
+    if (valid(key)) periods[key] = Number(periods[key]);
+    else if (!key.endsWith('Year')) periods[key] = value;
+  }
+  const offset = (month, day) => yearOffset(month, day, periods.schoolYearStartMonth, periods.schoolYearStartDay);
+  const boundaryOffset = prefix => offset(periods[prefix + 'Month'], periods[prefix + 'Day']);
+  if (!valid('schoolYearStartYear')) {
+    const known = ['h1End', 'h2Start'].find(prefix => valid(prefix + 'Year'));
+    periods.schoolYearStartYear = known
+      ? periods[known + 'Year'] - boundaryOffset(known)
+      : referenceDate.getFullYear() - offset(referenceDate.getMonth() + 1, referenceDate.getDate());
+  }
+  for (const prefix of ['h1End', 'h2Start']) {
+    if (!valid(prefix + 'Year')) periods[prefix + 'Year'] = periods.schoolYearStartYear + boundaryOffset(prefix);
+  }
+  return periods;
+}
 
 export function resolveSchoolYearBoundaries(date, course, settings) {
   if (!date || typeof date.getTime !== 'function' || isNaN(date.getTime())) return null;
@@ -13,9 +38,7 @@ export function resolveSchoolYearBoundaries(date, course, settings) {
     h1EndYear: 2001, h1EndMonth: 1, h1EndDay: 30,
     h2StartYear: 2001, h2StartMonth: 2, h2StartDay: 9
   };
-  const globalHalfYearSettings = settings && settings.halfYearSettings
-    ? (settings.halfYearSettings[level] || settings.halfYearSettings.seckI)
-    : null;
+  const globalHalfYearSettings = settings?.halfYearSettings?.[level];
   const snapshotTermCutoffSource = course && course.archivedAt && course.archiveSnapshot &&
     typeof course.archiveSnapshot === 'object'
     ? course.archiveSnapshot.termCutoffSource
@@ -31,7 +54,9 @@ export function resolveSchoolYearBoundaries(date, course, settings) {
     ? course.termCutoffs
     : null;
   const specificTermCutoffs = snapshotTermCutoffs || courseTermCutoffs;
-  const suppliedHalfYearSettings = globalHalfYearSettings || (settings && settings.termCutoffs) || {};
+  const suppliedHalfYearSettings = level === 'seckII'
+    ? completeUpperSecPeriods(globalHalfYearSettings, date)
+    : globalHalfYearSettings || (settings && settings.termCutoffs) || {};
   const halfYearSettings = {
     ...defaults,
     ...suppliedHalfYearSettings
@@ -60,32 +85,30 @@ export function resolveSchoolYearBoundaries(date, course, settings) {
     return value !== null && value !== '' && Number.isFinite(Number(value));
   }
   const configuredStartYear = Number(suppliedHalfYearSettings.schoolYearStartYear);
-  function resolveBoundaryYear(prefix, fallbackOffset) {
+  function resolveBoundaryYear(prefix) {
     const month = Number(halfYearSettings[prefix + 'Month']);
     const day = Number(halfYearSettings[prefix + 'Day']);
     if (overridden.has(prefix)) {
-      const belongsToStartYear = month > schoolYearStartMonth ||
-        (month === schoolYearStartMonth && day >= schoolYearStartDay);
-      return schoolYearStartYear + (belongsToStartYear ? 0 : 1);
+      return schoolYearStartYear + yearOffset(month, day, schoolYearStartMonth, schoolYearStartDay);
     }
     const boundaryYearKey = prefix + 'Year';
     const configuredBoundaryYear = Number(suppliedHalfYearSettings[boundaryYearKey]);
     const offset = hasSuppliedYear('schoolYearStartYear') && hasSuppliedYear(boundaryYearKey) &&
       Number.isFinite(configuredStartYear) && Number.isFinite(configuredBoundaryYear)
       ? configuredBoundaryYear - configuredStartYear
-      : fallbackOffset;
+      : yearOffset(month, day, schoolYearStartMonth, schoolYearStartDay);
     return schoolYearStartYear + offset;
   }
 
   const schoolYearStart = new Date(schoolYearStartYear, schoolYearStartMonth - 1, schoolYearStartDay);
   const h1End = new Date(
-    resolveBoundaryYear('h1End', 1),
+    resolveBoundaryYear('h1End'),
     (Number(halfYearSettings.h1EndMonth) || 1) - 1,
     Number(halfYearSettings.h1EndDay) || 30,
     23, 59, 59
   );
   const h2Start = new Date(
-    resolveBoundaryYear('h2Start', 1),
+    resolveBoundaryYear('h2Start'),
     (Number(halfYearSettings.h2StartMonth) || 2) - 1,
     Number(halfYearSettings.h2StartDay) || 9
   );
@@ -160,6 +183,40 @@ export function formatCourseTermLabel(term, course, settings, options = {}) {
     (configuredNames && configuredNames[halfKey]) || fallback;
   const startLabel = options.fullStartYear ? String(startYear) : String(startYear).slice(-2);
   return startLabel + '/' + String(startYear + 1).slice(-2) + ' ' + termName;
+}
+
+export function describePeriodChange(assessment, course, to, previousSettings, nextSettings, sourceCourse = course) {
+  const from = assessment.term;
+  return {
+    courseId: course.id, courseName: course.name, assessmentId: assessment.id,
+    title: assessment.title, date: assessment.date, from, to,
+    fromLabel: formatCourseTermLabel(from, sourceCourse, previousSettings),
+    toLabel: formatCourseTermLabel(to, course, nextSettings),
+    hasFixedResult: (course.termResults || []).some(result =>
+      (result.term === from || result.term === to) && Number.isInteger(result.points))
+  };
+}
+
+export function previewPeriodChanges(state, nextSettings) {
+  const courses = new Map(state.courses.map(course => [course.id, course]));
+  const changes = [];
+  for (const assessment of state.assessments) {
+    const course = courses.get(assessment.courseId);
+    if (!course || course.archivedAt || assessment.termAssignment !== 'auto') continue;
+    const date = parseAssessmentDateValue(assessment.date);
+    if (!date) continue;
+    const before = resolveSchoolYearBoundaries(date, course, state.settings);
+    const after = resolveSchoolYearBoundaries(date, course, nextSettings);
+    // Individual cutoffs override H2, but the school year containing the date
+    // still follows the global start. Preserve historical terms when both agree.
+    if (before.schoolYearStartYear === after.schoolYearStartYear &&
+        before.h2Start.getTime() === after.h2Start.getTime()) continue;
+    const to = resolveAssessmentTermFromDateValue(date, course, nextSettings);
+    if (assessment.term !== to) {
+      changes.push(describePeriodChange(assessment, course, to, state.settings, nextSettings));
+    }
+  }
+  return changes;
 }
 
 export function resolveGradingResultScope(course, state, selectedTerm, now) {

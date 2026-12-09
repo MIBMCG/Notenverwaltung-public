@@ -30,6 +30,11 @@ test('Wave 3.1 state module preserves constants and default state', () => {
   assert.equal(modernDefault.settings.categoryRoles.upperSecWrittenCategoryId,
     modernDefault.settings.categories.find(category => category.name === 'Schriftlich').id);
   delete modernDefault.settings.categoryRoles;
+  legacyDefault.settings.halfYearSettings.seckII = {
+    schoolYearStartYear: 2025, schoolYearStartMonth: 8, schoolYearStartDay: 1,
+    h1EndYear: 2025, h1EndMonth: 12, h1EndDay: 31,
+    h2StartYear: 2026, h2StartMonth: 1, h2StartDay: 1
+  };
   assert.deepEqual(modernDefault, legacyDefault);
 });
 

@@ -233,6 +233,7 @@ test('R12: rejected period save preserves dates, names and automatic terms throu
   const before = JSON.parse(JSON.stringify(await app.Storage.loadState()));
   const alerts = [];
   app.sandbox.window.alert = value => alerts.push(String(value));
+  app.sandbox.window.confirm = () => true;
   for (const [id, value] of Object.entries({
     'settings-seckI-h2-start': '2026-02-01',
     'settings-seckI-h1-name': 'R12 neuer Name'

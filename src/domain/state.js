@@ -173,6 +173,14 @@ export function normalizeSchoolProfile(value) {
   };
 }
 
+export function createUpperSecPeriods(startYear) {
+  return {
+    schoolYearStartYear: startYear, schoolYearStartMonth: 8, schoolYearStartDay: 1,
+    h1EndYear: startYear, h1EndMonth: 12, h1EndDay: 31,
+    h2StartYear: startYear + 1, h2StartMonth: 1, h2StartDay: 1
+  };
+}
+
 export function createDefaultSettings() {
   const categories = createDefaultCategories();
   const weightTemplates = createDefaultWeightTemplates(categories);
@@ -197,18 +205,7 @@ export function createDefaultSettings() {
         h2StartMonth: 2,            // Februar
         h2StartDay: 9               // 9. Februar
       },
-      seckII: {
-        // Oberstufe: Normalerweise gleich wie Sek I
-        schoolYearStartYear: 2025,
-        schoolYearStartMonth: 9,
-        schoolYearStartDay: 8,
-        h1EndYear: 2026,
-        h1EndMonth: 1,
-        h1EndDay: 30,
-        h2StartYear: 2026,
-        h2StartMonth: 2,
-        h2StartDay: 9
-      }
+      seckII: createUpperSecPeriods(2025)
     },
     halfYearNames: {
       seckI: {

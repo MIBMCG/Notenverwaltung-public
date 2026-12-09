@@ -1,5 +1,7 @@
 # Semestergrenzen und Reihenfolge der Umsetzung
 
+**Lokal umgesetzt.** Der [Prüfbericht](../reports/2026-12-09-notenverwaltung-abnahme.md) hält Ergebnisse und Abweichungen vom ursprünglichen Ablauf fest. Die folgenden Schritte dokumentieren die Planung.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Ziel** ist der Semesterwechsel zum 1. Januar in neuen Sek-II-Beständen und eine kontrollierte Umstellung bestehender Kurse.

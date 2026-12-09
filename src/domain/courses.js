@@ -198,6 +198,7 @@ export function listReferencedStudentIdsForCourse(state, courseId) {
   }
   for (const assessment of listAssessmentsForCourse(state, courseId)) {
     for (const studentId of Object.keys((assessment && assessment.scores) || {})) ids.add(studentId);
+    for (const row of assessment.correction?.rows || []) ids.add(row.studentId);
   }
   return ids;
 }

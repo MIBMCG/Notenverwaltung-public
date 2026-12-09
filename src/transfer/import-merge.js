@@ -1,7 +1,8 @@
+import { mergeCorrection } from './exam-merge.js';
 import { supplementMissingImportPeriods, validateMergeIdentityPreflight } from './import-validation.js';
 import { courseImportScope, effectiveCourseYear, resolveUpperSecWrittenCategoryId } from '../domain/courses.js';
 import { SCHEMA_MODES } from '../domain/state.js';
-import { parseAssessmentDateValue, resolveAssessmentTermFromDateValue } from '../domain/terms.js';
+import { describePeriodChange, parseAssessmentDateValue, resolveAssessmentTermFromDateValue } from '../domain/terms.js';
 
 export function createImportMerge({ ensureStateShape, createEmptyState, generateId }) {
   function mergeImportedStateIntoCurrent(base, incoming, singleArchivePredecessor) {
@@ -28,12 +29,13 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
       valueNumeric: score && score.valueNumeric
     });
     const assessmentMetadata = assessment => Object.fromEntries(
-      Object.entries(assessment || {}).filter(([key]) => !['id', 'courseId', 'scores'].includes(key))
+      Object.entries(assessment || {}).filter(([key]) => !['id', 'courseId', 'scores', 'correction'].includes(key))
     );
     const summary = {
       studentsAdded: 0,
       coursesAdded: 0,
       assessmentsAdded: 0,
+      periodChanges: [],
       assessmentMetadataConflicts: 0,
       scoreConflicts: 0,
       termResultConflicts: 0,
@@ -334,6 +336,7 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
       const isNewImportedArchive = mappedCourse && mappedCourse.archivedAt && coursesAddedByThisMerge.has(mappedCourse.id);
       const skippedExistingArchive = mappedCourse && mappedCourse.archivedAt && !isNewImportedArchive;
       for (const studentId of Object.keys(assessment.scores || {})) noteStudentReference(studentId, !skippedExistingArchive);
+      for (const row of assessment.correction?.rows || []) noteStudentReference(row.studentId, !skippedExistingArchive);
       if (!mappedCourseId) continue;
       if (mappedCourse && mappedCourse.archivedAt && !isNewImportedArchive) {
         // Bestehende Archive bleiben unveraendert. Die Zusammenfassung meldet
@@ -347,11 +350,14 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
         const sameId = assessmentsById.get(assessment.id);
         const archivedTarget = sameId && sameId.courseId === mappedCourseId ? sameId : null;
         if (!archivedTarget) {
+          if (assessment.correction) throw new Error('Eine Korrektur kann nicht in ein bestehendes Archiv eingefügt werden.');
           summary.archiveConflicts += 1 + Object.entries(assessment.scores || {})
             .filter(([studentId]) => studentIdMap.has(studentId)).length;
           continue;
         }
+        mergeCorrection(archivedTarget, assessment, studentIdMap, semanticEqual, true);
         if (!semanticEqual(assessmentMetadata(archivedTarget), assessmentMetadata(archivedProbe))) {
+          if (assessment.correction) throw new Error('Die Korrektur gehört zu einer abweichenden archivierten Leistung.');
           summary.archiveConflicts++;
         }
         for (const [oldStudentId, score] of Object.entries(assessment.scores || {})) {
@@ -377,12 +383,24 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
       }
       let target = assessmentsById.get(assessment.id);
       if (!target) {
+        if (probe.term !== assessment.term) {
+          const sourceCourse = incoming.courses.find(course => course.id === assessment.courseId);
+          summary.periodChanges.push(describePeriodChange(
+            assessment, mappedCourse, probe.term, incoming.settings, result.settings, sourceCourse
+          ));
+        }
         target = clone(probe);
+        delete target.correction;
         target.scores = {};
         result.assessments.push(target); assessmentsById.set(target.id, target); summary.assessmentsAdded++;
       } else if (!semanticEqual(assessmentMetadata(target), assessmentMetadata(probe))) {
+        if (target.correction || assessment.correction) throw new Error('Korrekturkonflikt durch abweichende Leistungsdaten.');
         summary.assessmentMetadataConflicts++;
       }
+      if ((target.correction || assessment.correction) && target.courseId !== mappedCourseId) {
+        throw new Error('Korrekturkonflikt durch abweichenden Kurs.');
+      }
+      mergeCorrection(target, assessment, studentIdMap, semanticEqual);
       target.scores = target.scores || {};
       for (const [oldStudentId, score] of Object.entries(assessment.scores || {})) {
         const mappedStudentId = studentIdMap.get(oldStudentId);

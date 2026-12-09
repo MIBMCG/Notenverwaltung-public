@@ -76,10 +76,12 @@ function buildRepresentativeCase(modules) {
 test('D4: facade adds the boundary helper without changing the historical surface', () => {
   const { createGradingLogic, legacy, modern } = loadPair();
   assert.deepEqual(
-    Object.keys(modern).filter(name => name !== 'resolveSchoolYearBoundaries'),
+    Object.keys(modern).filter(name => !['resolveSchoolYearBoundaries', 'completeUpperSecPeriods', 'previewPeriodChanges'].includes(name)),
     Object.keys(legacy)
   );
-  assert.equal(Object.keys(modern).length, 21);
+  assert.equal(Object.keys(modern).length, 23);
+  assert.equal(typeof modern.completeUpperSecPeriods, 'function');
+  assert.equal(typeof modern.previewPeriodChanges, 'function');
   assert.equal(typeof modern.resolveSchoolYearBoundaries, 'function');
   assert.deepEqual(Object.keys({ createGradingLogic }), ['createGradingLogic']);
   for (const name of Object.keys(legacy)) {

@@ -16,6 +16,7 @@ export function createDomainModel({ now, termServices } = {}) {
     RECOMMENDED_WEIGHT_TEMPLATE_IDS: state.RECOMMENDED_WEIGHT_TEMPLATE_IDS,
     generateId: state.generateId,
     createEmptyState: state.createEmptyState,
+    createUpperSecPeriods: state.createUpperSecPeriods,
     normalizeSchoolProfile: state.normalizeSchoolProfile,
     createDefaultGradeMapping: state.createDefaultGradeMapping,
     createStudent: students.createStudent,

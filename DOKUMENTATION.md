@@ -356,9 +356,15 @@ Unterstuetzte Statuswerte:
 - `missing`: fehlend.
 - `excused`: entschuldigt.
 
-Alle Notentabellenpfade, einschliesslich der getrennten aktuellen und vorherigen Halbjahrestabellen, validieren Eingaben vor der Speicherung. Eine leere Eingabe ist mit Status `valid` nicht zulaessig. Ungueltige Sek-I-Labels oder nicht ganzzahlige bzw. ausserhalb von 0 bis 15 liegende Sek-II-Punkte bleiben ungespeichert und werden direkt am Feld rot mit einer Fehlermeldung markiert. Beim Wechsel auf `missing` oder `excused` wird `valueNumeric` sofort geleert; beim Wechsel zurueck auf `valid` wird der vorhandene Rohwert erneut validiert und numerisch berechnet. Zellfarbe und betroffene Halbjahresdurchschnitte werden nach erfolgreicher verschluesselter Speicherung unmittelbar aktualisiert.
+Alle Notentabellenpfade, einschliesslich der getrennten aktuellen und vorherigen Halbjahrestabellen, validieren Eingaben vor der Speicherung. Ein leeres gültiges Feld erscheint als „Noch nicht bewertet“ und bleibt ohne Rechenbeitrag. Eine ausdrücklich eingetragene gültige 0 in Sek II zählt mit. Beim Leeren und Speichern wird der bisherige Wert entfernt. Bereits in älteren Versionen als „fehlt“ gespeicherte Fälle bleiben so gekennzeichnet und können bei Bedarf von Hand auf „gültig“ gesetzt werden. Ungueltige Sek-I-Labels oder nicht ganzzahlige bzw. ausserhalb von 0 bis 15 liegende Sek-II-Punkte bleiben ungespeichert und werden direkt am Feld rot mit einer Fehlermeldung markiert. Beim Wechsel auf `missing` oder `excused` wird `valueNumeric` sofort geleert; beim Wechsel zurueck auf `valid` wird der vorhandene Rohwert erneut validiert und numerisch berechnet. Zellfarbe und betroffene Halbjahresdurchschnitte werden nach erfolgreicher verschluesselter Speicherung unmittelbar aktualisiert.
 
 Fehlende oder entschuldigte Werte werden bei Berechnungen nicht als regulaere Leistungswerte behandelt.
+
+#### Spalten und Statistik
+
+Im Tabellenkopf steht neben Titel und Datum der Faktor der Leistung, etwa ×2. Der Anteil der gesamten Kategorie an der Kursnote bleibt davon unabhängig. Ein Klick auf den Titel öffnet die Statistik mit Mittelwert, Median, Häufigkeiten und getrennten Anzahlen für offene, fehlende, entschuldigte und nicht vorgesehene Bewertungen. In Q4 gilt die persönliche Klausurzulassung.
+
+Mit **Spaltenfolge** lassen sich Leistungen innerhalb ihres Tabellenblocks nach Datum oder Titel in beiden Richtungen sortieren. Für eine eigene Folge die Spalten ziehen oder mit den Pfeilschaltflächen verschieben. Der Kurs merkt sich die Auswahl und die manuelle Folge. Vollständige Sicherungen enthalten beides. Die Berechnung bleibt gleich.
 
 ### 4.4 Notenberechnung
 
@@ -412,6 +418,10 @@ gewichteten Unterkategorie nicht still ignoriert. Die erste neu angelegte
 Unterkategorie startet mit 100 Prozent, jede weitere mit 0 Prozent.
 
 ### 4.6 Halbjahre
+
+Neue Bestände beginnen am 1. August. In der Sek II laufen Q1 und Q3 bis einschließlich 31. Dezember. Q2 und Q4 beginnen am 1. Januar und enden am 31. Juli. In der Sek I bleibt der reguläre Wechsel am 1. Februar.
+
+**Bestehende Daten umstellen.** Unter Einstellungen → Schuljahr und Zeiträume → Sek II die Schaltfläche **Sek-II-Standard einsetzen** wählen und die Zeiträume speichern. Vor einer Verschiebung zeigt die Anwendung die betroffenen Leistungen mit alter und neuer Zuordnung. Festgesetzte Ergebnisse bleiben erhalten und sollten fachlich geprüft werden. Auch beim Zusammenführen von Sicherungen werden abweichende Zuordnungen neu übernommener Leistungen vorab angezeigt. Eigene Kursstichtage bleiben erhalten. Ein geänderter gemeinsamer Schuljahresbeginn kann auch solche Kurse betreffen.
 
 Die Anwendung verwaltet Halbjahre zentral getrennt fuer Sek I und Sek II. In den Einstellungen koennen Schuljahresbeginn, Ende von H1 und Start von H2 gesetzt werden. Der H2-Beginn ist die massgebliche Zuordnungsgrenze. Das H1-Ende ist informativ: Tage in einer Luecke zwischen H1-Ende und H2-Beginn bleiben H1; bei einer Ueberlappung hat H2 ab seinem Beginn Vorrang.
 
@@ -525,7 +535,26 @@ frei. Eine speicherintensive Einbettung des gesamten Backups in eine
 
 ### 4.11 Klausurnotenrechner
 
-Der Klausurnotenrechner erzeugt Punkt-zu-Note-Tabellen fuer:
+#### Eine schriftliche Leistung korrigieren
+
+1. In der Notentabelle **Korrigieren** wählen oder im Klausurnotenrechner Kurs und Leistung auswählen. In Sek I die Verwendung als schriftliche Leistung ausdrücklich beim Einrichten bestätigen.
+2. Unter **Einrichten** je Aufgabe oder Teilaufgabe Titel und maximale Bewertungseinheiten (BE) angeben. Bei Teilaufgaben nur die Einzelzeilen eintragen, damit jede BE genau einmal zählt. Für alle Personen gilt derselbe Bogen, auch beim Nachschreiben.
+3. In der **Kursübersicht** alle Aufgaben oder eine einzelne Spalte bearbeiten. Enter geht zur nächsten Person, Umschalt+Enter zurück. Die Farbe jeder Eingabe folgt dem erreichten Anteil gemäß gewähltem Schlüssel. Der Prozentwert steht am Feld. Leer bleibt offen, eingegebene 0 BE sind bewertet.
+4. Über den Namen zur **Einzelkorrektur** wechseln. Dort lassen sich die Sprachnote, ein Kommentar und in Sek II optional Rückmeldungen zu Normen, Ausdruck und Aufbau sowie äußerer Form eintragen. Die Matrix dient der Orientierung. Die Lehrkraft vergibt die Sprachnote selbst und entscheidet je Person, ob die ausgewählten Texte mitgedruckt werden.
+5. **Note übernehmen** oder in der Kursübersicht mehrere vollständige Arbeiten auswählen. Vor der Bestätigung bisherige und neue Werte prüfen. Die Anwendung überspringt unvollständige Arbeiten, Abmeldungen, Abwesenheiten und persönlich nicht vorgesehene Klausuren. Spätere Änderungen am Bogen wirken erst nach erneuter Übernahme auf die Kursnote.
+6. Im Einzelgutachten lassen sich auch Entwürfe drucken. Der Sammeldruck enthält bestätigte, weiterhin passende Ergebnisse und beginnt für jede Person eine neue Seite. Den letzten bestätigten Stand kann man separat nachdrucken. Eine erneute Übernahme ersetzt diesen Stand. Vollständige verschlüsselte Sicherungen enthalten die Korrekturen und Rückmeldungen. Gedruckte oder als PDF gespeicherte Gutachten separat schützen.
+
+#### Bewertungsprofile
+
+Für Biologie, Chemie und Physik der Sek II schlägt die Anwendung bei entsprechendem Fachnamen und bekannter Q-Phase ab Q1 das Berliner Profil vor. Die Mindestgrenzen gelten für den ungerundeten Anteil der insgesamt erreichten ganzen BE. Fachnotenpunkte zählen zu 90 %, die eigene Sprachnote zu 10 %. Die gewichtete Summe wird ab 0,5 aufgerundet. Bei 0 Fachnotenpunkten ist höchstens 1 Gesamtpunkt möglich. Diese Gewichtung gilt innerhalb der Klausur.
+
+Über **Eigenes Schema anpassen** lassen sich Grenzen, Sprachanteil, BE-Schritte und in Sek II Rundung und Begrenzung ändern. Bei 0 % Sprache bleiben frühere Eingaben erhalten und entfallen in Rechnung und aktuellem Ausdruck. Bei kompatiblen Eingaben lässt sich das Berliner Profil wiederherstellen. Vor Abweichungen die geltenden Fachvorgaben prüfen. Spätestens ab Q3 sind die Abiturmaßstäbe zu beachten. Grundlagen sind die [Berliner AV Prüfungen](https://www.berlin.de/sen/bildung/schule/rechtsvorschriften/av-pruefungen.pdf) und der [Fachbrief Naturwissenschaften Nr. 6, S. 11–15](https://bildungsserver.berlin-brandenburg.de/fileadmin/bbb/unterricht/fachbriefe_berlin/naturwissenschaften/Fachbrief_Naturwissenschaften_06.pdf#page=11).
+
+In Sek I den schulinternen Schlüssel prüfen. Ohne Sprachanteil ergibt das Fachzeichen die Note. Mit Sprachanteil berechnet die Anwendung den gewichteten Wert aus der Kurszuordnung. Anschließend das passende Endzeichen ausdrücklich festsetzen.
+
+#### Unabhängiger Schnellrechner
+
+Der Schnellrechner unter der verknüpften Korrektur erzeugt zwei Arten von Tabellen.
 
 - Sek I: fein abgestufte Noten `1+` bis `6`.
 - Sek II: Oberstufenpunkte `15` bis `0`.

@@ -45,6 +45,7 @@ function loadArtifactCommit({ htmlLines = readSourceLines(htmlPath), initialStat
   const modules = loadModules();
   const validations = [
     extractArtifactConstants(htmlLines),
+    extractFunction(htmlLines, 'validateRawCorrections'),
     ...['effectiveCourseYear', 'courseYearScope', 'courseImportScope'].map(name => extractFunction(htmlLines, name)),
     validatorNames.map(name => extractFunction(htmlLines, name)).join('\n\n')
   ].join('\n\n');

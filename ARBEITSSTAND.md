@@ -2,6 +2,8 @@
 
 ## Lokaler Entwicklungsstand vom 9. Dezember 2026
 
+Die lokale HTML-Datei enthält die neuen Semestergrenzen, die erweiterte Notentabelle und die verknüpfte Klausurkorrektur. Die [Anleitung](DOKUMENTATION.md) beschreibt den Umstieg für bestehende Kurse und die Bedienung. Die Versionsanzeige steht weiterhin auf 1.7.3. Es wurde kein neues Release veröffentlicht.
+
 Die [Korrekturen zum Review der Version 1.7.3](docs/quality/2026-12-09-reviewkorrekturen.md) sind auf dem Entwicklungsbranch umgesetzt. Das veröffentlichte Release bleibt unverändert.
 
 ## 1.7.3 – 20.11.2026
