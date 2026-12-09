@@ -367,7 +367,7 @@ Im Tabellenkopf steht neben Titel und Datum der Faktor der Leistung, etwa ×2. D
 Öffne im Kurs **Noten öffnen → Noteneingabe**. Über der Tabelle steht neben der Schülersuche das Feld **Spaltenfolge**.
 
 - **Datum ↑ / ↓** und **Titel A–Z / Z–A** sortieren die Leistungen innerhalb ihres Tabellenblocks.
-- **Manuell** zeigt die Pfeile **← →** und den Griff **⠿**, sobald im selben Block mindestens zwei Leistungen stehen. Klicke auf einen Pfeil oder ziehe den Griff auf die gewünschte Zielspalte. Ein Klick auf den Leistungsnamen öffnet die Statistik.
+- **Manuell** erlaubt das Verschieben, sobald im selben Block mindestens zwei Leistungen stehen. Ziehe die Kopfzelle seitlich auf eine andere Leistung. Die gestrichelte Markierung zeigt die Ausgangsspalte. Die farbige Linie und die Vorschau zeigen, wo die Leistung beim Loslassen eingefügt wird. Am Tabellenrand scrollt die Ansicht mit. Mit **Esc** kannst du abbrechen. Alternativ verschieben die Pfeile **← →** die Leistung um eine Position. Ein kurzer Klick auf den Namen öffnet weiterhin die Statistik.
 
 Die Reihenfolge gilt innerhalb einer Kategorie und bei getrennten Halbjahrestabellen innerhalb des jeweiligen Halbjahrs. Die Übersicht **Gesamtes Schuljahr** bietet keine eigene Sortierung. Der Kurs merkt sich die Auswahl und die manuelle Folge. Vollständige Sicherungen enthalten beides. Die Berechnung bleibt gleich.
 

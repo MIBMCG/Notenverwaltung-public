@@ -71,6 +71,8 @@ function loadModules({
   installFormattingGlobals(sandbox);
   vm.runInContext(bundleEsmGraph('src/domain/assessment-column-order.js', { globalName: '__column_exports' }), sandbox);
   Object.assign(sandbox, sandbox.__column_exports);
+  vm.runInContext(bundleEsmGraph('src/ui/assessment-column-drag.js', { globalName: '__drag_exports' }), sandbox);
+  Object.assign(sandbox, sandbox.__drag_exports);
   vm.runInContext(bundleEsmGraph('src/ui/recovery-dialog.js', { globalName: '__recovery_ui_exports' }), sandbox);
   sandbox.createRecoveryUi = sandbox.__recovery_ui_exports.createRecoveryUi;
   vm.runInContext(

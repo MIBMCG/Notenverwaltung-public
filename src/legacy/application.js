@@ -1,3 +1,4 @@
+import { bindAssessmentColumnDrag } from '../ui/assessment-column-drag.js';
 import { orderAssessmentColumns, moveAssessmentColumn, replaceVisibleSlots } from '../domain/assessment-column-order.js';
 import { renderExamWorkspace } from '../ui/exam-workspace.js';
 import { isWrittenTarget } from '../domain/exam-transfer.js';
@@ -9187,7 +9188,6 @@ ${buildPrintHeaderCss()}
           if (annualViewActions) gradesheetToolbar.appendChild(annualViewActions);
           const mode = course.assessmentColumnOrder?.mode || 'manual';
           const blocks = [];
-          let dragged = null;
           let savingOrder = false;
           const orderSelect = document.createElement('select');
           orderSelect.className = 'gradesheet-column-order';
@@ -10271,7 +10271,8 @@ ${buildPrintHeaderCss()}
             weight.className = 'gradesheet-assessment-factor';
             weight.textContent = '×' + factor;
             detail.appendChild(weight);
-            trigger.title = 'Statistik öffnen · Gewichtung ×' + factor;
+            trigger.title = 'Statistik öffnen · Gewichtung ×' + factor +
+              (mode === 'manual' && peers.length > 1 ? ' · Zum Verschieben ziehen' : '');
             trigger.setAttribute('aria-label', [spanTitle.textContent, shortDate, 'Leistungsfaktor ' + factor, 'Statistik öffnen'].filter(Boolean).join(', '));
             trigger.appendChild(detail);
             th.appendChild(trigger);
@@ -10336,57 +10337,7 @@ ${buildPrintHeaderCss()}
               button.setAttribute('aria-label', label + ' verschieben: ' + (asm.title || 'Leistung'));
               controls.appendChild(button);
             }
-            const grip = document.createElement('span');
-            grip.className = 'gradesheet-column-grip';
-            grip.textContent = '⠿';
-            grip.title = 'Spalte ziehen';
-            grip.draggable = true;
-            // Native HTML drag events are inconsistent on touch screens.
-            let touchTarget = null;
-            function clearTouchTarget() {
-              touchTarget?.classList.remove('gradesheet-column-target');
-              touchTarget = null;
-            }
-            grip.addEventListener('pointerdown', event => {
-              if (event.pointerType === 'mouse' || !event.isPrimary) return;
-              event.preventDefault();
-              grip.setPointerCapture(event.pointerId);
-            });
-            function updateTouchTarget(event) {
-              clearTouchTarget();
-              const header = document.elementFromPoint(event.clientX, event.clientY)?.closest('th');
-              if (!header || header === th || header.dataset.blockId !== blockId ||
-                  !peers.some(item => item.id === header.dataset.assessmentId)) return;
-              touchTarget = header;
-              header.classList.add('gradesheet-column-target');
-            }
-            grip.addEventListener('pointermove', event => {
-              if (grip.hasPointerCapture(event.pointerId)) updateTouchTarget(event);
-            });
-            grip.addEventListener('lostpointercapture', clearTouchTarget);
-            grip.addEventListener('pointerup', event => {
-              if (!grip.hasPointerCapture(event.pointerId)) return;
-              updateTouchTarget(event);
-              const target = peers.find(item => item.id === touchTarget?.dataset.assessmentId);
-              clearTouchTarget();
-              if (target) return saveOrder('manual', { blockId, peers, source: asm, target });
-            });
-            grip.addEventListener('dragstart', event => {
-              dragged = { blockId, peers, source: asm };
-              event.dataTransfer.setData('application/x-notenverwaltung-column', asm.id);
-              event.dataTransfer.effectAllowed = 'move';
-            });
-            grip.addEventListener('dragend', () => { dragged = null; });
-            const accepts = () => dragged?.blockId === blockId && dragged.peers === peers && dragged.source !== asm;
-            th.addEventListener('dragover', event => { if (accepts()) event.preventDefault(); });
-            th.addEventListener('drop', event => {
-              if (!accepts()) return;
-              event.preventDefault();
-              const move = { ...dragged, target: asm };
-              dragged = null;
-              return saveOrder('manual', move);
-            });
-            controls.appendChild(grip);
+            bindAssessmentColumnDrag(th, asm, peers, target => saveOrder('manual', { blockId, peers, source: asm, target }));
             th.appendChild(controls);
           }
 

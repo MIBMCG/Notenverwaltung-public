@@ -119,6 +119,7 @@
     "src/transfer/excel-export.js",
     "src/transfer/import-merge.js",
     "src/transfer/import-validation.js",
+    "src/ui/assessment-column-drag.js",
     "src/ui/course-cards.css",
     "src/ui/course-cards.js",
     "src/ui/course-color-picker.js",

@@ -5102,6 +5102,63 @@ for (const schemaMode of ['grades','uppersec']) {
   });
 }
 
+test('whole headers drag within a block, show the insertion side and suppress clicks only after moving', async () => {
+  const {modules,document,render} = loadGradesheetRenderer();
+  const ctx = buildCourseState(modules);
+  for (const categoryId of [ctx.categoryIds.oral,ctx.categoryIds.oral,ctx.categoryIds.written]) {
+    addAssessment(modules,ctx,{categoryId,term:'2025-H2',termAssignment:'manual'});
+  }
+  Object.assign(modules.sandbox,{state:ctx.state,currentCourseId:ctx.course.id});
+  const root = document.createElement('main');
+  document.body.appendChild(root);
+  render(root);
+  const [first,second,other] = root.querySelectorAll('.gradesheet-assessment-header');
+  assert.equal(root.querySelectorAll('.gradesheet-column-grip').length,0);
+  const listeners = new Map();
+  document.defaultView = {innerWidth:1000,innerHeight:700,
+    addEventListener(type,fn){listeners.set(type,fn);},removeEventListener(type){listeners.delete(type);}};
+  document.addEventListener = document.defaultView.addEventListener;
+  document.removeEventListener = document.defaultView.removeEventListener;
+  const title = first.children[0];
+  title.setPointerCapture = () => {};
+  const point = (x) => ({pointerId:1,isPrimary:true,button:0,target:title,clientX:x,clientY:120});
+  let blocked = false;
+  const click = () => first.dispatch('click',{detail:1,stopImmediatePropagation(){blocked=true;}});
+  await first.dispatch('pointerdown',point(10));
+  first.isConnected = false;
+  listeners.get('pointerup')?.(point(10));
+  assert.equal(listeners.size,0,'removing the view before capture starts releases global listeners');
+  first.isConnected = true;
+  await first.dispatch('pointerdown',point(10));
+  await first.dispatch('pointerup',point(12));
+  await click();
+  assert.equal(blocked,false);
+  document.elementFromPoint = () => second.children[0];
+  await first.dispatch('pointerdown',point(10));
+  await first.dispatch('pointermove',point(110));
+  assert.ok(first.classList.contains('gradesheet-column-source'));
+  assert.ok(second.classList.contains('gradesheet-column-after'));
+  await first.dispatch('pointercancel',point(110));
+  assert.ok(!second.classList.contains('gradesheet-column-target'));
+  assert.equal(root.querySelectorAll('.gradesheet-drag-preview').length,0);
+  document.elementFromPoint = () => first;
+  await first.dispatch('pointerdown',point(10));
+  await first.dispatch('pointermove',point(20));
+  document.elementFromPoint = () => other;
+  await first.dispatch('pointermove',point(210));
+  assert.equal(root.querySelectorAll('.gradesheet-drag-preview')[0].lastChild.textContent,'Hier nicht möglich');
+  await first.dispatch('pointerup',point(210));
+  await click();
+  assert.equal(blocked,true);
+  assert.equal(modules.sandbox.state.courses[0].assessmentColumnOrder,undefined);
+  document.elementFromPoint = () => second;
+  await first.dispatch('pointerdown',point(10));
+  await first.dispatch('pointermove',point(110));
+  await first.dispatch('pointerup',point(110));
+  assert.deepEqual([...modules.sandbox.state.courses[0].assessmentColumnOrder.manualIds].slice(0,2),
+    [second.dataset.assessmentId,first.dataset.assessmentId]);
+});
+
 test('renaming an automatic January assessment preserves its saved historical semester', async () => {
   const { modules, document, render } = loadGradesheetRenderer({}, { dateImpl: fixedDateClass('2025-11-15') });
   const ctx = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });

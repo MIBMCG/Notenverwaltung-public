@@ -2263,30 +2263,71 @@
       font-size: 1rem;
     }
 
-    .gradesheet-column-actions button:disabled { opacity: 0.35; cursor: default; }
-    .gradesheet-column-grip {
-      display: grid;
-      place-items: center;
-      min-width: 1.5rem;
-      min-height: 1.8rem;
+    .gradesheet-column-actions button:disabled { opacity: 0.35; pointer-events: none; }
+    .gradesheet-movable,
+    .gradesheet-movable .gradesheet-statistics-trigger {
       cursor: grab;
-      touch-action: none;
+      touch-action: pan-y pinch-zoom;
       user-select: none;
     }
-    .gradesheet-column-grip:active { cursor: grabbing; }
-    .gradesheet-column-actions :is(button:enabled, .gradesheet-column-grip):hover {
+    .gradesheet-movable .gradesheet-column-actions { gap: 0.4rem; }
+    .gradesheet-table .gradesheet-movable .gradesheet-statistics-trigger:hover { background: transparent; }
+    .gradesheet-column-actions button:enabled:hover {
       background: var(--bg-card);
       color: var(--text-main);
     }
     @media (pointer: coarse) {
-      .gradesheet-column-actions :is(button, .gradesheet-column-grip) {
+      .gradesheet-column-actions button {
         min-width: 2rem;
         min-height: 2.4rem;
       }
-      .gradesheet-table th.gradesheet-assessment-header:has(.gradesheet-column-actions) { min-width: 7.25rem; }
+      .gradesheet-table th.gradesheet-movable { min-width: 5.75rem; }
     }
-    .gradesheet-column-target { outline: 2px solid currentColor; outline-offset: -2px; }
-    .gradesheet-column-actions button:last-of-type { order: 1; }
+
+    .gradesheet-table .gradesheet-column-source,
+    .gradesheet-table .gradesheet-column-target {
+      background-image: linear-gradient(var(--drag-tint), var(--drag-tint));
+    }
+    .gradesheet-column-source {
+      --drag-tint: color-mix(in srgb, var(--accent) 18%, transparent);
+      outline: 1px dashed var(--accent);
+      outline-offset: -2px;
+    }
+    .gradesheet-column-source, .gradesheet-column-source * { cursor: grabbing; }
+    .gradesheet-column-target {
+      --drag-tint: color-mix(in srgb, var(--accent) 10%, transparent);
+      box-shadow: inset var(--insert-edge) 0 var(--accent);
+    }
+    .gradesheet-column-before { --insert-edge: 4px; }
+    .gradesheet-column-after { --insert-edge: -4px; }
+    .gradesheet-drag-preview {
+      position: fixed;
+      z-index: 50;
+      pointer-events: none;
+      box-sizing: border-box;
+      max-width: min(17rem, 90vw);
+      padding: 0.5rem 0.75rem;
+      border: 2px solid var(--border-soft);
+      border-radius: 0.5rem;
+      background: var(--bg-card);
+      color: var(--text-main);
+      box-shadow: 0 6px 20px #0004;
+      text-align: left;
+      font-size: 0.85rem;
+      line-height: 1.4;
+    }
+    .gradesheet-drag-preview :is(strong, span) {
+      display: block;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .gradesheet-drag-preview span { font-weight: 400; }
+    .gradesheet-drag-preview.is-valid { border-color: var(--accent); }
+    @media (forced-colors: active) {
+      .gradesheet-column-before { border-left: 4px solid Highlight; }
+      .gradesheet-column-after { border-right: 4px solid Highlight; }
+    }
     .gradesheet-column-order { max-width: 100%; }
     .gradesheet-preview { overflow-wrap: anywhere; }
     .gradesheet-preview h3 { margin-top: 0; }
@@ -4082,6 +4123,153 @@ body.theme-dark .course-color-picker__preview {
 
   <script>
 (() => {
+  // src/ui/assessment-column-drag.js
+  function bindAssessmentColumnDrag(header, source, peers, move) {
+    header.classList.add("gradesheet-movable");
+    header.title = "Zum Verschieben ziehen";
+    let gesture = null;
+    let suppressClick = false;
+    const endEvents = ["lostpointercapture", "pointerup", "pointercancel"];
+    function mark(cells, ...classes) {
+      for (const cell of cells) cell.classList.add(...classes);
+    }
+    function clear(cells) {
+      for (const cell of cells) cell.classList.remove(
+        "gradesheet-column-source",
+        "gradesheet-column-target",
+        "gradesheet-column-before",
+        "gradesheet-column-after"
+      );
+    }
+    function start(g) {
+      suppressClick = true;
+      const table = header.closest("table");
+      g.scroller = table.parentNode;
+      g.cells = Array.from(table.querySelectorAll("th,td")).filter((cell) => cell.dataset.assessmentId);
+      g.sourceCells = g.cells.filter((cell) => cell.dataset.assessmentId === source.id);
+      mark(g.sourceCells, "gradesheet-column-source");
+      const card = document.createElement("div");
+      card.className = "gradesheet-drag-preview";
+      card.setAttribute("aria-hidden", "true");
+      const title = document.createElement("strong");
+      title.textContent = source.title || "Leistung";
+      card.appendChild(title);
+      g.hint = document.createElement("span");
+      card.appendChild(g.hint);
+      header.appendChild(card);
+      g.card = card;
+    }
+    function update(g) {
+      const hit = document.elementFromPoint(g.x, g.y)?.closest("th");
+      const target2 = hit && hit !== header && hit.parentNode === header.parentNode && hit.dataset.blockId === header.dataset.blockId && peers.find((item) => item.id === hit.dataset.assessmentId);
+      if (g.hit !== hit || !g.hint.textContent) {
+        g.hit = hit;
+        clear(g.targetCells);
+        g.target = target2;
+        g.targetCells = [];
+        g.card.classList.toggle("is-valid", !!target2);
+        if (target2) {
+          const before = peers.indexOf(target2) < peers.indexOf(source);
+          g.targetCells = g.cells.filter((cell) => cell.dataset.assessmentId === target2.id);
+          mark(g.targetCells, "gradesheet-column-target", before ? "gradesheet-column-before" : "gradesheet-column-after");
+          g.hint.textContent = (before ? "Vor „" : "Nach „") + (target2.title || "Leistung") + "“ einfügen";
+        } else {
+          g.hint.textContent = hit === header ? "Auf eine andere Leistung ziehen" : "Hier nicht möglich";
+        }
+      }
+      const win = document.defaultView;
+      const w = g.card.offsetWidth || 0, h = g.card.offsetHeight || 0;
+      g.card.style.left = Math.max(6, Math.min(g.x - w / 2, win.innerWidth - w - 6)) + "px";
+      g.card.style.top = (g.y > h + 22 ? g.y - h - 18 : Math.min(g.y + 24, win.innerHeight - h - 6)) + "px";
+    }
+    function scroll(g) {
+      g.frame = 0;
+      if (gesture !== g || header.isConnected === false) return;
+      const box = g.scroller;
+      if (!(box.scrollWidth > box.clientWidth)) return;
+      const rect = box.getBoundingClientRect();
+      const left = box.querySelector(".gradesheet-student-name")?.getBoundingClientRect().right || rect.left;
+      const right = Math.min(rect.right, document.defaultView.innerWidth);
+      if (g.y < rect.top || g.y > rect.bottom || g.x < rect.left || g.x > right) return;
+      const step = g.x < left + 22 ? -9 : g.x > right - 22 ? 9 : 0;
+      const previous = box.scrollLeft;
+      if (!step) return;
+      box.scrollLeft += step;
+      if (box.scrollLeft !== previous) {
+        update(g);
+        g.frame = document.defaultView.requestAnimationFrame(() => scroll(g));
+      }
+    }
+    function cancel() {
+      const g = gesture;
+      if (!g) return;
+      gesture = null;
+      const win = document.defaultView;
+      win.removeEventListener("keydown", escape2, true);
+      win.removeEventListener("blur", cancel);
+      for (const type of endEvents) document.removeEventListener(type, detached, true);
+      if (g.frame) win.cancelAnimationFrame(g.frame);
+      clear(g.sourceCells);
+      clear(g.targetCells);
+      if (g.card?.parentNode === header) header.removeChild(g.card);
+      if (g.owner.hasPointerCapture?.(g.id)) g.owner.releasePointerCapture(g.id);
+    }
+    function detached(event) {
+      if (gesture?.id === event.pointerId && !header.isConnected) cancel();
+    }
+    function escape2(event) {
+      if (!header.isConnected) return cancel();
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+    }
+    header.addEventListener("click", (event) => {
+      if (!suppressClick || !event.detail) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+    header.addEventListener("dragstart", (event) => event.preventDefault());
+    header.addEventListener("pointerdown", (event) => {
+      if (!event.isPrimary || event.button !== 0 || gesture) return;
+      suppressClick = false;
+      event.target.setPointerCapture(event.pointerId);
+      gesture = { id: event.pointerId, owner: event.target, origin: event.clientX, startY: event.clientY, sourceCells: [], targetCells: [] };
+      document.defaultView.addEventListener("keydown", escape2, true);
+      document.defaultView.addEventListener("blur", cancel);
+      for (const type of endEvents) document.addEventListener(type, detached, true);
+    });
+    header.addEventListener("pointermove", (event) => {
+      const g = gesture;
+      if (!g || event.pointerId !== g.id) return;
+      if (!g.card && Math.abs(event.clientX - g.origin) < 7) {
+        if (Math.abs(event.clientY - g.startY) >= 7) suppressClick = true;
+        return;
+      }
+      if (!g.card) start(g);
+      g.x = event.clientX;
+      g.y = event.clientY;
+      update(g);
+      if (!g.frame) scroll(g);
+    });
+    for (const type of ["pointercancel", "lostpointercapture"]) {
+      header.addEventListener(type, (event) => {
+        if (gesture?.id === event.pointerId) cancel();
+      });
+    }
+    header.addEventListener("pointerup", (event) => {
+      const g = gesture;
+      if (!g || event.pointerId !== g.id) return;
+      if (g.card) {
+        g.x = event.clientX;
+        g.y = event.clientY;
+        update(g);
+      }
+      cancel();
+      if (g.target) return move(g.target);
+    });
+  }
+
   // src/formatting/text.js
   function compareText(left, right, { locale = "de" } = {}) {
     return String(left ?? "").localeCompare(String(right ?? ""), locale);
@@ -24669,7 +24857,6 @@ ${buildPrintHeaderCss()}
         if (annualViewActions) gradesheetToolbar.appendChild(annualViewActions);
         const mode = course.assessmentColumnOrder?.mode || "manual";
         const blocks = [];
-        let dragged = null;
         let savingOrder = false;
         const orderSelect = document.createElement("select");
         orderSelect.className = "gradesheet-column-order";
@@ -25671,7 +25858,7 @@ ${buildPrintHeaderCss()}
           weight.className = "gradesheet-assessment-factor";
           weight.textContent = "×" + factor;
           detail.appendChild(weight);
-          trigger.title = "Statistik öffnen · Gewichtung ×" + factor;
+          trigger.title = "Statistik öffnen · Gewichtung ×" + factor + (mode === "manual" && peers.length > 1 ? " · Zum Verschieben ziehen" : "");
           trigger.setAttribute("aria-label", [spanTitle.textContent, shortDate, "Leistungsfaktor " + factor, "Statistik öffnen"].filter(Boolean).join(", "));
           trigger.appendChild(detail);
           th.appendChild(trigger);
@@ -25728,59 +25915,7 @@ ${buildPrintHeaderCss()}
             button2.setAttribute("aria-label", label + " verschieben: " + (asm.title || "Leistung"));
             controls.appendChild(button2);
           }
-          const grip = document.createElement("span");
-          grip.className = "gradesheet-column-grip";
-          grip.textContent = "⠿";
-          grip.title = "Spalte ziehen";
-          grip.draggable = true;
-          let touchTarget = null;
-          function clearTouchTarget() {
-            touchTarget?.classList.remove("gradesheet-column-target");
-            touchTarget = null;
-          }
-          grip.addEventListener("pointerdown", (event) => {
-            if (event.pointerType === "mouse" || !event.isPrimary) return;
-            event.preventDefault();
-            grip.setPointerCapture(event.pointerId);
-          });
-          function updateTouchTarget(event) {
-            clearTouchTarget();
-            const header = document.elementFromPoint(event.clientX, event.clientY)?.closest("th");
-            if (!header || header === th || header.dataset.blockId !== blockId || !peers.some((item) => item.id === header.dataset.assessmentId)) return;
-            touchTarget = header;
-            header.classList.add("gradesheet-column-target");
-          }
-          grip.addEventListener("pointermove", (event) => {
-            if (grip.hasPointerCapture(event.pointerId)) updateTouchTarget(event);
-          });
-          grip.addEventListener("lostpointercapture", clearTouchTarget);
-          grip.addEventListener("pointerup", (event) => {
-            if (!grip.hasPointerCapture(event.pointerId)) return;
-            updateTouchTarget(event);
-            const target2 = peers.find((item) => item.id === touchTarget?.dataset.assessmentId);
-            clearTouchTarget();
-            if (target2) return saveOrder("manual", { blockId, peers, source: asm, target: target2 });
-          });
-          grip.addEventListener("dragstart", (event) => {
-            dragged = { blockId, peers, source: asm };
-            event.dataTransfer.setData("application/x-notenverwaltung-column", asm.id);
-            event.dataTransfer.effectAllowed = "move";
-          });
-          grip.addEventListener("dragend", () => {
-            dragged = null;
-          });
-          const accepts = () => dragged?.blockId === blockId && dragged.peers === peers && dragged.source !== asm;
-          th.addEventListener("dragover", (event) => {
-            if (accepts()) event.preventDefault();
-          });
-          th.addEventListener("drop", (event) => {
-            if (!accepts()) return;
-            event.preventDefault();
-            const move = { ...dragged, target: asm };
-            dragged = null;
-            return saveOrder("manual", move);
-          });
-          controls.appendChild(grip);
+          bindAssessmentColumnDrag(th, asm, peers, (target2) => saveOrder("manual", { blockId, peers, source: asm, target: target2 }));
           th.appendChild(controls);
         }
         function appendAssessmentActionControls(headerCell, assessment) {

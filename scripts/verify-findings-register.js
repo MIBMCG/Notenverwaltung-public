@@ -23,6 +23,7 @@ const TARGET_WAVES = new Set([
 const REQUIRED_SOURCE_PATHS = [
   'Notenverwaltung.html',
   'src/document.html',
+  'src/ui/assessment-column-drag.js',
   'src/ui/exam-workspace.js',
   'src/ui/exam-report.js',
   'src/ui/exam-editor.js',

@@ -107,6 +107,7 @@ test('source snapshot paths and hashes are complete and strict', () => {
   const expectedPaths = [
     'Notenverwaltung.html',
     'src/document.html',
+    'src/ui/assessment-column-drag.js',
     'src/ui/exam-workspace.js',
     'src/ui/exam-report.js',
     'src/ui/exam-editor.js',
