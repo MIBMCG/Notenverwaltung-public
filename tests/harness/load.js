@@ -69,6 +69,10 @@ function loadModules({
   };
   vm.createContext(sandbox);
   installFormattingGlobals(sandbox);
+  vm.runInContext(bundleEsmGraph('src/domain/assessment-column-order.js', { globalName: '__column_exports' }), sandbox);
+  Object.assign(sandbox, sandbox.__column_exports);
+  vm.runInContext(bundleEsmGraph('src/ui/assessment-column-drag.js', { globalName: '__drag_exports' }), sandbox);
+  Object.assign(sandbox, sandbox.__drag_exports);
   vm.runInContext(bundleEsmGraph('src/ui/recovery-dialog.js', { globalName: '__recovery_ui_exports' }), sandbox);
   sandbox.createRecoveryUi = sandbox.__recovery_ui_exports.createRecoveryUi;
   vm.runInContext(
@@ -154,6 +158,7 @@ function loadModules({
     sandbox,
     { filename: 'src/domain/terms.js.bundle.js' }
   );
+  sandbox.parseAssessmentDateValue = sandbox.__terms_exports.parseAssessmentDateValue;
   vm.runInContext(
     bundleEsmGraph('src/infrastructure/storage.js', {
       globalName: '__storage_exports',
@@ -166,6 +171,9 @@ function loadModules({
   vm.runInContext(bundleEsmGraph('src/infrastructure/session-coordinator.js', { globalName: '__session_exports' }), sandbox);
 
   const applicationSource = lines.join('\n');
+  // Isolated renderer tests use the same draft tracking as the full UiShell.
+  vm.runInContext('const draftValues = new WeakMap();\n' +
+    extractFunction(lines, 'draftValue') + '\n' + extractFunction(lines, 'trackDraftFields'), sandbox);
   const exitGuardStart = applicationSource.indexOf('    let observeUnsavedBeforeExit = null;');
   const exitGuardEnd = applicationSource.indexOf('    const sessionCoordinator = createSessionCoordinator({', exitGuardStart);
   const earlyExitGuard = exitGuardStart >= 0 && exitGuardEnd > exitGuardStart

@@ -4,7 +4,7 @@
 
 **Noten, Kurse und Schuljahre verwalten – lokal in deinem Browser.**
 
-[Version 1.7.3 vom 20.11.2026](docs/releases/1.7.3.md) · [Kurzanleitung](docs/KURZANLEITUNG.md) · [Prüfstand](docs/ABNAHME.md)
+[Version 1.8.0 vom 10.12.2026](docs/releases/1.8.0.md) · [Kurzanleitung](docs/KURZANLEITUNG.md) · [Prüfstand](docs/ABNAHME.md)
 
 </div>
 
@@ -13,12 +13,15 @@ Notenerfassung in der Sekundarstufe I und II, Auswertungen, Berichte und den
 Schuljahreswechsel. Du benötigst weder ein Benutzerkonto bei einem Dienst noch
 einen Server. Die Anwendung lässt sich nach dem Herunterladen offline nutzen.
 
+Neu in 1.8.0 sind die verknüpfte Klausurkorrektur, verschiebbare Leistungsspalten und die Statistik direkt am Spaltentitel. [Beispielgutachten mit fiktiver Bewertung](docs/beispiele/2026-12-09/Klausurgutachten-Muster.pdf)
+
 ## Was die Anwendung bietet
 
 | Bereich | Funktionen |
 | --- | --- |
 | **Kurse und Personen** | Kurse organisieren, Schüler:innen zuordnen sowie Kurssymbole und Kachelfarben auswählen |
 | **Noteneingabe** | Leistungen und Gewichtungen verwalten, Noten beziehungsweise Punkte erfassen |
+| **Klausurkorrektur** | Aufgaben bewerten, Noten übernehmen und individuelle A4-Gutachten drucken |
 | **Auswertung** | Halbjahres- und Jahresansichten, Kursstatistik und Berichte |
 | **Schuljahreswechsel** | Kurse archivieren und Nachfolgekurse anlegen |
 | **Datenaustausch** | Verschlüsselte Backups, CSV-Import/-Export und echte Excel-Arbeitsmappen |
@@ -34,7 +37,7 @@ Die [Abnahmeübersicht](docs/ABNAHME.md) nennt die Prüfgrenzen.
 
 ## In wenigen Schritten starten
 
-Lade das Anwendungspaket von der [Release-Seite für 1.7.3](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.7.3)
+Lade das Anwendungspaket von der [Release-Seite für 1.8.0](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.8.0)
 herunter und entpacke es vollständig in einen festen Ordner. Öffne
 `Notenverwaltung.html` im Browser. Beim ersten Start richtest du ein Passwort
 ein, sicherst den separaten Wiederherstellungscode und gibst ihn zur Bestätigung

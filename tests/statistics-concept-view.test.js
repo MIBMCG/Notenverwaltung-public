@@ -54,7 +54,7 @@ function addAssessment(modules, state, course, { id, title, scores = {} }) {
   return assessment;
 }
 
-async function statisticsFixture({ debug = false, customMinusAtFour = false } = {}) {
+async function statisticsFixture({ debug = false, customMinusAtFour = false, q4Written = null } = {}) {
   const DateImpl = fixedDate('2026-03-15');
   const probe = await loadDashboardUi({ dateImpl: DateImpl });
   const state = probe.DomainModel.createEmptyState();
@@ -108,6 +108,12 @@ async function statisticsFixture({ debug = false, customMinusAtFour = false } = 
       [hilbert.id]: '5'
     }
   });
+  if (q4Written) {
+    upperCourse.upperSecContext.qualificationYear = 'q3-q4';
+    const exam = state.assessments.find(item => item.id === 'stats-upper-assessment');
+    exam.categoryId = state.settings.categoryRoles.upperSecWrittenCategoryId;
+    for (const id of q4Written) probe.DomainModel.setWrittenExamSubjectQ4(state, upperCourse.id, id, true);
+  }
   addAssessment(probe, state, archivedCourse, {
     id: 'stats-archived-assessment', title: 'Altleistung', scores: { [ada.id]: '6' }
   });
@@ -450,4 +456,55 @@ test('Debug-Schutz bleibt erhalten und Sperren verwirft die lokale Statistik-Aus
   assert.equal(statsTab(app.root, 'overview').getAttribute('aria-selected'), 'true');
   assert.equal(statsPanel(app.root, 'overview').hidden, false);
   assert.equal(statsPanel(app.root, 'details').hidden, true);
+});
+
+test('Review 14: Q4-Einzelstatistik zählt nur zugelassene Personen einschließlich gültiger Nullpunkte', async () => {
+  for (const [written, expected] of [[['stats-euler'], /Anzahl: 1 .*Mittelwert: 12[.,]00 .*Median: 12[.,]00/],
+      [['stats-euler', 'stats-gauss'], /Anzahl: 2 .*Mittelwert: 6[.,]00 .*Median: 6[.,]00/]]) {
+    const { app, upperCourse } = await statisticsFixture({ q4Written: written });
+    await statsTab(app.root, 'details').dispatch('click');
+    const selector = findByAttribute(app.root, 'id', 'stats-detail-course');
+    selector.value = upperCourse.id;
+    await selector.dispatch('change');
+    const panel = statsPanel(app.root, 'details');
+    const toggle = panel.querySelector('button.stats-assessment-toggle');
+    await toggle.dispatch('click');
+    assert.match(findByAttribute(panel, 'id', toggle.getAttribute('aria-controls')).textContent, expected);
+  }
+});
+
+test('Q4 statistics separate open, absent and excluded people, retaining zero and excluding withdrawals', async () => {
+  const dateImpl = fixedDate('2026-03-15');
+  const m = await loadDashboardUi({ dateImpl });
+  const state = m.DomainModel.createEmptyState();
+  const course = addCourse(m, state, { id: 'q4', name: 'Q4', schemaMode: 'uppersec' });
+  course.upperSecContext.qualificationYear = 'q3-q4';
+  const exam = addAssessment(m, state, course, { id: 'exam', title: 'Klausur' });
+  exam.categoryId = state.settings.categoryRoles.upperSecWrittenCategoryId;
+  const empty = addAssessment(m, state, course, { id: 'empty', title: 'Leer' });
+  empty.categoryId = exam.categoryId;
+  for (let i = 0; i < 8; i++) {
+    const id = 's' + i;
+    addStudent(m, state, { id, lastName: id });
+    m.DomainModel.enrollStudentInCourse(state, course.id, id);
+    if (i !== 6) m.DomainModel.setWrittenExamSubjectQ4(state, course.id, id, true);
+    if (i === 7) course.enrollments.find(e => e.studentId === id).withdrawn = true;
+    if (i !== 2) exam.scores[id] = {
+      status: i === 4 ? 'missing' : i === 5 ? 'excused' : 'valid',
+      valueRaw: ['0','10',null,null,'4','5','15','13'][i], valueNumeric: null
+    };
+  }
+  const app = await loadDashboardUi({ state, dateImpl });
+  await app.UiShell.init('app');
+  await findByText(app.root, 'Statistik').dispatch('click');
+  await statsTab(app.root, 'details').dispatch('click');
+  const boxes = statsPanel(app.root, 'details').querySelectorAll('.stats-assessment');
+  const box = boxes.find(item => item.textContent.includes('Klausur'));
+  assert.match(box.textContent, /Anzahl: 2 · Mittelwert: 5.00 · Median: 5.00/);
+  assert.match(box.textContent, /Noch nicht bewertet: 2 · Fehlt: 1 · Entschuldigt: 1 · Nicht vorgesehen: 1/);
+  assert.deepEqual(box.querySelectorAll('.stats-distribution-label').map(el => el.textContent), ['0', '10']);
+  const blank = boxes.find(item => item.textContent.includes('Leer'));
+  assert.match(blank.textContent, /Anzahl: 0 · Mittelwert: – · Median: –/);
+  assert.match(blank.textContent, /Noch nicht bewertet: 6 .*Nicht vorgesehen: 1/);
+  assert.match(blank.textContent, /Keine gültigen Bewertungen/);
 });

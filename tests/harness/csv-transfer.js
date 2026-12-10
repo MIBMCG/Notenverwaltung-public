@@ -15,6 +15,7 @@ const CSV_RULE_NAMES = new Set(['parseCsvTransferContextFields', 'validateCsvCou
 function installCsvArtifactDependencies(modules, htmlLines) {
   const importValidationSource = [
     ...['effectiveCourseYear', 'courseYearScope', 'courseImportScope'].map(name => extractFunction(htmlLines, name)),
+    extractFunction(htmlLines, 'validateRawCorrections'),
     extractFunction(htmlLines, 'validateImportedState'),
     'globalThis.__artifact_import_validation_exports = { validateImportedState };'
   ].join('\n\n');
@@ -47,6 +48,7 @@ function installCsvArtifactDependencies(modules, htmlLines) {
 
   const orchestratorSource = [
     extractFunction(htmlLines, 'getSettingsForCourse'),
+    ...['yearOffset','createUpperSecPeriods','completeUpperSecPeriods'].map(name=>extractFunction(htmlLines,name)),
     extractFunction(htmlLines, 'resolveSchoolYearBoundaries'),
     extractFunction(htmlLines, 'resolveAssessmentTermFromDateValue'),
     extractFunction(htmlLines, 'createInitialAssessmentsForCourse'),

@@ -14,7 +14,7 @@ const CSV_NAMES = ['csvCell', 'encodeCsvTransferRow', 'decodeCsvTransferFields',
   'normalizeCsvDate', 'formatCsvImportIssuesText', 'formatCsvImportIssuesCsv'];
 const CSV_PROTECTION_NAMES = new Set(['encodeCsvTransferRow', 'decodeCsvTransferFields']);
 const RULE_NAMES = ['parseCsvTransferContextFields', 'validateCsvCourseContextConsistency',
-  'csvCourseContextMatches', 'validateCsvStudentIdentity', 'findCompatibleCsvStudent'];
+  'csvCourseContextMatches', 'comparableStudentBirthDate', 'validateCsvStudentIdentity', 'findCompatibleCsvStudent'];
 const htmlPath = path.join(__dirname, '..', 'Notenverwaltung.html');
 
 function installHtmlCsvFunctions(modules, htmlLines) {

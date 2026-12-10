@@ -8,6 +8,7 @@ import {
   parseCsvTransferContextFields,
   validateCsvCourseContextConsistency,
   csvCourseContextMatches,
+  comparableStudentBirthDate,
   validateCsvStudentIdentity,
   findCompatibleCsvStudent
 } from './csv-import-rules.js';
@@ -104,7 +105,7 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
     const initialStudents = importCandidate.students.slice();
     const studentsById = new Map(initialStudents.map(student => [student.id, student]));
     const legacyStudents = initialStudents.filter(student => !student.importKey && !csvStudentIdentities.has(student.id));
-    const identityKey = student => JSON.stringify([normLower(student.lastName), normLower(student.firstName), norm(student.birthDate)]);
+    const identityKey = student => JSON.stringify([normLower(student.lastName), normLower(student.firstName), comparableStudentBirthDate(student.birthDate)]);
     const collect = (map, key, item) => {
       if (!map.has(key)) map.set(key, []);
       map.get(key).push(item);
@@ -188,9 +189,11 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
       const normalizedFirstName = norm(firstName);
       const birthDateRaw = norm(parts[7]);
       const birthDate = normalizeCsvDate(birthDateRaw);
-      const homeClass = transferHeader.columnCount >= 13 ? norm(parts[12]) : classLabel;
+      const hasSeparateHomeClass = transferHeader.columnCount >= 13;
+      const homeClass = hasSeparateHomeClass ? norm(parts[12]) : classLabel;
       const csvContext = parseCsvTransferContextFields(parts.slice(8, 12));
-      const csvContextKey = csvCourseKey ? 'id:' + normLower(csvCourseKey) : normLower(courseName) + '|' + normLower(subject);
+      const csvContextKey = csvCourseKey ? 'id:' + normLower(csvCourseKey) :
+        JSON.stringify([normLower(courseName), normLower(subject), hasSeparateHomeClass ? normLower(classLabel) : '']);
       const contextIssues = csvContext.issues.concat(
         validateCsvCourseContextConsistency(csvCourseContexts, csvContextKey, csvContext)
       );
@@ -237,9 +240,9 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
         if (csvContext.contextProvided) {
           candidates = candidates.filter(course => csvCourseContextMatches(course, csvContext));
         }
-        if (classLabel) {
+        if (hasSeparateHomeClass || classLabel) {
           const sameClass = candidates.filter(course => normLower(course.classLabel) === normLower(classLabel));
-          if (sameClass.length > 0) candidates = sameClass;
+          if (hasSeparateHomeClass || sameClass.length > 0) candidates = sameClass;
         }
         if (candidates.length === 1) {
           courseId = candidates[0].id;

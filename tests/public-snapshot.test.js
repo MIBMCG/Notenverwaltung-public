@@ -358,3 +358,15 @@ test('exclusive destination creation preserves a later foreign collision and nev
   assert.equal(fs.readFileSync(second, 'utf8'), 'FOREIGN-BYTES');
   assert.equal(fs.readFileSync(path.join(fx.outputDir, 'a.txt'), 'utf8'), 'abc');
 });
+
+test('the public source snapshot resolves the links in its entry documents', async t => {
+  const { outputDir, sourceRoot } = fixture(t);
+  const repo = path.resolve(__dirname, '..');
+  const manifestPath = 'scripts/public-files.json';
+  for (const file of JSON.parse(fs.readFileSync(path.join(repo, manifestPath), 'utf8')).files) {
+    put(sourceRoot, file, fs.readFileSync(path.join(repo, file)));
+  }
+  await snapshot({ sourceRoot, outputDir, manifestPath });
+  const { verifyDocLinks } = await import('../scripts/verify-doc-links.mjs');
+  await verifyDocLinks({ rootDir: outputDir });
+});

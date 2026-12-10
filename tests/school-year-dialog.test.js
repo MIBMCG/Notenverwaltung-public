@@ -313,6 +313,27 @@ test('M29 review: a completed school-year change focuses the replacement trigger
   assert.equal(document.activeElement, replacementTrigger);
 });
 
+test('rollover retains each cutoff year offset independently for both school levels', async () => {
+  let saved;
+  const { document, dialog, modules } = openAssistant({
+    prepareState(state) {
+      Object.assign(state.settings.halfYearSettings.seckI, { schoolYearStartYear: 2025, schoolYearStartMonth: 8,
+        schoolYearStartDay: 1, h1EndYear: 2025, h1EndMonth: 12, h1EndDay: 18, h2StartYear: 2025, h2StartMonth: 12, h2StartDay: 19 });
+      Object.assign(state.settings.halfYearSettings.seckII, { schoolYearStartYear: 2024, h1EndYear: 2024, h1EndMonth: 12,
+        h1EndDay: 31, h2StartYear: 2025, h2StartMonth: 1, h2StartDay: 1 });
+    },
+    persistState: async candidate => { saved = candidate; }
+  });
+  modules.sandbox.window.confirm = () => true;
+  const applying = dialog.querySelectorAll().at(-1).dispatch('click');
+  await document.body.children[2].children[0].querySelectorAll().at(-1).dispatch('click');
+  await applying;
+  for (const [level, expected] of [['seckI', [2026, 2026, 2026]], ['seckII', [2026, 2026, 2027]]]) {
+    const hys = saved.settings.halfYearSettings[level];
+    assert.deepEqual([hys.schoolYearStartYear, hys.h1EndYear, hys.h2StartYear], expected);
+  }
+});
+
 test('R07/R11: school-year rollover freezes predecessor term assignments without copying them to the successor', async () => {
   let savedCandidate = null;
   const { document, dialog, modules } = openAssistant({

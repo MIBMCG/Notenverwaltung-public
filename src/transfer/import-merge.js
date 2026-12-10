@@ -1,7 +1,64 @@
+import { mergeCorrection } from './exam-merge.js';
 import { supplementMissingImportPeriods, validateMergeIdentityPreflight } from './import-validation.js';
 import { courseImportScope, effectiveCourseYear, resolveUpperSecWrittenCategoryId } from '../domain/courses.js';
 import { SCHEMA_MODES } from '../domain/state.js';
-import { parseAssessmentDateValue, resolveAssessmentTermFromDateValue } from '../domain/terms.js';
+import { getNumericScoreForEntry, resolveEffectiveCategoryWeights, usesSubcategoryWeights } from '../domain/grading.js';
+import { describePeriodChange, parseAssessmentDateValue, resolveAssessmentTermFromDateValue } from '../domain/terms.js';
+
+// Compare the shares used by grading, including the equal-weight fallback.
+// Several legacy entries can contribute to the same category.
+function categoryShares(course, settings, categoryIds) {
+  const weights = new Map();
+  let total = 0;
+  for (const item of resolveEffectiveCategoryWeights(course, null, null, settings)) {
+    const id = categoryIds?.get(item.categoryId) || item.categoryId;
+    if (!(item.weightPercent > 0)) continue;
+    weights.set(id, (weights.get(id) || 0) + item.weightPercent);
+    total += item.weightPercent;
+  }
+  for (const [id, weight] of weights) weights.set(id, weight * 100 / total);
+  return weights;
+}
+
+function courseLabel(course) {
+  return [course.name, course.subject, course.classLabel, course.schoolYearStartYear].filter(Boolean).join(' · ');
+}
+
+function assignmentLabel(settings, assessment) {
+  const category = settings.categories.find(item => item.id === assessment.categoryId);
+  const sub = category?.subcategories?.find(item => item.id === assessment.subcategoryId);
+  return [category?.name, sub?.name].filter(Boolean).join(' / ');
+}
+
+// Even an empty assessment can switch the entire category to the flat average.
+// Track both individual terms and the combined school year used in Sek I.
+function subcategoryModes(state) {
+  const courses = new Map(state.courses.map(course => [course.id, course]));
+  const categories = new Map(state.settings.categories.map(category => [category.id, category]));
+  const groups = new Map();
+  for (const a of state.assessments) {
+    const course = courses.get(a.courseId);
+    if (!course || course.archivedAt) continue;
+    // ensureStateShape has already assigned a canonical term to undated rows.
+    const periods = [['term', a.term]];
+    if (course.schemaMode === SCHEMA_MODES.GRADES) periods.push(['year', a.term.slice(0, 4)]);
+    for (const [scope, period] of periods) {
+      const key = JSON.stringify([a.courseId, a.categoryId, period]);
+      if (!groups.has(key)) groups.set(key, { scope, period, assessments: [] });
+      groups.get(key).assessments.push(a);
+    }
+  }
+  const modes = new Map();
+  for (const { scope, period, assessments } of groups.values()) {
+    const category = categories.get(assessments[0].categoryId);
+    const weighted = usesSubcategoryWeights(category, assessments);
+    for (const a of assessments) {
+      if (!modes.has(a.id)) modes.set(a.id, {});
+      modes.get(a.id)[scope] = { period, weighted };
+    }
+  }
+  return modes;
+}
 
 export function createImportMerge({ ensureStateShape, createEmptyState, generateId }) {
   function mergeImportedStateIntoCurrent(base, incoming, singleArchivePredecessor) {
@@ -12,6 +69,7 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
     const identityPreflight = validateMergeIdentityPreflight(rawBase, rawIncoming);
     const result = ensureStateShape(rawBase);
     incoming = ensureStateShape(rawIncoming);
+    const localModes = subcategoryModes(result);
     const norm = value => String(value || '').trim().toLowerCase();
     const canonicalize = value => {
       if (Array.isArray(value)) return value.map(canonicalize);
@@ -28,22 +86,40 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
       valueNumeric: score && score.valueNumeric
     });
     const assessmentMetadata = assessment => Object.fromEntries(
-      Object.entries(assessment || {}).filter(([key]) => !['id', 'courseId', 'scores'].includes(key))
+      Object.entries(assessment || {}).filter(([key]) => !['id', 'courseId', 'scores', 'correction'].includes(key))
     );
     const summary = {
       studentsAdded: 0,
       coursesAdded: 0,
       assessmentsAdded: 0,
+      periodChanges: [],
+      calculationChanges: [],
       assessmentMetadataConflicts: 0,
       scoreConflicts: 0,
       termResultConflicts: 0,
       archiveConflicts: 0,
       upperSecContextConflicts: 0,
+      enrollmentStatusConflicts: 0,
       writtenExamSubjectConflicts: 0
     };
 
     const categoryIdMap = new Map();
     const subcategoryIdMap = new Map();
+    const incompatibleSubcategories = new Map();
+    const sourceNames = new Map();
+    function recordMapping(categoryId, subcategoryId, name) {
+      const key = JSON.stringify([categoryId, subcategoryId]);
+      if (!sourceNames.has(key)) sourceNames.set(key, []);
+      sourceNames.get(key).push(name);
+    }
+    function checkMapping(course, categoryId, subcategoryId) {
+      const names = sourceNames.get(JSON.stringify([categoryId, subcategoryId]));
+      if (names?.length > 1) {
+        throw new Error('Zusammenführen abgebrochen. In ' + courseLabel(course) + ' würden die ' +
+          (subcategoryId ? 'Unterkategorien ' : 'Kategorien ') + names.join(' und ') +
+          ' zusammenfallen. Bitte Namen und Zuordnungen in beiden Beständen eindeutig machen und eine neue Sicherung erstellen.');
+      }
+    }
     const resultCategories = result.settings.categories || (result.settings.categories = []);
     for (const category of incoming.settings.categories || []) {
       let target = resultCategories.find(c => c.id === category.id) || resultCategories.find(c => norm(c.name) === norm(category.name));
@@ -54,6 +130,7 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
         resultCategories.push(target);
       }
       categoryIdMap.set(category.id, target.id);
+      recordMapping(target.id, null, category.name);
       target.subcategories = Array.isArray(target.subcategories) ? target.subcategories : [];
       for (const sub of category.subcategories || []) {
         let targetSub = target.subcategories.find(s => s.id === sub.id) || target.subcategories.find(s => norm(s.name) === norm(sub.name));
@@ -62,21 +139,38 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
           if (!targetSub.id || target.subcategories.some(s => s.id === targetSub.id)) targetSub.id = generateId('subcat');
           target.subcategories.push(targetSub);
         }
-        subcategoryIdMap.set(category.id + '|' + sub.id, targetSub.id);
+        const key = JSON.stringify([category.id, sub.id]);
+        subcategoryIdMap.set(key, targetSub.id);
+        recordMapping(target.id, targetSub.id, category.name + ' / ' + sub.name);
+        if (Number(sub.weightPercent || 0) !== Number(targetSub.weightPercent || 0)) {
+          incompatibleSubcategories.set(JSON.stringify([target.id, targetSub.id]), target.name + ' / ' + targetSub.name +
+            ' (Sicherung ' + (sub.weightPercent || 0) + ' %, lokal ' + (targetSub.weightPercent || 0) + ' %)');
+        }
       }
     }
 
     const weightTemplateIdMap = new Map();
     const resultTemplates = result.settings.weightTemplates || (result.settings.weightTemplates = []);
+    const orderedWeights = items => items.map(item => [item.categoryId, item.weightPercent])
+      .sort(([a, x], [b, y]) => a < b ? -1 : a > b ? 1 : x - y);
     for (const template of incoming.settings.weightTemplates || []) {
-      let target = resultTemplates.find(t => t.id === template.id) || resultTemplates.find(t => norm(t.name) === norm(template.name));
+      const items = (template.items || []).map(item => ({
+        categoryId: categoryIdMap.get(item.categoryId) || item.categoryId,
+        weightPercent: item.weightPercent
+      }));
+      const weights = orderedWeights(items);
+      const sameWeights = t => semanticEqual(weights, orderedWeights(t.items));
+      let name = template.name;
+      let target = resultTemplates.find(t => t.id === template.id && sameWeights(t));
+      for (let suffix = 1; !target; suffix++) {
+        const named = resultTemplates.filter(t => norm(t.name) === norm(name));
+        if (!named.length) break;
+        target = named.find(sameWeights);
+        if (!target) name = template.name + (suffix === 1 ? ' (Import)' : ' (Import ' + suffix + ')');
+      }
       if (!target) {
-        target = clone(template);
+        target = { ...clone(template), name, items };
         if (!target.id || resultTemplates.some(t => t.id === target.id)) target.id = generateId('wt');
-        target.items = (template.items || []).map(item => ({
-          categoryId: categoryIdMap.get(item.categoryId) || item.categoryId,
-          weightPercent: Number(item.weightPercent) || 0
-        }));
         resultTemplates.push(target);
       }
       weightTemplateIdMap.set(template.id, target.id);
@@ -87,12 +181,20 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
     const studentsAddedByThisMerge = new Set();
     const studentsById = new Map((result.students || []).map(s => [s.id, s]));
     for (const student of incoming.students || []) {
-      let target = studentsById.get(student.id);
+      let target = studentsById.get(identityPreflight.studentTargetIds.get(student.id));
       if (!target) {
         target = clone(student);
         result.students.push(target); studentsById.set(target.id, target); summary.studentsAdded++;
         studentsAddedByThisMerge.add(target.id);
-      } else if (!target.homeClass && student.homeClass) target.homeClass = student.homeClass;
+      } else {
+        if (!target.homeClass && student.homeClass) target.homeClass = student.homeClass;
+        if (!target.importKey && student.importKey && student.importKey !== target.id) target.importKey = student.importKey;
+        if (target.importKey || student.importKey) {
+          for (const key of ['lastName', 'firstName', 'birthDate']) {
+            if (!target[key] && student[key]) target[key] = student[key];
+          }
+        }
+      }
       studentIdMap.set(student.id, target.id);
     }
 
@@ -134,7 +236,7 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
         const subcategories = [];
         for (const sub of category.subcategories || []) {
           const sourceSubId = prior?.subcategories?.find(entry => entry.id === sub.id)?.targetId || sub.id;
-          const targetSubId = subcategoryIdMap.get(sourceId + '|' + sourceSubId) || sourceSubId;
+          const targetSubId = subcategoryIdMap.get(JSON.stringify([sourceId, sourceSubId])) || sourceSubId;
           if (targetSubId !== sub.id) subcategories.push({ id: sub.id, targetId: targetSubId });
         }
         if (category.id !== targetId || subcategories.length) categories.push({ id: category.id, targetId, subcategories });
@@ -224,6 +326,7 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
         if (!mappedStudentId) continue;
         if (enrolledIds.has(mappedStudentId)) {
           const localEnrollment = target.enrollments.find(item => item.studentId === mappedStudentId);
+          if (!!localEnrollment.withdrawn !== !!enrollment.withdrawn) summary.enrollmentStatusConflicts++;
           if (!!localEnrollment.writtenExamSubjectQ4 !== !!enrollment.writtenExamSubjectQ4) {
             summary.writtenExamSubjectConflicts++;
           }
@@ -306,6 +409,36 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
       }
     }
 
+    const sourceCourses = new Map(incoming.courses.map(course => [course.id, course]));
+    const reviewedCourses = new Set();
+    const reviewedGrades = new Map();
+    function compareWeights(source, target) {
+      if (reviewedCourses.has(source.id)) return;
+      reviewedCourses.add(source.id);
+      const before = categoryShares(source, incoming.settings, categoryIdMap);
+      const after = categoryShares(target, result.settings);
+      for (const category of resultCategories) {
+        const from = before.get(category.id) || 0, to = after.get(category.id) || 0;
+        if (Math.abs(from - to) < 1e-10) continue;
+        summary.calculationChanges.push({ kind: 'weight', courseId: target.id, courseName: courseLabel(target),
+          label: category.name, from, to });
+      }
+    }
+    function compareGrade(score, source, target) {
+      if (target.archivedAt || target.schemaMode !== SCHEMA_MODES.GRADES) return;
+      const from = getNumericScoreForEntry(score, source, incoming.settings);
+      const to = getNumericScoreForEntry(score, target, result.settings);
+      if (from === to) return;
+      const label = String(score.valueRaw).trim();
+      if (!reviewedGrades.has(target.id)) reviewedGrades.set(target.id, new Set());
+      if (reviewedGrades.get(target.id).has(label)) return;
+      reviewedGrades.get(target.id).add(label);
+      summary.calculationChanges.push({ kind: 'grade', courseId: target.id, courseName: courseLabel(target),
+        label, from, to });
+    }
+
+    const touchedCategories = new Set();
+    const changedAssignments = [];
     const assessmentsById = new Map((result.assessments || []).map(a => [a.id, a]));
     for (const assessment of incoming.assessments || []) {
       const mappedCourseId = courseIdMap.get(assessment.courseId);
@@ -313,6 +446,7 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
       const isNewImportedArchive = mappedCourse && mappedCourse.archivedAt && coursesAddedByThisMerge.has(mappedCourse.id);
       const skippedExistingArchive = mappedCourse && mappedCourse.archivedAt && !isNewImportedArchive;
       for (const studentId of Object.keys(assessment.scores || {})) noteStudentReference(studentId, !skippedExistingArchive);
+      for (const row of assessment.correction?.rows || []) noteStudentReference(row.studentId, !skippedExistingArchive);
       if (!mappedCourseId) continue;
       if (mappedCourse && mappedCourse.archivedAt && !isNewImportedArchive) {
         // Bestehende Archive bleiben unveraendert. Die Zusammenfassung meldet
@@ -326,11 +460,14 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
         const sameId = assessmentsById.get(assessment.id);
         const archivedTarget = sameId && sameId.courseId === mappedCourseId ? sameId : null;
         if (!archivedTarget) {
+          if (assessment.correction) throw new Error('Eine Korrektur kann nicht in ein bestehendes Archiv eingefügt werden.');
           summary.archiveConflicts += 1 + Object.entries(assessment.scores || {})
             .filter(([studentId]) => studentIdMap.has(studentId)).length;
           continue;
         }
+        mergeCorrection(archivedTarget, assessment, studentIdMap, semanticEqual, true);
         if (!semanticEqual(assessmentMetadata(archivedTarget), assessmentMetadata(archivedProbe))) {
+          if (assessment.correction) throw new Error('Die Korrektur gehört zu einer abweichenden archivierten Leistung.');
           summary.archiveConflicts++;
         }
         for (const [oldStudentId, score] of Object.entries(assessment.scores || {})) {
@@ -348,20 +485,31 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
       const mappedCategoryId = isNewImportedArchive ? assessment.categoryId : (categoryIdMap.get(assessment.categoryId) || assessment.categoryId);
       const mappedSubcategoryId = isNewImportedArchive
         ? (assessment.subcategoryId || null)
-        : (assessment.subcategoryId ? (subcategoryIdMap.get(assessment.categoryId + '|' + assessment.subcategoryId) || assessment.subcategoryId) : null);
+        : (assessment.subcategoryId ? (subcategoryIdMap.get(JSON.stringify([assessment.categoryId, assessment.subcategoryId])) || assessment.subcategoryId) : null);
       const probe = { ...assessment, courseId: mappedCourseId, categoryId: mappedCategoryId, subcategoryId: mappedSubcategoryId };
       if (!mappedCourse.archivedAt && probe.termAssignment === 'auto' && probe.date) {
         const date = parseAssessmentDateValue(probe.date);
         if (date) probe.term = resolveAssessmentTermFromDateValue(date, mappedCourse, result.settings);
       }
       let target = assessmentsById.get(assessment.id);
+      let accepted = !target;
       if (!target) {
         target = clone(probe);
+        delete target.correction;
         target.scores = {};
         result.assessments.push(target); assessmentsById.set(target.id, target); summary.assessmentsAdded++;
       } else if (!semanticEqual(assessmentMetadata(target), assessmentMetadata(probe))) {
+        if (target.correction || assessment.correction) throw new Error('Korrekturkonflikt durch abweichende Leistungsdaten.');
         summary.assessmentMetadataConflicts++;
       }
+      if ((target.correction || assessment.correction) && target.courseId !== mappedCourseId) {
+        throw new Error('Korrekturkonflikt durch abweichenden Kurs.');
+      }
+      const sourceCourse = sourceCourses.get(assessment.courseId);
+      const previousRows = target.correction?.rows.length || 0;
+      if (assessment.correction && !target.correction) accepted = true;
+      mergeCorrection(target, assessment, studentIdMap, semanticEqual);
+      if (target.correction?.rows.length > previousRows) accepted = true;
       target.scores = target.scores || {};
       for (const [oldStudentId, score] of Object.entries(assessment.scores || {})) {
         const mappedStudentId = studentIdMap.get(oldStudentId);
@@ -373,6 +521,76 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
           continue;
         }
         target.scores[mappedStudentId] = clone(score);
+        accepted = true;
+      }
+      if (mappedCourse.archivedAt) continue;
+      if (target.categoryId !== mappedCategoryId || (target.subcategoryId || null) !== mappedSubcategoryId) {
+        changedAssignments.push({ assessment, target, mappedCategoryId, mappedCourse });
+      }
+      if (!accepted) continue;
+      touchedCategories.add(JSON.stringify([mappedCourseId, mappedCategoryId]));
+      touchedCategories.add(JSON.stringify([mappedCourseId, target.categoryId]));
+      compareWeights(sourceCourse, mappedCourse);
+      if (target.term !== assessment.term) {
+        const change = describePeriodChange(
+          assessment, mappedCourse, target.term, incoming.settings, result.settings, sourceCourse
+        );
+        change.courseName = courseLabel(mappedCourse);
+        if (target.title !== assessment.title) change.title += ' → ' + target.title;
+        summary.periodChanges.push(change);
+      }
+    }
+    // A new value in B can change the average together with a previously
+    // imported value in A. Check all participating assignments, including A.
+    for (const { assessment, target, mappedCategoryId, mappedCourse } of changedAssignments) {
+      if (![mappedCategoryId, target.categoryId].some(id => touchedCategories.has(JSON.stringify([mappedCourse.id, id])))) continue;
+      const from = assignmentLabel(incoming.settings, assessment);
+      const to = assignmentLabel(result.settings, target);
+      if (assessment.subcategoryId || target.subcategoryId) {
+        throw new Error('Zusammenführen abgebrochen. Abweichende Unterkategorie in ' + courseLabel(mappedCourse) +
+          ' · ' + target.title + ' (Sicherung ' + from + ', lokal ' + to + '). Bitte die Zuordnung abgleichen und eine neue Sicherung erstellen.');
+      }
+      summary.calculationChanges.push({ kind: 'category', courseId: mappedCourse.id, courseName: courseLabel(mappedCourse),
+        label: target.title, from, to });
+    }
+    for (const assessment of result.assessments) {
+      if (!touchedCategories.has(JSON.stringify([assessment.courseId, assessment.categoryId]))) continue;
+      const course = coursesById.get(assessment.courseId);
+      checkMapping(course, assessment.categoryId, null);
+      if (!assessment.subcategoryId) continue;
+      checkMapping(course, assessment.categoryId, assessment.subcategoryId);
+      const incompatible = incompatibleSubcategories.get(JSON.stringify([assessment.categoryId, assessment.subcategoryId]));
+      if (incompatible) {
+        throw new Error('Zusammenführen abgebrochen. Abweichende Untergewichtung in ' + courseLabel(coursesById.get(assessment.courseId)) +
+          ' · ' + incompatible + '. Bitte die Gewichte in beiden Beständen abgleichen oder getrennte Unterkategorien verwenden und eine neue Sicherung erstellen.');
+      }
+    }
+    const importedModes = subcategoryModes(incoming);
+    const mergedModes = subcategoryModes(result);
+    for (const a of result.assessments) {
+      if (!touchedCategories.has(JSON.stringify([a.courseId, a.categoryId]))) continue;
+      for (const [origin, modes] of [['lokal', localModes], ['Sicherung', importedModes]]) {
+        const previous = modes.get(a.id);
+        for (const [scope, after] of Object.entries(mergedModes.get(a.id) || {})) {
+          const before = previous?.[scope];
+          if (!before || !after || before.weighted === after.weighted) continue;
+          const rule = weighted => weighted ? 'Gewichte der Unterkategorien' : 'nur Gewichte der Leistungen';
+          throw new Error('Zusammenführen abgebrochen. ' + courseLabel(coursesById.get(a.courseId)) +
+            ' · ' + assignmentLabel(result.settings, a) + ' · ' + after.period + ' (' + origin + ' ' +
+            rule(before.weighted) + ', nach dem Import ' + rule(after.weighted) +
+            '). Bitte die Unterkategorien und ihre Gewichte bei allen Leistungen prüfen, auch bei leeren.');
+        }
+      }
+    }
+    for (const assessment of incoming.assessments) {
+      if (!reviewedCourses.has(assessment.courseId)) continue;
+      const target = assessmentsById.get(assessment.id);
+      checkMapping(coursesById.get(target.courseId), categoryIdMap.get(assessment.categoryId), null);
+      for (const [id, score] of Object.entries(assessment.scores || {})) {
+        const kept = target.scores[studentIdMap.get(id)];
+        if (kept && kept.status === score.status && kept.valueRaw === score.valueRaw) {
+          compareGrade(score, sourceCourses.get(assessment.courseId), coursesById.get(target.courseId));
+        }
       }
     }
     const retainedAddedStudentIds = new Set();

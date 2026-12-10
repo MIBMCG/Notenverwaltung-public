@@ -143,8 +143,9 @@ test('R06: unenrolling with QuotaExceededError keeps enrollment retryable and pr
   await byButtonText(app.root, 'aus Kurs entfernen').dispatch('click');
   const persistedAfterRetry = await app.Storage.loadState();
   const storedCourseAfterRetry = persistedAfterRetry.courses.find(candidate => candidate.id === course.id);
-  assert.equal(storedCourseAfterRetry.enrollments.some(enrollment => enrollment.studentId === student.id), false,
+  assert.equal(app.DomainModel.listEnrollmentsForCourse(persistedAfterRetry, course.id).some(enrollment => enrollment.studentId === student.id), false,
     'retry removes the enrollment after persistence succeeds');
+  assert.ok(app.DomainModel.listStudentReportCourses(persistedAfterRetry, student.id).some(item => item.id === course.id));
   assert.ok(persistedAfterRetry.students.some(candidate => candidate.id === student.id),
     'unenrollment does not delete the person');
   const retainedScore = persistedAfterRetry.assessments.find(candidate => candidate.id === assessment.id).scores[student.id];
@@ -232,6 +233,7 @@ test('R12: rejected period save preserves dates, names and automatic terms throu
   const before = JSON.parse(JSON.stringify(await app.Storage.loadState()));
   const alerts = [];
   app.sandbox.window.alert = value => alerts.push(String(value));
+  app.sandbox.window.confirm = () => true;
   for (const [id, value] of Object.entries({
     'settings-seckI-h2-start': '2026-02-01',
     'settings-seckI-h1-name': 'R12 neuer Name'

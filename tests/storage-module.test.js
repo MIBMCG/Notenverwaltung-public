@@ -19,7 +19,7 @@ const STORAGE_KEY_ENC_FLAG = 'notenverwaltung_v1_encrypted';
 
 const API_KEYS = [
   'loadState', 'loadCurrentSessionState', 'flushPendingWrites', 'saveState', 'replaceState', 'resetState', 'enableEncryption', 'hasSessionPassword',
-  'encryptForBackup', 'lockSession', 'exportStateEncrypted',
+  'getConfirmedEncryptedBackup', 'encryptForBackup', 'lockSession', 'exportStateEncrypted',
   'importStateEncryptedFromText', 'isEncrypted', 'changePassword',
   'setSessionTimeoutMinutes', 'getSessionTimeoutMinutes', '_encryptJsonWithSalt',
   '_decryptPayload', 'getRecoveryStatus', 'getRecoveryMigrationBackup',
@@ -112,7 +112,7 @@ test('Storage-Modul importiert ohne Browser-Globals und exportiert nur die Fabri
   assert.equal(typeof loaded.exports.createStorage, 'function');
 });
 
-test('createStorage erzeugt die vereinbarte API einschließlich Recovery und registriert erst dann neun Listener', () => {
+test('createStorage erzeugt die vereinbarte API einschließlich Recovery und registriert erst dann acht Listener', () => {
   const { globals, listenerTypes } = createFactorySandbox();
   const { exports } = loadEsmGraph('src/infrastructure/storage.js', { globals });
   assert.deepEqual(listenerTypes, []);
@@ -123,7 +123,7 @@ test('createStorage erzeugt die vereinbarte API einschließlich Recovery und reg
     createInitialState: () => ({ courses: [] })
   });
   assert.deepEqual(Object.keys(storage).sort(), API_KEYS.slice().sort());
-  assert.deepEqual(listenerTypes.sort(), ['beforeunload', 'click', 'focus', 'keydown', 'mousemove', 'pagehide', 'pageshow', 'storage', 'touchstart']);
+  assert.deepEqual(listenerTypes.sort(), ['click', 'focus', 'keydown', 'mousemove', 'pagehide', 'pageshow', 'storage', 'touchstart']);
   assert.equal(Object.hasOwn(globals.window, 'Storage'), false);
 });
 
@@ -171,7 +171,7 @@ test('Fabrikerzeugung beruehrt weder Speicher, Kryptografie noch Timer-Globals',
     DomainModel: { ensureStateShape: state => state },
     createInitialState: () => ({ courses: [] })
   });
-  assert.equal(listenerTypes.length, 9);
+  assert.equal(listenerTypes.length, 8);
   assert.deepEqual(timerAccesses, { setTimeout: 0, clearTimeout: 0 });
 });
 

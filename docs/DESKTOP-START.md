@@ -1,5 +1,7 @@
 # Weiterarbeit am Desktop
 
+**10. Dezember 2026.** Nach der Integration von 1.8.0 auf main weiterarbeiten. Zuerst lokale Änderungen prüfen und die [aktuelle Übergabe](../ARBEITSSTAND.md) lesen. Die folgenden Schritte sind historisch.
+
 **20. November 2026.** Der lokale Branch `codex/review-korrekturen` enthält die weitere Bearbeitung von A3 bis D3. Der [Maßnahmenplan](superpowers/plans/2026-11-18-review-korrekturen.md) enthält die Abnahme. Die folgenden Angaben dokumentieren die frühere Übergabe auf dem Stand von A2.
 
 Stand vom 19. November 2026. Arbeitsrepository ist `MIBMCG/Notenverwaltung-public`.

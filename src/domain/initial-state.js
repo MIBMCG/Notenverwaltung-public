@@ -1,4 +1,4 @@
-import { createEmptyState } from './state.js';
+import { createEmptyState, createUpperSecPeriods } from './state.js';
 
 export function createInitialState(referenceDate) {
   if (!referenceDate || typeof referenceDate.getTime !== 'function' ||
@@ -14,7 +14,7 @@ export function createInitialState(referenceDate) {
     h2StartYear: year + 1, h2StartMonth: 2, h2StartDay: 1
   };
   const state = createEmptyState();
-  state.settings.halfYearSettings = { seckI: { ...halfYear }, seckII: { ...halfYear } };
+  state.settings.halfYearSettings = { seckI: { ...halfYear }, seckII: createUpperSecPeriods(year) };
   state.settings.termCutoffs = {
     schoolYearStartMonth: 8, h1EndMonth: 1, h1EndDay: 31, h2StartMonth: 2, h2StartDay: 1
   };

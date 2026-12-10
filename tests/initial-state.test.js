@@ -25,7 +25,7 @@ function assertInitialDates(state, expectedStartYear) {
     h2StartDay: 1
   };
   assert.deepEqual(JSON.parse(JSON.stringify(state.settings.halfYearSettings.seckI)), expected);
-  assert.deepEqual(JSON.parse(JSON.stringify(state.settings.halfYearSettings.seckII)), expected);
+  assert.deepEqual(JSON.parse(JSON.stringify(state.settings.halfYearSettings.seckII)), { ...expected, h1EndYear: expectedStartYear, h1EndMonth: 12, h2StartMonth: 1 });
 }
 
 function fixedDate(year, monthIndex, day) {
@@ -232,7 +232,7 @@ test('existing exact historical dates survive plaintext and encrypted load/save/
   for (const mode of ['plaintext', 'encrypted']) {
     const factory = loadModules({ dateImpl: fixedDate(2026, 8, 15) });
     const state = factory.DomainModel.createEmptyState();
-    assert.deepEqual(configuredDateSnapshot(state), HISTORIC_DATE_SNAPSHOT);
+    setDateSnapshot(state, HISTORIC_DATE_SNAPSHOT);
     await assertStoredDateRoundTrip(mode, state, HISTORIC_DATE_SNAPSHOT, password);
   }
 });

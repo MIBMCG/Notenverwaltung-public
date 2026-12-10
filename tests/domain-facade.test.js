@@ -25,14 +25,26 @@ const expected = [
 const json = value => JSON.parse(JSON.stringify(value));
 const FIXED_INSTANT = '2026-09-04T08:09:10.000Z';
 
-function assertModernStateMatchesFrozenLegacy(modernValue, legacyValue, selectState = value => value) {
+function assertModernStateMatchesFrozenLegacy(modernValue, legacyValue, start, selectState = value => value) {
   const modernComparable = json(modernValue);
   const modernState = selectState(modernComparable);
   assert.equal(modernState.lastGradesheetCourseId, null);
   delete modernState.lastGradesheetCourseId;
   delete modernState.settings.schoolProfile;
   delete modernState.settings.categoryRoles;
-  assert.deepEqual(modernComparable, json(legacyValue));
+  const legacyComparable = json(legacyValue);
+  const legacyState = selectState(legacyComparable);
+  const upper = {
+    schoolYearStartYear: start, schoolYearStartMonth: 8, schoolYearStartDay: 1,
+    h1EndYear: start, h1EndMonth: 12, h1EndDay: 31,
+    h2StartYear: start + 1, h2StartMonth: 1, h2StartDay: 1
+  };
+  legacyState.settings.halfYearSettings.seckII = upper;
+  if (legacyComparable.snapshot) legacyComparable.snapshot.halfYearSettings.seckII = upper;
+  for (const course of legacyState.courses) {
+    if (course.archiveSnapshot) course.archiveSnapshot.halfYearSettings.seckII = upper;
+  }
+  assert.deepEqual(modernComparable, legacyComparable);
 }
 
 function loadPair(instant = FIXED_INSTANT) {
@@ -59,7 +71,7 @@ function loadPair(instant = FIXED_INSTANT) {
 test('facade preserves legacy public keys and adds the school profile normalizer', () => {
   const { exports, modern, legacy } = loadPair();
   assert.deepEqual(Object.keys(exports), ['createDomainModel']);
-  assert.deepEqual(Object.keys(modern).sort(), [...expected, 'normalizeSchoolProfile'].sort());
+  assert.deepEqual(Object.keys(modern).sort(), [...expected, 'normalizeSchoolProfile', 'createUpperSecPeriods'].sort());
   assert.deepEqual(Object.keys(legacy).sort(), expected);
   for (const name of expected) {
     if (typeof legacy[name] === 'function') assert.equal(modern[name].length, legacy[name].length, name);
@@ -81,7 +93,7 @@ test('facade keeps representative factory defaults, deterministic IDs and mutati
     return state;
   }
   const actual = scenario(modern);
-  assertModernStateMatchesFrozenLegacy(actual, scenario(legacy));
+  assertModernStateMatchesFrozenLegacy(actual, scenario(legacy), 2025);
   assert.equal(actual.courses[0].enrollments[0].writtenExamSubjectQ4, false);
 });
 
@@ -114,7 +126,7 @@ test('facade binds the clock to archive snapshots and default/manual archive met
     return { state, snapshot };
   }
   const actual = scenario(modern);
-  assertModernStateMatchesFrozenLegacy(actual, scenario(legacy), value => value.state);
+  assertModernStateMatchesFrozenLegacy(actual, scenario(legacy), 2025, value => value.state);
   assert.equal(actual.snapshot.createdAt, FIXED_INSTANT);
   assert.equal(actual.state.courses[0].archivedAt, FIXED_INSTANT);
   assert.equal(actual.state.courses[0].archiveReason, 'manual');
@@ -142,7 +154,7 @@ test('facade injects real term services and clock for dated and undated migratio
     for (const assessment of actualWithoutNewAssignmentMetadata.assessments) {
       delete assessment.termAssignment;
     }
-    assertModernStateMatchesFrozenLegacy(actualWithoutNewAssignmentMetadata, legacy.ensureStateShape(json(input)));
+    assertModernStateMatchesFrozenLegacy(actualWithoutNewAssignmentMetadata, legacy.ensureStateShape(json(input)), 2026);
     assert.deepEqual(json(actual.assessments.map(item => [item.id, item.termAssignment])), [
       ['a1', 'auto'],
       ['a2', 'auto']
@@ -175,5 +187,5 @@ test('facade creation permits lazy callbacks to later-initialized real GradingLo
     resolveAssessmentTermFromDateValue: (...args) => grading.resolveAssessmentTermFromDateValue(...args)
   } });
   const grading = loadLegacyDomain().GradingLogic;
-  assertModernStateMatchesFrozenLegacy(facade.ensureStateShape({}), legacy.ensureStateShape({}));
+  assertModernStateMatchesFrozenLegacy(facade.ensureStateShape({}), legacy.ensureStateShape({}), 2026);
 });

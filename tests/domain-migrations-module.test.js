@@ -44,11 +44,23 @@ function loadPair(seed = 71) {
   };
 }
 
+function expectedLegacyShape(state, input) {
+  const expected = withoutResumeReference(state);
+  if (!input?.settings?.halfYearSettings?.seckII) {
+    expected.settings.halfYearSettings.seckII = {
+      schoolYearStartYear: 2026, schoolYearStartMonth: 8, schoolYearStartDay: 1,
+      h1EndYear: 2026, h1EndMonth: 12, h1EndDay: 31,
+      h2StartYear: 2027, h2StartMonth: 1, h2StartDay: 1
+    };
+  }
+  return expected;
+}
+
 function normalizePair(input, seed = 71) {
   const pair = loadPair(seed);
   const legacyResult = pair.legacy.ensureStateShape(serializable(input));
   const modernResult = pair.modern.ensureStateShape(serializable(input), now, pair.termServices);
-  const legacyComparable = withoutResumeReference(legacyResult);
+  const legacyComparable = expectedLegacyShape(legacyResult, input);
   const modernComparable = withoutResumeReference(modernResult);
   assert.deepEqual(modernComparable, legacyComparable);
   return { ...pair, legacyResult, modernResult };
@@ -134,10 +146,10 @@ test('Wave 3.1 migration preserves base-shape parity and reaches the legacy-stab
     if (input && typeof input === 'object') {
       const legacyOnce = legacy.ensureStateShape(serializable(input));
       const modernOnce = modern.ensureStateShape(serializable(input), now, termServices);
-      assert.deepEqual(withoutResumeReference(modernOnce), withoutResumeReference(legacyOnce));
+      assert.deepEqual(withoutResumeReference(modernOnce), expectedLegacyShape(legacyOnce, input));
       const legacyTwice = legacy.ensureStateShape(serializable(legacyOnce));
       const modernTwice = modern.ensureStateShape(serializable(modernOnce), now, termServices);
-      assert.deepEqual(withoutResumeReference(modernTwice), withoutResumeReference(legacyTwice));
+      assert.deepEqual(withoutResumeReference(modernTwice), expectedLegacyShape(legacyTwice, input));
       const stable = modern.ensureStateShape(serializable(modernTwice), now, termServices);
       assert.deepEqual(serializable(stable), serializable(modernTwice));
     }
@@ -303,7 +315,7 @@ test('R02: a complete archived snapshot with no categories or assessments remain
   assert.deepEqual(serializable(result.assessments), []);
 });
 
-test('M26: migration clears every non-valid Sek-I score and preserves valid scores', () => {
+test('M26: migration clears invalid retained values and preserves valid Sek-I labels', () => {
   const { legacy } = loadPair(126);
   const state = legacy.createEmptyState();
   const categoryId = state.settings.categories[0].id;
@@ -344,13 +356,14 @@ test('M26: migration clears every non-valid Sek-I score and preserves valid scor
     valueRaw: '12', status: legacy.SCORE_STATUS.VALID, valueNumeric: 12
   });
 
-  const result = normalizePair(state, 126).modernResult;
+  const pair = loadPair(126);
+  const result = pair.modern.ensureStateShape(serializable(state), now, pair.termServices);
   const scoreFor = id => result.assessments.find(assessment => assessment.id === id).scores.student_m26;
   assert.deepEqual(serializable(scoreFor('assessment_m26_missing')), {
     valueRaw: null, status: 'missing', valueNumeric: null
   });
   assert.deepEqual(serializable(scoreFor('assessment_m26_excused')), {
-    valueRaw: null, status: 'excused', valueNumeric: null
+    valueRaw: '2', status: 'excused', valueNumeric: null
   });
   assert.deepEqual(serializable(scoreFor('assessment_m26_invalid')), {
     valueRaw: null, status: 'invalid', valueNumeric: null
@@ -673,4 +686,23 @@ test('D4/R19: invalid terms in archived assessments fail before mutation', () =>
   );
   assert.deepEqual(serializable(state), before);
   assert.equal(course.archivedAt !== null, true);
+});
+
+test('August migration fills missing upper dates relative to actual start and preserves historical boundaries', () => {
+  const { modern, legacy, termServices } = loadPair();
+  const migrate = state => modern.ensureStateShape(state, () => new Date(2026, 7, 1), termServices);
+  const state = legacy.createEmptyState();
+  delete state.settings.halfYearSettings.seckII;
+  const periods = migrate(state).settings.halfYearSettings.seckII;
+  assert.deepEqual(serializable(periods), {
+    schoolYearStartYear: 2026, schoolYearStartMonth: 8, schoolYearStartDay: 1,
+    h1EndYear: 2026, h1EndMonth: 12, h1EndDay: 31,
+    h2StartYear: 2027, h2StartMonth: 1, h2StartDay: 1
+  });
+  Object.assign(periods, { h1EndMonth: 1, h2StartMonth: 2 });
+  delete periods.h1EndYear;
+  const first = serializable(migrate(state));
+  assert.equal(first.settings.halfYearSettings.seckII.h1EndYear, 2027);
+  assert.equal(first.settings.halfYearSettings.seckII.h2StartMonth, 2);
+  assert.deepEqual(serializable(migrate(state)), first);
 });

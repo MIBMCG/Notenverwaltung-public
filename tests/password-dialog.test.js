@@ -116,13 +116,25 @@ function openPrompt(env, opts) {
 }
 
 function parseViewportTags(html) {
-  return [...html.matchAll(/<meta\b[^>]*>/gi)]
+  // Script strings can contain the markup of a separate print window.
+  const markup = html.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '');
+  return [...markup.matchAll(/<meta\b[^>]*>/gi)]
     .map(match => Object.fromEntries([...match[0].matchAll(/([\w-]+)\s*=\s*["']([^"']*)["']/g)].map(([, key, value]) => [key.toLowerCase(), value])))
     .filter(attributes => attributes.name === 'viewport');
 }
 
 test('L20: shipped document enables standard mobile viewport scaling without disabling zoom', () => {
   const html = fs.readFileSync(path.join(root, 'Notenverwaltung.html'), 'utf8');
+  assertMobileViewport(html);
+});
+
+test('the separate exam print window also allows standard mobile zoom', () => {
+  const { loadEsmGraph } = require('./harness/load-esm-graph');
+  const { printDocument } = loadEsmGraph('src/ui/exam-report.js').exports;
+  assertMobileViewport(printDocument([]));
+});
+
+function assertMobileViewport(html) {
   const viewportTags = parseViewportTags(html);
 
   assert.equal(viewportTags.length, 1);
@@ -134,7 +146,7 @@ test('L20: shipped document enables standard mobile viewport scaling without dis
   assert.equal(directives['initial-scale'], '1');
   assert.equal(Object.hasOwn(directives, 'user-scalable'), false, 'user-scalable must not restrict browser zoom');
   assert.equal(Object.hasOwn(directives, 'maximum-scale'), false, 'maximum-scale must not cap browser zoom');
-});
+}
 
 test('L20: existing-password prompt fits a narrow viewport and submits with the current-password hint', async () => {
   const env = loadPrompt();

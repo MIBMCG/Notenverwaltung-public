@@ -118,12 +118,31 @@ test('A3: empty assessments and a status without a grade survive an allowed sche
   assert.equal(stored.assessments[1].scores[ctx.students[0].id].status, 'excused');
 });
 
+test('changing level immediately updates only dated automatic assessments to the new cutoff', () => {
+  const { modules, helpers } = loadCourseContextUiHelpers();
+  const ctx = buildCourseState(modules, { schemaMode: 'uppersec' });
+  Object.assign(ctx.state.settings.halfYearSettings.seckI, { h2StartMonth: 2, h2StartDay: 1 });
+  Object.assign(ctx.state.settings.halfYearSettings.seckII, { h2StartMonth: 2, h2StartDay: 15 });
+  for (const [date, termAssignment] of [['2026-02-08', 'auto'], ['2026-02-08', 'manual'], [null, 'auto']]) {
+    addAssessment(modules, ctx, { categoryId: ctx.categoryIds.oral, term: '2025-H1', date, termAssignment });
+  }
+  helpers.applyCourseSchemaContextChange(ctx.state, ctx.course.id, { schemaMode: 'grades' });
+  const expected = ['2025-H2', '2025-H1', '2025-H1'];
+  assert.deepEqual(Array.from(ctx.state.assessments, a => a.term), expected);
+  assert.deepEqual(Array.from(modules.DomainModel.ensureStateShape(ctx.state).assessments, a => a.term), expected);
+});
+
+function termRecalculationHelpers(lines) {
+  return ['parseHalfYearDateValue', 'resolveAssessmentTermFromDateValue', 'recalcAssessmentTermsForCurrentState']
+    .map(name => extractFunction(lines, name)).join('\n') + '\n';
+}
+
 function loadCourseContextUiHelpers() {
   const modules = loadModules();
   const lines = readSourceLines();
   let source;
   try {
-    source = `${extractFunction(lines, 'describeUpperSecRecommendation')}\n` +
+    source = termRecalculationHelpers(lines) + `${extractFunction(lines, 'describeUpperSecRecommendation')}\n` +
       `${extractFunction(lines, 'applyUpperSecCourseContextChange')}\n` +
       `${extractFunction(lines, 'applyCourseSchemaContextChange')}\n` +
       `${extractFunction(lines, 'createUpperSecContextFields')}\n` +
@@ -140,7 +159,7 @@ function loadCourseSchemaContextEditor() {
   const lines = readSourceLines();
   let source;
   try {
-    source = `${extractFunction(lines, 'describeUpperSecRecommendation')}\n` +
+    source = termRecalculationHelpers(lines) + `${extractFunction(lines, 'describeUpperSecRecommendation')}\n` +
       `${extractFunction(lines, 'applyUpperSecCourseContextChange')}\n` +
       `${extractFunction(lines, 'applyCourseSchemaContextChange')}\n` +
       `${extractFunction(lines, 'createUpperSecContextFields')}\n` +

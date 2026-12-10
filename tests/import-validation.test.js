@@ -245,3 +245,10 @@ test('merge identity preflight rejects unresolved term-result references without
   );
   assert.equal(JSON.stringify(incoming.state), before);
 });
+
+test('Review 4: Backup akzeptiert nur boolesche Austrittskennzeichen', () => {
+  const validators = loadValidators();
+  const ctx = buildCourseState(loadModules());
+  ctx.course.enrollments[0].withdrawn = 'ja';
+  assertRejectedWithoutMutation(validators.validateRawUpperSecContexts, ctx.state, /Austritt/);
+});

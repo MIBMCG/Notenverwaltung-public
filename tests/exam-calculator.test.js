@@ -376,3 +376,23 @@ test('H12 review: Sek II treats 161/250 as exactly equal to a 64.4 percent bound
     above: '9'
   });
 });
+
+for (const [level, title] of [['Sek I', 'Sek I – schulinterne Beispielprofile'], ['Sek II', 'Sek II – 0–15 Punkte']]) {
+  test(level + ' uses the entire maximum in the table and CSV', async () => {
+    const { container, blobs } = loadExamCalculator();
+    await configureAndCalculate(container, title, {}, '1e2');
+    const config = examConfigBox(container, title);
+    const download = findElement(config, el => el.textContent === 'Als CSV herunterladen (' + level + ')');
+    await download.dispatch('click');
+    assert.match(await blobs[0].text(), /\n100;100/);
+    findElement(config, el => el.tagName === 'INPUT').value = '100.5';
+    await download.dispatch('click');
+    assert.equal(blobs.length, 1, 'reject stale export for a fractional maximum');
+    for (const invalid of ['32.5', '10001', '0']) {
+      await configureAndCalculate(container, title, {}, invalid);
+      assert.ok(findElement(container, el => /ganze Maximalpunktzahl/i.test(el.textContent)));
+      await download.dispatch('click');
+      assert.equal(blobs.length, 1);
+    }
+  });
+}

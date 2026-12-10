@@ -1,5 +1,14 @@
 # Änderungen
 
+## 1.8.0 – 10.12.2026
+
+- Schriftliche Arbeiten aufgabenweise oder pro Person korrigieren, Noten gezielt übernehmen und Gutachten mit dem Schulprofil drucken.
+- Leistungsspalten verschieben, Gewichtungen ablesen und Statistiken am Titel öffnen.
+- Neue Sek-II-Bestände wechseln am 1. Januar das Halbjahr. Bestehende Einstellungen bleiben erhalten.
+- Beim Zusammenführen abweichende Berechnungsregeln und Semester prüfen. CSV-Kurse mit leerer Kursklasse eindeutig behandeln.
+
+[Alle Änderungen und Hinweise zum sicheren Umstieg](docs/releases/1.8.0.md)
+
 ## 1.7.3 – 20.11.2026
 
 Die Korrekturen des November-Reviews schützen gespeicherte Bewertungen, vereinheitlichen Einzel- und Sammelberichte und beheben Zuordnungsfehler bei CSV-, Archiv- und Backup-Importen. [Änderungen und Umstieg](docs/releases/1.7.3.md).

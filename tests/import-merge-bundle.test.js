@@ -379,3 +379,15 @@ test('artifact merge-mode commit saves the merged candidate before replacing liv
   assert.equal(importer.state().students.some(student => student.lastName === 'Hinzugefügt'), true);
   assert.equal(importer.state().assessments[0].scores[local.students[0].id].valueRaw, '4');
 });
+
+test('merge rejects a preview if the local state changes before confirmation', async () => {
+  const importer = loadArtifactMergeCommit();
+  const incoming = importer.DomainModel.createEmptyState();
+  importer.sandbox.window.confirm = () => {
+    importer.state().settings.gradeMapping['2+'] = 1.77;
+    return true;
+  };
+  await assert.rejects(importer.commit(incoming, 'Test', true), /erneut prüfen/);
+  assert.equal(importer.saves.length, 0);
+  assert.equal(importer.state().settings.gradeMapping['2+'], 1.77);
+});

@@ -961,6 +961,12 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
         const state = _parseRecoveryState(json);
         return {students:state.students.length,courses:state.courses.length,assessments:state.assessments.length,metadata};
       }
+      function getConfirmedEncryptedBackup() {
+        _assertSession(_sessionGeneration);
+        if (!_confirmedSnapshot || !hasSessionPassword()) throw _staleStorageGenerationError();
+        const [payload, salt] = _confirmedSnapshot;
+        return salt === 'v2-envelope' ? payload : JSON.stringify({ format: 'notenverwaltung_enc_v1', salt, payload });
+      }
       function getRecoveryStatus() {
         const record = _readLocalRecord();
         const fields = record.journal ? record.journal.after : record.fields;
@@ -1199,7 +1205,7 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
 
       // Lifecycle checks supplement the mandatory guards around every async write.
       try {
-        ['beforeunload', 'pagehide'].forEach(type => window.addEventListener(type, () => { _lockSession(); }));
+        window.addEventListener('pagehide', () => { _lockSession(); });
         const checkCurrent = () => {
           if (!_confirmedSnapshot || sessionCoordinator.getStatus() !== 'held') return;
           try { _assertSession(_sessionGeneration); } catch (error) {}
@@ -1213,7 +1219,7 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
 
       return {
         loadState,
-        getRecoveryStatus, getRecoveryMigrationBackup, prepareRecoveryEnrollment, prepareCredentialRotation,
+        getConfirmedEncryptedBackup, getRecoveryStatus, getRecoveryMigrationBackup, prepareRecoveryEnrollment, prepareCredentialRotation,
         openRecoverySource, prepareRecoveredProtection, confirmPreparedProtection, commitPreparedProtection,
         cancelPreparedProtection, verifyRecoveryCode, importStateEncryptedWithRecovery,
         loadCurrentSessionState,
