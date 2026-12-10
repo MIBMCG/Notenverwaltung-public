@@ -6,9 +6,9 @@ const {loadModules}=require('./harness/load');
 const {buildCourseState,addAssessment}=require('./harness/fixtures');
 const {createStartDocument}=require('./harness/start-dom');
 
-function workspace(mode='individual'){
+function workspace(mode='individual',upper=false,studentCount=2){
   const {document,root}=createStartDocument();
-  const modules=loadModules(),ctx=buildCourseState(modules,{studentCount:2});
+  const modules=loadModules(),ctx=buildCourseState(modules,{studentCount,...(upper?{schemaMode:'uppersec'}:{})});
   const exam=addAssessment(modules,ctx,{categoryId:ctx.categoryIds.written});
   const ids=ctx.students.map(s=>s.id);
   const {createSheet,createRow}=loadEsmGraph('src/domain/exam-sheet.js').exports;
@@ -22,7 +22,7 @@ function workspace(mode='individual'){
   const visits=[];
   const actions={read:()=>ctx.state,register:()=>()=>{},active:()=>true,
     commit:fn=>fn(ctx.state),navigate:v=>visits.push(v)};
-  const mount=()=>renderExamWorkspace(root,{courseId:ctx.course.id,assessmentId:exam.id,mode,studentId:ids[0]},actions);
+  const mount=(view={})=>renderExamWorkspace(root,{courseId:ctx.course.id,assessmentId:exam.id,mode,studentId:ids[0],...view},actions);
   const accept=()=>applyTransfer(ctx.state,previewTransfer(ctx.state,exam.id,ids),'2026-12-01T10:00:00.000Z');
   const click=text=>root._find(e=>e.tagName==='BUTTON' && e.textContent===text).dispatch('click');
   return {document,root,ids,exam,rows:sheet.rows,actions,visits,mount,accept,click};
@@ -126,7 +126,144 @@ test('Eine nach der Vorschau geänderte Note bleibt erhalten',async()=>{
 
 test('Leere Druckauswahl meldet sich direkt in der Ansicht',async()=>{
   const w=workspace('course');w.mount();
-  await w.click('Sammeldruck');
+  await w.click('Sammeldruck · alle (2)');
   assert.match(w.root.querySelector('[role="status"]').textContent,/Keine bestätigten Gutachten/);
   assert.equal(w.root.querySelector('dialog'),null);
+});
+
+test('Sammeldruck behält die Auswahl auch nach Übernahme bei',async()=>{
+  const w=workspace('course'),prints=[];
+  w.actions.print=html=>prints.push(html);
+  w.rows.forEach((row,i)=>row.comment='Privat_'+i);
+  w.accept();
+  w.rows.forEach(row=>row.comment+=' neu');
+  const dispose=w.mount();
+  const check=w.root._find(e=>e.type==='checkbox');
+  check.checked=true;await check.dispatch('change');
+  const pending=w.click('Auswahl übernehmen (1)');
+  await new Promise(setImmediate);
+  await w.click('Übernehmen');await pending;
+  dispose();w.root.replaceChildren();w.mount(w.visits[0]);
+  assert.ok(w.root._find(e=>e.type==='checkbox').checked);
+  await w.click('Sammeldruck · Auswahl (1)');
+  const chosen=w.rows.find(row=>row.lastAccepted.comment.endsWith(' neu'));
+  const other=w.rows.find(row=>row!==chosen);
+  assert.ok(prints[0].includes(chosen.comment));
+  assert.ok(!prints[0].includes(other.comment));
+});
+
+test('Entfernte Auswahl lässt sich ausdrücklich zurücksetzen und erweitert sich nie selbst',async()=>{
+  const w=workspace('course'),prints=[];
+  w.actions.print=html=>prints.push(html);
+  w.accept();w.mount({selected:['entfernt']});
+  await w.click('Sammeldruck · Auswahl (1)');
+  assert.equal(prints.length,0);
+  await w.click('Auswahl zurücksetzen');
+  await w.click('Sammeldruck · alle (2)');
+  assert.equal(prints[0].match(/<article>/g).length,2);
+});
+
+test('Eine offene Auswahl druckt keine fremde bestätigte Arbeit',async()=>{
+  const w=workspace('course');
+  let printed=false;
+  w.actions.print=()=>{printed=true;};
+  w.accept();w.mount();
+  const check=w.root._find(e=>e.type==='checkbox');
+  check.checked=true;await check.dispatch('change');
+  const point=w.root.querySelector('[data-task]');
+  point.validity={badInput:false};point.value='';await point.dispatch('input');
+  await w.click('Sammeldruck · Auswahl (1)');
+  assert.equal(printed,false);
+  assert.match(w.root.textContent,/Keine bestätigten Gutachten/);
+});
+
+for(const [mode,button] of [['course','Sammeldruck · alle (2)'],['individual','Gutachten drucken'],['history','Letzten bestätigten Stand drucken']]){
+  test('Namensgleichheit verlangt Zuordnung ohne gedruckte Kennungen · '+mode,async()=>{
+    const w=workspace(mode==='history'?'individual':mode),prints=[];
+    w.actions.print=html=>prints.push(html);
+    const students=w.actions.read().students;
+    for(const s of students) Object.assign(s,{firstName:'Alex',lastName:'Test'});
+    w.accept();
+    if(mode==='history') students[0].lastName='Geändert';
+    w.mount();
+    let pending=w.click(button);await new Promise(setImmediate);
+    const dialog=w.root.querySelector('dialog');
+    assert.ok(dialog);
+    assert.match(dialog.textContent,/Bogen 1/);
+    await w.click('Abbrechen');await pending;
+    assert.equal(prints.length,0);
+    pending=w.click(button);await new Promise(setImmediate);
+    await w.click('Drucken');await pending;
+    assert.ok(prints[0].includes((mode==='history'?'Alex Test':'Test, Alex')+' · Bogen 1'));
+    if(mode==='course') assert.match(prints[0],/Test, Alex · Bogen 2/);
+    for(const id of w.ids) assert.ok(!prints[0].includes(id));
+    assert.equal(w.rows[0].lastAccepted.studentName,'Alex Test');
+  });
+}
+
+test('Gleichlautende Namen sind im Dialog unterscheidbar und Bogennummern kollidieren nicht mit Namen',async()=>{
+  const w=workspace('course',false,3),prints=[];
+  w.actions.print=html=>prints.push(html);
+  const [a,b,c]=w.actions.read().students;
+  Object.assign(a,{firstName:'Alex René',lastName:'Test'});
+  Object.assign(b,{firstName:'ALEX  RENE\u0301',lastName:'TEST'});
+  Object.assign(c,{firstName:'Alex René · Bogen 1',lastName:'Test'});
+  w.accept();
+  w.rows[0].comment='Aktuelle Rückmeldung';
+  w.mount();
+  const pending=w.click('Sammeldruck · alle (3)');await new Promise(setImmediate);
+  const dialog=w.root.querySelector('dialog');
+  for(const s of [a,b]) assert.ok(dialog.textContent.includes(s.id));
+  await w.click('Drucken');await pending;
+  const names=Array.from(prints[0].matchAll(/<dt>Name<\/dt><dd>(.*?)<\/dd>/g),
+    match=>match[1].normalize().replace(/\s+/g,' ').toLowerCase());
+  assert.equal(new Set(names).size,3);
+  assert.match(prints[0],/Aktuelle Rückmeldung/);
+  for(const s of [a,b]) assert.ok(!prints[0].includes(s.id));
+});
+
+for(const mode of ['course','individual']) test('Ungültige BE verbergen das Ergebnis bis zur Korrektur · '+mode,async()=>{
+  const w=workspace(mode);w.accept();
+  let editor;w.actions.register=e=>{editor=e;return ()=>{};};
+  w.mount();
+  const input=w.root.querySelector('[data-task]'),area=input.closest('tr')||w.root;
+  input.validity={badInput:false};
+  input.value='3';await input.dispatch('input');
+  assert.doesNotMatch(area.textContent,/Ergebnis 1\+|Übernommen/);
+  assert.equal(await editor.finish(),false);
+  input.value='0';await input.dispatch('input');
+  assert.match(area.textContent,/0 \/ 2 BE/);
+  input.value='2';await input.dispatch('input');
+  assert.match(area.textContent,/Ergebnis 1\+.*Übernommen/);
+  assert.equal(await editor.finish(),true);
+});
+
+test('Offene Matrix überwacht Text und Note, Abbruch verwirft nur Dialogänderungen',async()=>{
+  const w=workspace('individual',true);
+  let editor;w.actions.register=e=>{editor=e;return ()=>{};};
+  w.mount();await w.click('Sprachmatrix öffnen');
+  const dialog=w.root.querySelector('dialog');
+  const item=dialog._find(e=>e.tagName==='BUTTON' && e.textContent.includes('13–15'));
+  await item.dispatch('click');
+  assert.equal(editor.isClean(),false);
+  assert.equal(await editor.finish(),false);
+  await item.dispatch('click');
+  assert.equal(editor.isClean(),true);
+  const score=dialog.querySelector('select');
+  score.value='0';await score.dispatch('change');
+  assert.equal(await editor.finish(),false);
+  await w.click('Abbrechen');
+  assert.equal(editor.isClean(),true);
+  assert.equal(w.rows[0].language,null);
+  await w.click('Sprachmatrix öffnen');
+  const next=w.root.querySelector('dialog');
+  await next._find(e=>e.tagName==='BUTTON' && e.textContent.includes('13–15')).dispatch('click');
+  await next.dispatch('cancel');
+  assert.equal(editor.isClean(),true);
+  await w.click('Sprachmatrix öffnen');
+  const last=w.root.querySelector('dialog');
+  await last._find(e=>e.tagName==='BUTTON' && e.textContent.includes('13–15')).dispatch('click');
+  await w.click('Übernehmen');
+  assert.equal(await editor.finish(),true);
+  assert.equal(Object.keys(w.exam.correction.rows[0].matrix).length,1);
 });

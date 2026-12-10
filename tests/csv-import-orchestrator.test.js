@@ -7,22 +7,88 @@ const { loadModules } = require('./harness/load.js');
 
 const HEADER_8 = 'KursID;Kurs;Fach;Klasse;SchuelerID;Nachname;Vorname;Geburtstag';
 const HEADER_12 = `${HEADER_8};Schema;Kursart;Qualifikationsabschnitt;3. Pruefungsfach schriftlich`;
-const HEADER_14 = `${HEADER_12};Stammklasse;CSV-Schutz`;
+const HEADER_13 = `${HEADER_12};Stammklasse`;
+const HEADER_14 = `${HEADER_13};CSV-Schutz`;
 const clone = value => JSON.parse(JSON.stringify(value));
 
 test('ID-free CSV with explicit course classes keeps the same separate enrollments in either order', () => {
   const { modules, orchestrator } = createSubject();
-  const header = HEADER_12 + ';Stammklasse';
   const rows = [';Bio;Biologie;8a;one;Muster;Mia;;Sek I;;;;8c',
     ';Bio;Biologie;8b;two;Beispiel;Ben;;Sek I;;;;8d'];
   for (const order of [rows, rows.slice().reverse()]) {
-    const csv = [header, ...order].join('\n');
+    const csv = [HEADER_13, ...order].join('\n');
     const result = orchestrator.prepareCsvImport(csv, modules.DomainModel.createEmptyState());
     assert.deepEqual(clone(result.errors), []);
     assert.deepEqual(clone(result.importCandidate.courses.map(course => [course.classLabel,
       course.enrollments.map(item => result.importCandidate.students.find(s => s.id === item.studentId).importKey)
     ]).sort()), [['8a', ['one']], ['8b', ['two']]]);
     assert.equal(orchestrator.prepareCsvImport(csv, result.importCandidate).createdCourses, 0);
+  }
+});
+
+for (const [columnCount, header, suffix] of [[13, HEADER_13, ''], [14, HEADER_14, ';nv1:0']]) {
+  test(`ID-free ${columnCount}-column CSV matches a blank course class only with another blank course class`, () => {
+    const { modules, orchestrator } = createSubject();
+    const rows = [
+      `;Bio;Biologie;8a;one;Muster;Mia;;Sek I;;;;8c${suffix}`,
+      `;Bio;Biologie;;two;Beispiel;Ben;;Sek I;;;;8d${suffix}`
+    ];
+    const summarizeEnrollments = candidate => clone(candidate.courses.map(course => [
+      course.classLabel,
+      course.enrollments.map(enrollment => {
+        const student = candidate.students.find(item => item.id === enrollment.studentId);
+        return [student.importKey, student.homeClass];
+      })
+    ]).sort());
+
+    for (const order of [rows, rows.slice().reverse()]) {
+      const csv = [header, ...order].join('\n');
+      const result = orchestrator.prepareCsvImport(csv, modules.DomainModel.createEmptyState());
+      const expected = [['', [['two', '8d']]], ['8a', [['one', '8c']]]];
+      assert.deepEqual(clone(result.errors), []);
+      assert.deepEqual(summarizeEnrollments(result.importCandidate), expected);
+
+      const replay = orchestrator.prepareCsvImport(csv, result.importCandidate);
+      assert.deepEqual(clone(replay.errors), []);
+      assert.equal(replay.createdCourses, 0);
+      assert.equal(replay.createdStudents, 0);
+      assert.equal(replay.createdEnrollments, 0);
+      assert.deepEqual(summarizeEnrollments(replay.importCandidate), expected);
+    }
+  });
+}
+
+test('CSV with separate home class still resolves an explicit course ID when the course class is blank', () => {
+  const { modules, orchestrator } = createSubject();
+  const domain = modules.DomainModel;
+  const baseState = domain.createEmptyState();
+  for (const [id, classLabel] of [['bio-assigned', '8a'], ['bio-unassigned', '']]) {
+    domain.addCourseToState(baseState, domain.createCourse({ id, name: 'Bio', subject: 'Biologie', classLabel }));
+  }
+  const csv = [HEADER_14, 'bio-assigned;Bio;Biologie;;one;Muster;Mia;;Sek I;;;;8c;nv1:0'].join('\n');
+  const result = orchestrator.prepareCsvImport(csv, baseState);
+
+  assert.deepEqual(clone(result.errors), []);
+  assert.equal(result.createdCourses, 0);
+  assert.equal(result.importCandidate.courses.find(course => course.id === 'bio-assigned').enrollments.length, 1);
+  assert.equal(result.importCandidate.courses.find(course => course.id === 'bio-unassigned').enrollments.length, 0);
+});
+
+test('Legacy ID-free CSV still permits a blank shared class to match a unique named course with a class', () => {
+  const { modules, orchestrator } = createSubject();
+  const domain = modules.DomainModel;
+  const baseState = domain.createEmptyState();
+  domain.addCourseToState(baseState, domain.createCourse({
+    id: 'legacy-bio', name: 'Bio', subject: 'Biologie', classLabel: '8a'
+  }));
+  const row = ';Bio;Biologie;;one;Muster;Mia;';
+
+  for (const [header, suffix] of [[HEADER_8, ''], [HEADER_12, ';Sek I;;;']]) {
+    const result = orchestrator.prepareCsvImport([header, row + suffix].join('\n'), baseState);
+    assert.deepEqual(clone(result.errors), []);
+    assert.equal(result.createdCourses, 0);
+    assert.equal(result.importCandidate.courses[0].id, 'legacy-bio');
+    assert.equal(result.importCandidate.courses[0].enrollments.length, 1);
   }
 });
 

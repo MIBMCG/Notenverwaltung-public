@@ -481,3 +481,205 @@ test('correction merge remaps private rows, survives replay and rejects conflict
   incoming.courses[0].enrollments[0].studentId=student.id;
   assert.throws(()=>merge(local.state,incoming),/Identität/);
 });
+
+test('merge previews local weights and used grade values once, ignoring order, unused labels and replay', () => {
+  const m = loadModules(), merge = loadImportMerge(m);
+  const c = buildCourseState(m);
+  c.course.weightTemplateId = 'individual';
+  c.state.settings.weightTemplates.push({ id: 'individual', name: 'Fach', items: [
+    { categoryId: c.categoryIds.written, weightPercent: 80 },
+    { categoryId: c.categoryIds.oral, weightPercent: 20 }
+  ] });
+  c.state.settings.gradeMapping['2+'] = 1.75;
+  const source = structuredClone(c.state);
+  const items = source.settings.weightTemplates.at(-1).items.reverse();
+  source.settings.gradeMapping['3+'] = 2.7;
+  for (const { categoryId } of items) {
+    const a = addAssessment(m, { ...c, state: source }, { categoryId });
+    setScore(m, a, c.students[0].id, '2+');
+  }
+  assert.equal(merge(c.state, source).summary.calculationChanges.length, 0);
+  items[0].weightPercent = 80;
+  items[1].weightPercent = 20;
+  source.settings.gradeMapping['2+'] = 1.7;
+  const first = merge(c.state, source);
+  const changes = first.summary.calculationChanges;
+  assert.equal(changes.length, 3);
+  assert.ok(changes.every(change => change.courseName.includes(c.course.name)));
+  assert.deepEqual(Array.from(changes, x => [x.label, x.from, x.to]).sort(), [
+    ['2+', 1.7, 1.75], ['Mündlich', 80, 20], ['Schriftlich', 20, 80]
+  ]);
+  assert.equal(first.state.courses[0].weightTemplateId, 'individual');
+  assert.equal(merge(first.state, source).summary.calculationChanges.length, 0);
+  const empty = m.DomainModel.createEmptyState();
+  empty.settings.gradeMapping['2+'] = 1.75;
+  assert.deepEqual(Array.from(merge(empty, source).summary.calculationChanges, x => x.label), ['2+']);
+});
+
+test('incompatible used subcategory weights stop the merge without mutation, equal weights reuse local IDs', () => {
+  const m = loadModules(), merge = loadImportMerge(m);
+  const local = buildCourseState(m), source = buildCourseState(m);
+  for (const [ctx, suffix, weight] of [[local, 'L', 20], [source, 'S', 80]]) {
+    const category = ctx.state.settings.categories.find(item => item.id === ctx.categoryIds.oral);
+    category.subcategories = ['A', 'B'].map((name, i) => ({
+      id: name + suffix, name, weightPercent: i ? 100 - weight : weight
+    }));
+    for (const sub of category.subcategories) {
+      const a = addAssessment(m, ctx, { categoryId: category.id, subcategoryId: sub.id });
+      setScore(m, a, ctx.students[0].id, sub.name === 'A' ? '1' : '5');
+    }
+  }
+  const before = JSON.stringify([local.state, source.state]);
+  assert.throws(() => merge(local.state, source.state), /Synthetischer Kurs.*Mündlich.*A.*80.*20/s);
+  assert.equal(JSON.stringify([local.state, source.state]), before);
+  const category = source.state.settings.categories.find(item => item.id === source.categoryIds.oral);
+  category.subcategories.forEach(sub => { sub.weightPercent = 100 - sub.weightPercent; });
+  const result = merge(local.state, source.state).state;
+  assert.equal(result.settings.categories.find(item => item.id === local.categoryIds.oral).subcategories.length, 2);
+  assert.deepEqual(Array.from(result.assessments, a => a.subcategoryId), ['AL', 'BL', 'AL', 'BL']);
+});
+
+test('existing assessments preview the actual destination of accepted scores and correction rows only', () => {
+  const m = loadModules(), merge = loadImportMerge(m);
+  const c = buildCourseState(m, { schemaMode: 'uppersec' });
+  c.course.termCutoffs = { h2StartMonth: 2, h2StartDay: 1 };
+  const sheet = loadEsmGraph('src/domain/exam-sheet.js').exports;
+  const marking = loadEsmGraph('src/domain/exam-marking.js').exports;
+  for (const title of ['auto', 'manual', 'correction', 'unchanged', 'conflict']) {
+    const a = addAssessment(m, c, { title, categoryId: c.categoryIds.written, date: '2027-02-08',
+      term: '2026-H2', termAssignment: title === 'manual' ? 'manual' : 'auto' });
+    if (title === 'correction') a.correction = sheet.createSheet(marking.suggestProfile(c.course));
+    if (title === 'conflict') setScore(m, a, c.students[0].id, '8');
+  }
+  const source = structuredClone(c.state);
+  source.courses[0].termCutoffs.h2StartDay = 15;
+  for (const a of source.assessments) {
+    if (a.title !== 'unchanged') a.term = '2026-H1';
+    if (a.correction) a.correction.rows.push(sheet.createRow(c.students[0].id));
+    else setScore(m, a, c.students[0].id, '15');
+  }
+  const first = merge(c.state, source);
+  assert.deepEqual(Array.from(first.summary.periodChanges, x => [x.title, x.from, x.to]),
+    ['auto', 'manual', 'correction'].map(title => [title, '2026-H1', '2026-H2']));
+  assert.equal(first.summary.scoreConflicts, 1);
+  assert.equal(merge(first.state, source).summary.periodChanges.length, 0);
+});
+
+test('a new score checks weights of existing assessments in the same course category, including when adding a subcategory', () => {
+  const m = loadModules(), merge = loadImportMerge(m);
+  const c = buildCourseState(m);
+  const category = c.state.settings.categories.find(item => item.id === c.categoryIds.oral);
+  category.subcategories = ['A', 'B', 'C'].map((id, i) => ({ id, name: id, weightPercent: [20, 20, 60][i] }));
+  const a = addAssessment(m, c, { categoryId: category.id, subcategoryId: 'A' });
+  setScore(m, a, c.students[0].id, '1');
+  addAssessment(m, c, { categoryId: category.id, subcategoryId: 'B' });
+  const source = structuredClone(c.state);
+  const subs = source.settings.categories.find(item => item.id === category.id).subcategories;
+  subs[0].weightPercent = 60;
+  subs[2].weightPercent = 20;
+  assert.doesNotThrow(() => merge(c.state, source), 'no new data');
+  setScore(m, source.assessments[1], c.students[0].id, '5');
+  assert.throws(() => merge(c.state, source), /Mündlich.*A.*60.*20/s);
+  c.state.assessments.pop();
+  category.subcategories.splice(1, 1);
+  assert.throws(() => merge(c.state, source), /Mündlich.*A.*60.*20/s);
+  assert.equal(c.state.assessments.length, 1);
+  assert.equal(category.subcategories.length, 2);
+});
+
+test('new scores for a reassigned assessment disclose the actual category and reject incompatible subcategories', () => {
+  const m = loadModules(), merge = loadImportMerge(m);
+  const c = buildCourseState(m);
+  addAssessment(m, c, { categoryId: c.categoryIds.oral });
+  const source = structuredClone(c.state);
+  source.assessments[0].categoryId = c.categoryIds.written;
+  setScore(m, source.assessments[0], c.students[0].id, '5');
+  const first = merge(c.state, source);
+  assert.deepEqual(Array.from(first.summary.calculationChanges, x => [x.from, x.to]), [['Schriftlich', 'Mündlich']]);
+  assert.equal(merge(first.state, source).summary.calculationChanges.length, 0);
+  source.settings.categories.find(item => item.id === c.categoryIds.written).subcategories =
+    [{ id: 'A', name: 'Arbeit', weightPercent: 100 }];
+  source.assessments[0].subcategoryId = 'A';
+  assert.throws(() => merge(c.state, source), /Schriftlich.*Arbeit.*Mündlich/s);
+});
+
+test('extended courses compare shared grade labels but ignore discarded conflicting grades', () => {
+  const m = loadModules(), merge = loadImportMerge(m);
+  const c = buildCourseState(m);
+  c.state.settings.gradeMapping['2+'] = 1.75;
+  c.state.settings.gradeMapping['3+'] = 2.75;
+  const a = addAssessment(m, c, { categoryId: c.categoryIds.oral });
+  setScore(m, a, c.students[0].id, '2+');
+  setScore(m, a, c.students[1].id, '4');
+  const source = structuredClone(c.state);
+  source.settings.gradeMapping['2+'] = 1.7;
+  source.settings.gradeMapping['3+'] = 2.7;
+  setScore(m, source.assessments[0], c.students[1].id, '3+');
+  const b = addAssessment(m, { ...c, state: source }, { categoryId: c.categoryIds.written });
+  setScore(m, b, c.students[0].id, '5');
+  const first = merge(c.state, source);
+  assert.deepEqual(Array.from(first.summary.calculationChanges, x => x.label), ['2+']);
+  assert.equal(merge(first.state, source).summary.calculationChanges.length, 0);
+});
+
+test('even an empty assessment can disable subcategory weighting on either side of the merge', () => {
+  const m = loadModules(), merge = loadImportMerge(m);
+  for (const subcategoryId of [null, 'zero']) {
+    const c = buildCourseState(m);
+    const category = c.state.settings.categories.find(item => item.id === c.categoryIds.oral);
+    category.subcategories = ['A', 'B', 'zero'].map((id, i) => ({ id, name: id, weightPercent: [20, 80, 0][i] }));
+    const empty = structuredClone(c.state);
+    for (const [id, grade] of [['A', '1'], ['B', '5']]) {
+      const a = addAssessment(m, c, { categoryId: category.id, subcategoryId: id, term: '2025-H1' });
+      setScore(m, a, c.students[0].id, grade);
+    }
+    const extra = addAssessment(m, { ...c, state: empty }, { categoryId: category.id, subcategoryId, term: '2025-H1' });
+    const before = JSON.stringify([c.state, empty]);
+    for (const [local, source] of [[c.state, empty], [empty, c.state]]) {
+      assert.throws(() => merge(local, source), /Mündlich.*2025-H1.*Unterkategorien/s);
+    }
+    assert.equal(JSON.stringify([c.state, empty]), before);
+    extra.term = '2024-H1';
+    assert.doesNotThrow(() => merge(c.state, empty));
+    extra.term = '2025-H2';
+    assert.throws(() => merge(c.state, empty), /2025.*Unterkategorien/s);
+    extra.term = null;
+    const fallback = m.DomainModel.ensureStateShape(structuredClone(empty)).assessments[0].term;
+    for (const a of c.state.assessments) a.term = fallback;
+    assert.throws(() => merge(c.state, empty), /Unterkategorien/);
+  }
+});
+
+test('merge stops when ID and name collapse distinct used categories or subcategories onto one target', () => {
+  const m = loadModules(), merge = loadImportMerge(m);
+  for (const nested of [true, false]) {
+    const local = buildCourseState(m), source = buildCourseState(m);
+    for (const [ctx, names] of [[local, [['x', 'A'], ['z', 'C']]], [source, [['x', 'B'], ['y', 'A']]]]) {
+      const categories = ctx.state.settings.categories;
+      const entries = names.map(([id, name]) => ({ id, name, active: true, subcategories: [], weightPercent: 50 }));
+      if (nested) categories.find(item => item.id === ctx.categoryIds.oral).subcategories = entries;
+      else categories.push(...entries);
+    }
+    for (const [id, grade] of [['x', '1'], ['x', '1'], ['y', '5']]) {
+      const a = addAssessment(m, source, { categoryId: nested ? source.categoryIds.oral : id,
+        subcategoryId: nested ? id : null, term: '2025-H1' });
+      setScore(m, a, source.students[0].id, grade);
+    }
+    const before = JSON.stringify([local.state, source.state]);
+    assert.throws(() => merge(local.state, source.state), /Synthetischer Kurs.*B.*A.*eindeutig/s);
+    assert.equal(JSON.stringify([local.state, source.state]), before);
+  }
+});
+
+test('category and subcategory IDs containing separators remain distinct pairs', () => {
+  const m = loadModules(), merge = loadImportMerge(m);
+  const c = buildCourseState(m);
+  for (const [id, subId] of [['a|b', 'c'], ['a', 'b|c']]) {
+    c.state.settings.categories.push({ id, name: id, active: true,
+      subcategories: [{ id: subId, name: subId, weightPercent: 100 }] });
+    addAssessment(m, c, { categoryId: id, subcategoryId: subId });
+  }
+  const result = merge(m.DomainModel.createEmptyState(), c.state);
+  assert.deepEqual(Array.from(result.state.assessments, a => [a.categoryId, a.subcategoryId]),
+    [['a|b', 'c'], ['a', 'b|c']]);
+});

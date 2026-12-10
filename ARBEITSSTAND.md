@@ -1,5 +1,9 @@
 # Aktueller Arbeitsstand
 
+## 1.8.0 · 10. Dezember 2026
+
+Nach der Integration auf main weiterarbeiten. [Änderungen](docs/releases/1.8.0.md), [Review und Gegenproben](docs/quality/2026-12-10-review.md) und [Prüfgrenzen](docs/ABNAHME.md) beschreiben diese Fassung. Die folgenden Übergaben sind historisch.
+
 ## Übergabe vom 9. Dezember 2026
 
 Auf `codex/review-1.7.3-dezember` weiterarbeiten. Die [Laptop-Anleitung](docs/LAPTOP-START.md) enthält die aktuellen Schritte und Muster. Frühere Übergaben weiter unten dokumentieren den jeweiligen damaligen Stand.

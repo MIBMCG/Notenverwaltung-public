@@ -47,7 +47,7 @@ test('Sammeldruck behält bestätigte Sek-I-Altbögen auch nach einem Kategoriew
   const dispose=renderExamWorkspace(root,{courseId:ctx.course.id,assessmentId:item.id,mode:'course'},{
     read:()=>ctx.state,register:()=>()=>{},active:()=>true,print:value=>{html=value;}
   });
-  await root._find(e=>e.tagName==='BUTTON' && e.textContent==='Sammeldruck').dispatch('click');
+  await root._find(e=>e.tagName==='BUTTON' && e.textContent.startsWith('Sammeldruck')).dispatch('click');
   assert.match(html,/Sicher gelöst/);
   assert.match(html,/Schule &amp; Campus/);
   assert.match(html,/src="data:image\/png;base64,iVBORw0KGgoAAAAA"/);
@@ -61,6 +61,37 @@ test('real calculator opens the linked workspace alongside the quick calculator'
   await app.root._find(e=>e.tagName==='BUTTON' && e.textContent.includes('Klausurnotenrechner')).dispatch('click');
   assert.ok(findByText(app.root,'Klausurkorrektur'));
 });
+test('Offene Matrix warnt beim Verlassen und verhindert die automatische Sitzungssperre nicht',async()=>{
+  const m=loadModules(),ctx=buildCourseState(m,{schemaMode:'uppersec'});
+  const exam=addAssessment(m,ctx,{categoryId:ctx.categoryIds.written});
+  const {createSheet}=loadEsmGraph('src/domain/exam-sheet.js').exports;
+  const {suggestProfile}=loadEsmGraph('src/domain/exam-marking.js').exports;
+  exam.correction=createSheet(suggestProfile(ctx.course));
+  exam.correction.tasks.push({id:'a',title:'Aufgabe',max:2});
+  const app=await loadDashboardUi({state:ctx.state});
+  await app.UiShell.init('app');
+  const click=text=>app.root._find(e=>e.tagName==='BUTTON' && e.textContent.includes(text)).dispatch('click');
+  await click('Klausurnotenrechner');
+  const select=app.root._find(e=>e.tagName==='SELECT' && e.parentNode.textContent.startsWith('Schriftliche Leistung'));
+  select.value=exam.id;await select.dispatch('change');
+  await click('Einzelkorrektur');
+  await click('Sprachmatrix öffnen');
+  const warns=()=>{
+    const event=new Event('beforeunload',{cancelable:true});
+    app.sandbox.window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  await app.Storage.flushPendingWrites();
+  await new Promise(setImmediate);
+  assert.equal(warns(),false);
+  await click('13–15');
+  assert.equal(warns(),true);
+  await app.Storage.lockSession();
+  assert.equal(app.Storage.hasSessionPassword(),false);
+  assert.equal(app.root.querySelector('dialog'),null);
+  assert.match(app.root.textContent,/letzte Eingabe wurde nicht gespeichert/);
+});
+
 test('raw backup validation rejects malformed private correction data',()=>{
   const m=loadModules(),ctx=buildCourseState(m);
   addAssessment(m,ctx,{categoryId:ctx.categoryIds.written}).correction={version:99};

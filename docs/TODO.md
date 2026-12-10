@@ -1,6 +1,6 @@
 # Wünsche zur Notenverwaltung
 
-Stand 9. Dezember 2026. Alle sechs Pakete sind lokal umgesetzt. Der [Prüfbericht](superpowers/reports/2026-12-09-notenverwaltung-abnahme.md) dokumentiert die Ergebnisse und Grenzen. Reihenfolge der Arbeit: Semestergrenzen, Gewichtung, Statistik, Sortierung, offene Bewertungen, Klausurkorrektur.
+Stand 10. Dezember 2026. Alle sechs Pakete sind in 1.8.0 enthalten. Unterschiedliche Nachschreibfassungen und individuelle Wahlaufgaben bleiben Optionen für später. Pro Leistung gilt weiterhin ein gemeinsamer Bogen. Der [Prüfbericht](superpowers/reports/2026-12-09-notenverwaltung-abnahme.md) dokumentiert die Ergebnisse und Grenzen. Reihenfolge der Arbeit: Semestergrenzen, Gewichtung, Statistik, Sortierung, offene Bewertungen, Klausurkorrektur.
 
 Das [Umsetzungskonzept mit Prüfkriterien und Sprachmatrix](superpowers/specs/2026-12-09-notentabelle-klausurkorrektur-design.md) ist seit dem 09.12.2026 freigegeben. Der [technische Einstieg](superpowers/plans/2026-12-09-semestergrenzen.md) verlinkt alle drei Teilpläne.
 

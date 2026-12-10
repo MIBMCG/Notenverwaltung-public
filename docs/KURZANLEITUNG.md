@@ -1,10 +1,10 @@
-# Notenverwaltung 1.7.3 – Kurzanleitung
+# Notenverwaltung 1.8.0 – Kurzanleitung
 
 Diese Anleitung beschreibt den vorgesehenen Alltag mit der lokalen
 `Notenverwaltung.html`. Die Anwendung benötigt keine Installation und keinen
 Internetanschluss.
 
-Version 1.7.3 vom 20.11.2026 richtet sich vor allem an Desktop-PCs und Laptops.
+Version 1.8.0 vom 10.12.2026 richtet sich vor allem an Desktop-PCs und Laptops.
 Die Nachrüstung eines Codes und eine Wiederherstellung wurden vom Nutzer
 erfolgreich ausprobiert; Browser, Betriebssystem und Wiederherstellungsvariante
 sind dabei nicht benannt. Eine vollständige Browser- oder Geräteabnahme liegt
@@ -245,6 +245,17 @@ im Klartext enthalten und müssen entsprechend geschützt werden.
 
 Das Kopieren der HTML-Datei, Git oder eine Ordnersynchronisierung übertragen die
 Browserdaten nicht. Für den Datenumzug ist die verschlüsselte Backup-Datei nötig.
+
+## Notentabelle und Klausurkorrektur
+
+Klicke auf den Titel einer Leistung, um die Verteilung und offene Bewertungen zu sehen. Bei manueller Sortierung kannst du eine Spalte am Kopf verschieben. Ein leeres Notenfeld bleibt offen. Gültige 0 Punkte zählen mit.
+
+1. Wähle bei einer schriftlichen Leistung **Korrigieren**. Erfasse Aufgaben und erreichbare Punkte. Prüfe den Schlüssel und den Anteil der Sprache.
+2. Trage die Punkte in der Kursübersicht oder in der Einzelkorrektur ein. Prüfe die Sprachnote und entscheide, welche Sprachtexte mitgedruckt werden dürfen.
+3. Der Bogen speichert den Entwurf. Mit **Übernehmen und weiter** überträgst du eine vollständige Note und wechselst zur nächsten Person. Kontrolliere beim Überschreiben die Vorschau.
+4. Markiere für einen Teildruck die gewünschten Personen. Ohne Markierung berücksichtigt der Sammeldruck den gesamten Kurs. Bei Namensgleichheit notiere die Zuordnung der Bogennummern vor dem Druck vertraulich. Sie gilt nur für diesen Ausdruck. Prüfe vor der Weitergabe Namen, aktuelle Kommentare und Seiten. PDF-Dateien liegen außerhalb des verschlüsselten Bestands.
+
+In neuen Beständen beginnt das zweite Halbjahr der Oberstufe am 1. Januar. Prüfe bei bestehenden Beständen unter **Einstellungen → Schuljahr und Zeiträume** die Stichtage. Beim Zusammenführen zweier Sicherungen können unterschiedliche Stichtage oder Gewichte die Auswertung verändern. Brich bei Unklarheiten ab und bewahre beide Originale auf.
 
 ## Kurssymbole und Kurse ohne Leistungen
 

@@ -1,3 +1,7 @@
+# Weiterarbeit ab Version 1.8.0
+
+Zuerst lokale Änderungen prüfen, dann den aktuellen Stand von main abrufen. [Arbeitsstand](../ARBEITSSTAND.md) und [Release-Hinweise](releases/1.8.0.md) haben Vorrang. Die folgende frühere Anleitung dokumentiert den Entwicklungsbranch vor der Freigabe.
+
 # Auf dem Laptop weiterarbeiten · 10. Dezember 2026
 
 Der Arbeitsbranch heißt **`codex/review-1.7.3-dezember`**. Der letzte Programmcommit ist `7d328b8`. Die Übergabe ergänzt Dokumentation und Beispiele. Die Oberfläche zeigt weiterhin 1.7.3 an. Maßgeblich sind Branch und Commit.

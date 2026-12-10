@@ -1,4 +1,10 @@
-# Abnahme und Prüfgrenzen – Version 1.7.3
+# Abnahme und Prüfgrenzen – Version 1.8.0
+
+Die Praxisprobe umfasste Klausurkorrektur, Gutachtendruck und Touch. In Chrome wurden mit erfundenen Daten unter anderem die Übernahme zweier Noten, Abbruch und Bestätigung beim Überschreiben sowie A4-PDFs mit und ohne Logo geprüft. Bei extrem schnellem emuliertem Ziehen konnte der nächste Tipp ausbleiben. Die Ergebnisse sind keine allgemeine Drucker- oder Gerätefreigabe.
+
+Eine zusätzliche Chrome-Probe mit der lokalen HTML-Datei prüfte eine ungültige BE-Eingabe, einen auf eine Person beschränkten PDF-Ausdruck sowie Abbruch und Bestätigung bei abweichender Gewichtung. Der Druckdialog wurde für diese Probe durch die PDF-Ausgabe von Chrome ersetzt. Die automatische Sperre bei offener Sprachmatrix wurde im Test direkt ausgelöst. Ein vollständiger Ablauf der Wartezeit und ein Papierausdruck waren keine Bestandteile dieser Nachprüfung.
+
+## Frühere Version 1.7.3
 
 Am Korrekturstand bd4a1f9 bestanden 1.573 von 1.573 Tests. In Chrome 145 unter Windows wurden Notenkorrektur, Tastaturbedienung und der Leistungsdialog bei 320, 360 und 390 CSS-Pixeln Breite geprüft. Einzel- und Sammeldruck erzeugten PDFs mit dem korrekten Rechenwert. Passwortimporte aus V1- und V2-Backups stellten die gesicherte Note wieder her. Die Proben nutzten synthetische Daten. Physische Mobilgeräte und Papierausdruck waren nicht Teil der Prüfung.
 
@@ -66,7 +72,7 @@ enthält die Veröffentlichung und ihre Paketprüfsummen. Diese externen Links
 benötigen eine Internetverbindung.
 
 Paket, Prüfsummen und Tag der aktuellen Fassung werden der
-[Release-Seite für 1.7.3](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.7.3)
+[Release-Seite für 1.8.0](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.8.0)
 zugeordnet;
 die [GitHub-Actions-Läufe](https://github.com/MIBMCG/Notenverwaltung-public/actions)
 ordnen CI-Ergebnisse dem jeweiligen Commit zu.

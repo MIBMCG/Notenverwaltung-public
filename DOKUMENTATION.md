@@ -44,9 +44,9 @@ Entwicklungswerkzeugen; die ausgelieferte Datei benötigt weiterhin keine
 Paketverwaltung und keine Serverkomponente. `Notenverwaltung.html` kann direkt
 im Browser geöffnet werden. Alle Nutzdaten werden lokal im Browser gespeichert.
 
-Programmfassung: **1.7.3 vom 20.11.2026**. Öffentliche Downloads gehören zum
+Programmfassung: **1.8.0 vom 10.12.2026**. Öffentliche Downloads gehören zum
 Repository MIBMCG/Notenverwaltung-public; die frühere private Ablage ist davon
-getrennt. Maßgeblich sind die [Release-Hinweise für 1.7.3](docs/releases/1.7.3.md).
+getrennt. Maßgeblich sind die [Release-Hinweise für 1.8.0](docs/releases/1.8.0.md).
 Die sichtbare Versionsnummer ist unabhängig von `state.version`, das nur das
 gespeicherte Datenformat bezeichnet. Ältere Prüfnachweise und Versionsangaben
 in den folgenden Abschnitten sind historische Zwischenstände.
@@ -110,7 +110,7 @@ Die Anwendung benoetigt einen Browser mit Unterstuetzung fuer:
 - moderne DOM-APIs
 
 Das frühe M06-Architekturgate für `file:` wurde mit Edge, Chrome und Firefox
-abgeschlossen. Daraus folgt keine vollständige Browserabnahme für Version 1.7.2.
+abgeschlossen. Daraus folgt keine vollständige Browserabnahme für Version 1.8.0.
 Die erfolgreiche Nutzerrückmeldung zu Nachrüstung und Wiederherstellung nennt
 keinen Browser und kein Betriebssystem. Safari/macOS sind damit nicht bestätigt.
 Fehlt die verlässliche Sperre, bleibt die Bearbeitung deaktiviert. Andere
@@ -504,9 +504,15 @@ Passwort und einen neuen bestätigten Code ein; eine Dateiwiederherstellung
 übernimmt den vollständigen Dateiinhalt einschließlich seiner Einstellungen
 und verlangt das ausdrückliche Ersetzen eines vorhandenen lokalen Bestands.
 
+**Vor dem Zusammenführen.** Bewahre beide Sicherungen auf. Die Vorschau vergleicht bei übernommenen Daten die Zeiträume, Kategoriegewichte und verwendeten Sek-I-Rechenwerte. Die Anzeige liest sich von der Sicherung zum Ziel. Ein anderes Gewicht oder ein anderer Rechenwert kann den Durchschnitt ändern, obwohl die Einzelnoten gleich aussehen. Prüfe deshalb die lokalen Regeln und brich bei Unklarheiten ab. Lange Listen kannst du im Dialog durchscrollen.
+
+Die Übernahme stoppt bei unvereinbaren Gewichten oder Zuordnungen verwendeter Unterkategorien. Auch eine leere Leistung ohne passende Unterkategorie kann die Berechnung eines ganzen Bereichs ändern. Prüfe in diesem Fall die Zuordnungen im genannten Zeitraum. Gleiche die Regeln fachlich ab oder trenne die betreffenden Unterkategorien und erstelle eine neue Sicherung. Wenn mehrere verwendete Kategorien auf dieselbe lokale Kategorie verweisen würden, prüfe Namen und Kennungen in beiden Beständen. Ein bloßes Umbenennen ändert eine vorhandene Kennung nicht. Hat sich der Bestand während der Vorschau geändert, prüfe den Import erneut.
+
 Beim Zusammenfuehren bleiben Personen- und Leistungs-IDs erhalten. Gleiche Namen oder Leistungstitel begruenden keine gemeinsame Identitaet. Kurse werden ueber ihre ID oder eine eindeutige externe Kennung im passenden Schema-, Schuljahres- und Archivkontext zugeordnet. Widerspruechliche Kursidentitaeten und Leistungs-IDs, die auf einen anderen Zielkurs verweisen, brechen die Uebernahme vor dem Speichern ab. Dadurch fuegt der wiederholte Import desselben Bestands keine Kopien dieser Personen, Kurse oder Leistungen hinzu. Vorhandene lokale Scorewerte und Leistungsmetadaten gewinnen bei Konflikten; die Vorschau und Abschlussmeldung nennen Metadatenkonflikte getrennt von Scorekonflikten.
 
 Kategorien, Unterkategorien und Gewichtungsvorlagen werden auf die passenden lokalen Eintraege abgebildet; dafuer koennen deren Verweise angepasst werden. Fuegt ein Merge einer gleichnamigen lokalen Kategorie erstmals Unterkategorien hinzu, bleiben bereits vorhandene unzugeordnete Leistungen durch den flachen Sicherheitsrueckfall vollstaendig in der Berechnung. Erst eine vollstaendige Zuordnung mit gueltigen positiven Gewichten aktiviert die hierarchische Berechnung. Bereits lokal archivierte Kurse sind historisch unveraenderlich: abweichende eingehende Einschreibungen, Leistungen und Scores fuer diese Kurse werden uebersprungen und als Archivkonflikte gemeldet; eine identische Wiederholung ist kein Konflikt. Auch Festsetzungen bleiben lokal erhalten: abweichende Werte einer vorhandenen Festsetzung zaehlen als Festsetzungskonflikt, verworfene neue Festsetzungen als Archivkonflikt. Ein noch nicht vorhandener eingehender Archivkurs wird als vollstaendige historische Einheit uebernommen. Seine Leistungskategorien bleiben auf den mitgefuehrten Archivsnapshot bezogen; zugeordnete Personen- und Kursverweise werden konsistent angepasst.
+
+Bei CSV-Dateien mit separater Stammklasse (13 oder 14 Spalten) wird eine leere Kursklasse ohne Kurs-ID nur mit ebenfalls leerer Kursklasse abgeglichen. Prüfe ältere Zuordnungen bei Bedarf von Hand.
 
 Der Kurs-/Klassenexport ist fuer Situationen gedacht, in denen Kurse oder Klassen im laufenden Schuljahr abgegeben, getauscht oder an Kolleg:innen uebergeben werden. Im Exportbereich kann entweder ein einzelner Kurs oder der gesamte Kursbestand ausgewaehlt werden.
 
@@ -547,7 +553,9 @@ frei. Eine speicherintensive Einbettung des gesamten Backups in eine
 3. In der **Kursübersicht** alle Aufgaben oder eine einzelne Spalte bearbeiten. Enter geht zur nächsten Person, Umschalt+Enter zurück. Die Farbe jeder Eingabe folgt dem erreichten Anteil gemäß gewähltem Schlüssel. Der Prozentwert steht am Feld. Leer bleibt offen, eingegebene 0 BE sind bewertet.
 4. Über den Namen zur **Einzelkorrektur** wechseln. Dort lassen sich die Sprachnote, ein Kommentar und in Sek II optional Rückmeldungen zu Normen, Ausdruck und Aufbau sowie äußerer Form eintragen. Die Matrix dient der Orientierung. Die Lehrkraft vergibt die Sprachnote selbst und entscheidet je Person, ob die ausgewählten Texte mitgedruckt werden.
 5. Die Eingaben werden im Bogen automatisch gespeichert. **Note übernehmen** trägt eine neue Einzelnote direkt in die Tabelle ein. **Übernehmen und weiter** öffnet danach die nächste Person. Beim Ersetzen einer vorhandenen Note und bei der Sammelübernahme erscheint eine gemeinsame Vorschau. Die Anwendung überspringt unveränderte Stände, unvollständige Arbeiten, Abmeldungen, Abwesenheiten und persönlich nicht vorgesehene Klausuren. Spätere Änderungen am Bogen wirken erst nach erneuter Übernahme auf die Kursnote.
-6. Im Einzelgutachten lassen sich auch Entwürfe drucken. Der Sammeldruck enthält bestätigte, weiterhin passende Noten und beginnt für jede Person eine neue Seite. Beide Druckwege verwenden den aktuellen Kommentar und die aktuell zum Druck freigegebenen Sprachtexte. **Letzten bestätigten Stand drucken** verwendet die bei der letzten Übernahme gespeicherte Rückmeldung. Eine erneute Übernahme aktualisiert diesen Stand auch dann, wenn sich nur der Kommentar geändert hat. Vollständige verschlüsselte Sicherungen enthalten die Korrekturen und Rückmeldungen. Gedruckte oder als PDF gespeicherte Gutachten separat schützen.
+6. Im Einzelgutachten lassen sich auch Entwürfe drucken. Die Auswahl in der Kursübersicht gilt für Übernahme und Sammeldruck. Ohne Markierung wird der gesamte Kurs geprüft. Bei gleichen Drucknamen zeigt die Anwendung vorab die Zuordnung zu Bogennummern. Notiere sie vertraulich für diesen Ausdruck. Der Sammeldruck enthält bestätigte, weiterhin passende Noten und beginnt für jede Person eine neue Seite. Beide Druckwege verwenden den aktuellen Kommentar und die aktuell zum Druck freigegebenen Sprachtexte. **Letzten bestätigten Stand drucken** verwendet die bei der letzten Übernahme gespeicherte Rückmeldung. Eine erneute Übernahme aktualisiert diesen Stand auch dann, wenn sich nur der Kommentar geändert hat. Vollständige verschlüsselte Sicherungen enthalten die Korrekturen und Rückmeldungen. Gedruckte oder als PDF gespeicherte Gutachten separat schützen.
+
+Übernimm eine geänderte Auswahl im Sprachdialog ausdrücklich oder verwirf sie. Die automatische Sperre bleibt auch bei offenem Dialog aktiv. Bei ungültigen BE erscheint das Ergebnis erst wieder nach der Korrektur.
 
 **Farben und nächste Schritte.** Petrol bzw. Türkis hebt die nächste Aktion hervor. Gelb markiert noch benötigte Angaben wie maximale BE, Sprachnote oder Endnote. Die Farben der erreichten BE zeigen weiterhin die Leistung an. In Sek I mit Sprachanteil setzt bereits die Auswahl die Endnote im Bogen fest. Ändert sich die Bewertungsgrundlage, prüfe die Endnote erneut.
 

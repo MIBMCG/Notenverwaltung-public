@@ -5696,6 +5696,14 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
     }
     return { ok: true, message: "" };
   }
+  function usesSubcategoryWeights(category, categoryAssessments) {
+    if (!Array.isArray(category?.subcategories) || !category.subcategories.length) return false;
+    const weights = new Map(category.subcategories.map((sub) => [sub.id, Number(sub.weightPercent)]));
+    return categoryAssessments.every((assessment) => {
+      const weight = weights.get(assessment.subcategoryId);
+      return Number.isFinite(weight) && weight > 0;
+    });
+  }
   function computeCategoryAverage(assessments, course, studentId, categoryId, settings) {
     const category = (settings.categories || []).find((c) => c.id === categoryId);
     const categoryAssessments = assessments.filter((a) => a.categoryId === categoryId);
@@ -5714,19 +5722,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       if (weightSum === 0) return null;
       return sum / weightSum;
     }
-    const hasSubcategories = category && Array.isArray(category.subcategories) && category.subcategories.length > 0;
-    if (hasSubcategories) {
-      const subcategoryById = new Map(category.subcategories.map((subcategory) => [subcategory.id, subcategory]));
-      const allAssessmentsAssigned = categoryAssessments.every((assessment) => subcategoryById.has(assessment.subcategoryId));
-      const usedSubcategoryIds = new Set(categoryAssessments.map((assessment) => assessment.subcategoryId));
-      const allUsedWeightsValid = Array.from(usedSubcategoryIds).every((subcategoryId) => {
-        const subcategory = subcategoryById.get(subcategoryId);
-        const weight = Number(subcategory && subcategory.weightPercent);
-        return Number.isFinite(weight) && weight > 0;
-      });
-      if (!allAssessmentsAssigned || !allUsedWeightsValid) {
-        return computeFlatAverage();
-      }
+    if (usesSubcategoryWeights(category, categoryAssessments)) {
       let weightedSum = 0;
       let totalWeight = 0;
       for (const subcategory of category.subcategories) {
@@ -6797,10 +6793,14 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
   var clone = (value) => JSON.parse(JSON.stringify(value));
   var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   var name = (s) => [s.lastName, s.firstName].filter(Boolean).join(", ");
+  var nameKey = (value) => value?.normalize("NFC").trim().replace(/\s+/g, " ").replace(/ *, */g, ", ").toLocaleLowerCase("de");
   function personLabels(people) {
     const counts = /* @__PURE__ */ new Map();
-    for (const s of people) counts.set(name(s), (counts.get(name(s)) || 0) + 1);
-    return new Map(people.map((s) => [s.id, counts.get(name(s)) === 1 ? name(s) : [name(s), s.homeClass, s.importKey || s.id, s.importKey ? s.id : null].filter(Boolean).join(" · ")]));
+    for (const s of people) {
+      const key = nameKey(name(s));
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return new Map(people.map((s) => [s.id, counts.get(nameKey(name(s))) === 1 ? name(s) : [name(s), s.homeClass, s.importKey || s.id, s.importKey ? s.id : null].filter(Boolean).join(" · ")]));
   }
   function confirmExamList(parent, message, accept) {
     return new Promise((resolve) => {
@@ -6892,7 +6892,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
     const setupHint = "Einrichtung bitte übernehmen oder Änderungen verwerfen.";
     function notify(message, error = false) {
       status.textContent = message;
-      status.classList.toggle("exam-error", error && message !== setupHint);
+      status.classList.toggle("exam-error", error && !!message && message !== setupHint);
     }
     const editor = createExamEditor({
       initial,
@@ -6966,7 +6966,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
     const suggestion = () => suggestProfile(course, phase);
     const rowFor = (id2) => sheet.rows.find((r) => r.studentId === id2) || createRow(id2);
     const context2 = (s) => ({ course, assessment: { ...assessment, correction: sheet }, student: s, settings });
-    const invalidFields = /* @__PURE__ */ new Set();
+    const invalidFields = /* @__PURE__ */ new Map();
     function edit(next, confirmedLoss = false) {
       const checked = changeSheet(sheet || createSheet(next.profile), next, confirmedLoss);
       if (checked.errors.length) {
@@ -7194,9 +7194,9 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
         const bad2 = box.validity.badInput || band.errors.length > 0;
         box.setAttribute("aria-invalid", String(bad2));
         if (bad2) {
-          invalidFields.add(box);
+          invalidFields.set(box, s.id);
           editor.block("BE zwischen 0 und " + show2(task.max) + " im gewählten Schritt eingeben.");
-          hint.textContent = "BE prüfen";
+          box.title = hint.textContent = "BE prüfen";
           box.className = "exam-invalid";
           refresh();
           return;
@@ -7241,6 +7241,11 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       const line = el("div", parent, null, "exam-summary");
       const statusText = el("small", parent);
       return () => {
+        if ([...invalidFields.values()].includes(s.id)) {
+          line.textContent = "Ergebnis offen · BE prüfen";
+          statusText.textContent = "";
+          return { r: { final: null, raw: null }, pending: false, accepted: false };
+        }
         const row = rowFor(s.id), r = evaluate(sheet, row, settings), diff = compareRow(context2(s), row);
         const current = assessment.scores?.[s.id];
         const excluded = !participants.has(s.id) ? "Abgemeldet" : isAssessmentNotScheduledForStudent(course, assessment, s.id, settings) ? "Nicht vorgesehen" : current?.status === "missing" ? "Fehlt" : current?.status === "excused" ? "Entschuldigt" : "";
@@ -7275,15 +7280,23 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
           if (!ok) input.value = view.taskId || "";
         })
       );
-      const selected = /* @__PURE__ */ new Set();
-      const group = button(controls, "Vollständige Noten übernehmen", () => transfer(selected.size ? [...selected] : people.map((s) => s.id)));
-      el("small", body, "Ohne Auswahl werden alle vollständigen Arbeiten geprüft. Klicke für Feedback oder eine Endnote auf den Namen. Enter wechselt zur nächsten Person, Umschalt+Enter zurück.");
-      const printGroup = button(controls, "Sammeldruck", () => print(people, "batch"));
+      const selected = new Set(view.selected);
+      const scope = () => selected.size ? people.filter((s) => selected.has(s.id)) : people;
+      const group = button(controls, "", () => transfer(scope().map((s) => s.id)));
+      el("small", body, "Die Auswahl gilt für Übernahme und Sammeldruck. Ohne Auswahl werden alle Arbeiten geprüft. Bei bestätigter, weiterhin passender Note druckst du den aktuellen Kommentar und die aktuell freigegebenen Sprachtexte mit. Klicke für Feedback oder eine Endnote auf den Namen. Enter wechselt zur nächsten Person, Umschalt+Enter zurück.");
+      const printGroup = button(controls, "", () => print(scope(), "batch"));
+      if ([...selected].some((id2) => !labels.has(id2))) {
+        el("small", controls, "Mindestens eine ausgewählte Person ist nicht mehr in der Liste und wird ausgelassen.");
+        button(controls, "Auswahl zurücksetzen", () => switchView({ selected: null }));
+      }
       const ready = /* @__PURE__ */ new Set(), accepted = /* @__PURE__ */ new Set();
       function highlight() {
-        const pending = !invalidFields.size && [...ready].some((id2) => !selected.size || selected.has(id2));
+        const inScope = (id2) => !selected.size || selected.has(id2);
+        const pending = !invalidFields.size && [...ready].some(inScope);
+        group.textContent = selected.size ? "Auswahl übernehmen (" + selected.size + ")" : "Vollständige Noten übernehmen";
+        printGroup.textContent = selected.size ? "Sammeldruck · Auswahl (" + selected.size + ")" : "Sammeldruck · alle (" + people.length + ")";
         group.classList.toggle("primary", pending);
-        printGroup.classList.toggle("primary", !pending && accepted.size > 0 && !invalidFields.size);
+        printGroup.classList.toggle("primary", !pending && [...accepted].some(inScope) && !invalidFields.size);
       }
       const scroll = el("div", body, null, "exam-scroll");
       const table = el("table", scroll);
@@ -7301,10 +7314,10 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
           highlight();
         };
         const tr = el("tr", rows), person = el("td", tr);
-        check(person, "Auswählen", false, (v) => {
+        check(person, "Auswählen", selected.has(s.id), (v) => {
           if (v) selected.add(s.id);
           else selected.delete(s.id);
-          group.textContent = selected.size ? "Auswahl übernehmen (" + selected.size + ")" : "Vollständige Noten übernehmen";
+          view.selected = [...selected];
           highlight();
         });
         const open = button(person, displayName(s), () => switchView({ mode: "individual", studentId: s.id }));
@@ -7396,6 +7409,19 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       const dialog = el("dialog", body, null, "exam-matrix");
       dialog.setAttribute("aria-label", "Sprachliche Darstellung");
       const choices = clone(rowFor(s.id).matrix);
+      let dirty = false;
+      function track() {
+        const row = rowFor(s.id);
+        const changed = !sameExamData(choices, row.matrix) || number(score.value) !== row.language;
+        if (changed === dirty) return;
+        dirty = changed;
+        editor.block(dirty ? "Sprachmatrix bitte übernehmen oder abbrechen." : "");
+      }
+      function close() {
+        if (dirty) editor.block("");
+        dialog.close?.();
+        dialog.remove();
+      }
       el("h3", dialog, "Sprachliche Darstellung · " + displayName(s));
       el("p", dialog, "Wähle je Bereich höchstens eine Beschreibung. Erneutes Anklicken hebt die Auswahl auf. Die Sprachnote vergibst du selbst. Fachliche Fehler zählen im Fachteil.");
       const columns = el("div", dialog, null, "exam-columns");
@@ -7406,6 +7432,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
           const b = button(col, item.band + " NP · " + item.text, () => {
             if (choices[key]?.band === item.band) delete choices[key];
             else choices[key] = item;
+            track();
             for (const [node, band] of buttons) node.setAttribute("aria-pressed", String(choices[key]?.band === band));
           });
           b.setAttribute("aria-pressed", String(choices[key]?.band === item.band));
@@ -7413,16 +7440,19 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
         });
       }
       const controls = bar(dialog);
-      const score = select(controls, "Sprachnote", [["", "offen"], ...labelsFor(sheet.profile).map((v) => [v, String(v)])], rowFor(s.id).language, () => {
-      });
-      button(controls, "Abbrechen", () => dialog.close());
+      const score = select(controls, "Sprachnote", [["", "offen"], ...labelsFor(sheet.profile).map((v) => [v, String(v)])], rowFor(s.id).language, track);
+      button(controls, "Abbrechen", close);
       button(controls, "Übernehmen", () => {
         if (updateRow(s.id, { matrix: choices, language: number(score.value) })) {
-          dialog.close();
+          dirty = false;
+          close();
           redraw();
         }
       }, "primary");
-      dialog.addEventListener("close", () => dialog.remove());
+      dialog.addEventListener("cancel", (event) => {
+        event.preventDefault();
+        close();
+      });
       dialog.showModal();
     }
     function transfer(ids, nextStudentId) {
@@ -7496,7 +7526,18 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
     }
     function print(list, mode) {
       return guarded(async () => {
-        const pages = [], skipped = [];
+        const pages = [], skipped = [], assignments = [];
+        const names = people.map((s) => new Set([name(s), examStudentName(s), rowFor(s.id).lastAccepted?.studentName].map(nameKey)));
+        function printName(s, value) {
+          const index = people.indexOf(s);
+          const key = nameKey(value);
+          if (!names.some((variants, i) => i !== index && variants.has(key))) return value;
+          let n = index + 1;
+          while (names.some((variants) => variants.has(key + " · bogen " + n))) n += people.length;
+          const mark = "Bogen " + n;
+          assignments.push(mark + " → " + displayName(s) + " (Druckname „" + value + "“)");
+          return value + " · " + mark;
+        }
         const school = actions.read().settings.schoolProfile;
         const items = mode === "history" ? [] : previewTransfer(actions.read(), assessment.id, list.map((s) => s.id)).items;
         const excluded = new Set(items.filter((item) => !item.printEligible).map((item) => item.studentId));
@@ -7505,7 +7546,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
           if (mode === "history") {
             if (!history) continue;
             if (history.release && (!row.release || !sheet.profile.languageWeight) && !await confirmExamList(body, "Dieser frühere Stand enthält damals freigegebene Sprachtexte. Trotzdem nachdrucken?", "Nachdrucken")) return;
-            pages.push(reportPage(history, "Bestätigter Stand · " + new Date(history.instant).toLocaleString("de-DE"), labelsFor(history.profile), school));
+            pages.push(reportPage({ ...history, studentName: printName(s, history.studentName) }, "Bestätigter Stand · " + new Date(history.instant).toLocaleString("de-DE"), labelsFor(history.profile), school));
             continue;
           }
           const diff = compareRow(context2(s), row), result = evaluate(sheet, row, settings);
@@ -7519,7 +7560,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
             result,
             tasks: sheet.tasks,
             profile: sheet.profile,
-            studentName: name(s),
+            studentName: printName(s, name(s)),
             courseName: course.name,
             assessmentTitle: assessment.title,
             date: assessment.date
@@ -7531,6 +7572,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
           return;
         }
         if (skipped.length && !await confirmExamList(body, "Ausgelassen werden\n" + skipped.join("\n") + "\nÜbrige Gutachten drucken?", "Drucken")) return;
+        if (assignments.length && !await confirmExamList(body, "Gleiche Namen im Kurs. Bitte die Zuordnung vor dem Druck prüfen und vertraulich notieren. Die Bogennummern gelten nur für diesen Druck.\n\n" + assignments.join("\n"), "Drucken")) return;
         if (disposed || !actions.active()) return;
         actions.print(printDocument(pages));
       });
@@ -11024,10 +11066,10 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
         const normalizedFirstName = norm(firstName);
         const birthDateRaw = norm(parts[7]);
         const birthDate = normalizeCsvDate(birthDateRaw);
-        const homeClass = transferHeader.columnCount >= 13 ? norm(parts[12]) : classLabel;
+        const hasSeparateHomeClass = transferHeader.columnCount >= 13;
+        const homeClass = hasSeparateHomeClass ? norm(parts[12]) : classLabel;
         const csvContext = parseCsvTransferContextFields(parts.slice(8, 12));
-        const explicitCourseClass = transferHeader.columnCount >= 13;
-        const csvContextKey = csvCourseKey ? "id:" + normLower(csvCourseKey) : JSON.stringify([normLower(courseName), normLower(subject), explicitCourseClass ? normLower(classLabel) : ""]);
+        const csvContextKey = csvCourseKey ? "id:" + normLower(csvCourseKey) : JSON.stringify([normLower(courseName), normLower(subject), hasSeparateHomeClass ? normLower(classLabel) : ""]);
         const contextIssues = csvContext.issues.concat(
           validateCsvCourseContextConsistency(csvCourseContexts, csvContextKey, csvContext)
         );
@@ -11072,9 +11114,9 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
           if (csvContext.contextProvided) {
             candidates = candidates.filter((course) => csvCourseContextMatches(course, csvContext));
           }
-          if (classLabel) {
+          if (hasSeparateHomeClass || classLabel) {
             const sameClass = candidates.filter((course) => normLower(course.classLabel) === normLower(classLabel));
-            if (explicitCourseClass || sameClass.length > 0) candidates = sameClass;
+            if (hasSeparateHomeClass || sameClass.length > 0) candidates = sameClass;
           }
           if (candidates.length === 1) {
             courseId = candidates[0].id;
@@ -15251,6 +15293,52 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
   }
 
   // src/transfer/import-merge.js
+  function categoryShares(course, settings, categoryIds) {
+    const weights = /* @__PURE__ */ new Map();
+    let total = 0;
+    for (const item of resolveEffectiveCategoryWeights(course, null, null, settings)) {
+      const id2 = categoryIds?.get(item.categoryId) || item.categoryId;
+      if (!(item.weightPercent > 0)) continue;
+      weights.set(id2, (weights.get(id2) || 0) + item.weightPercent);
+      total += item.weightPercent;
+    }
+    for (const [id2, weight] of weights) weights.set(id2, weight * 100 / total);
+    return weights;
+  }
+  function courseLabel(course) {
+    return [course.name, course.subject, course.classLabel, course.schoolYearStartYear].filter(Boolean).join(" · ");
+  }
+  function assignmentLabel(settings, assessment) {
+    const category = settings.categories.find((item) => item.id === assessment.categoryId);
+    const sub = category?.subcategories?.find((item) => item.id === assessment.subcategoryId);
+    return [category?.name, sub?.name].filter(Boolean).join(" / ");
+  }
+  function subcategoryModes(state) {
+    const courses = new Map(state.courses.map((course) => [course.id, course]));
+    const categories = new Map(state.settings.categories.map((category) => [category.id, category]));
+    const groups = /* @__PURE__ */ new Map();
+    for (const a of state.assessments) {
+      const course = courses.get(a.courseId);
+      if (!course || course.archivedAt) continue;
+      const periods = [["term", a.term]];
+      if (course.schemaMode === SCHEMA_MODES.GRADES) periods.push(["year", a.term.slice(0, 4)]);
+      for (const [scope, period] of periods) {
+        const key = JSON.stringify([a.courseId, a.categoryId, period]);
+        if (!groups.has(key)) groups.set(key, { scope, period, assessments: [] });
+        groups.get(key).assessments.push(a);
+      }
+    }
+    const modes = /* @__PURE__ */ new Map();
+    for (const { scope, period, assessments } of groups.values()) {
+      const category = categories.get(assessments[0].categoryId);
+      const weighted = usesSubcategoryWeights(category, assessments);
+      for (const a of assessments) {
+        if (!modes.has(a.id)) modes.set(a.id, {});
+        modes.get(a.id)[scope] = { period, weighted };
+      }
+    }
+    return modes;
+  }
   function createImportMerge({ ensureStateShape: ensureStateShape2, createEmptyState: createEmptyState2, generateId: generateId2 }) {
     function mergeImportedStateIntoCurrent2(base, incoming, singleArchivePredecessor) {
       const clone2 = (value) => JSON.parse(JSON.stringify(value));
@@ -15260,6 +15348,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       const identityPreflight = validateMergeIdentityPreflight(rawBase, rawIncoming);
       const result = ensureStateShape2(rawBase);
       incoming = ensureStateShape2(rawIncoming);
+      const localModes = subcategoryModes(result);
       const norm = (value) => String(value || "").trim().toLowerCase();
       const canonicalize = (value) => {
         if (Array.isArray(value)) return value.map(canonicalize);
@@ -15282,6 +15371,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
         coursesAdded: 0,
         assessmentsAdded: 0,
         periodChanges: [],
+        calculationChanges: [],
         assessmentMetadataConflicts: 0,
         scoreConflicts: 0,
         termResultConflicts: 0,
@@ -15292,6 +15382,19 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       };
       const categoryIdMap = /* @__PURE__ */ new Map();
       const subcategoryIdMap = /* @__PURE__ */ new Map();
+      const incompatibleSubcategories = /* @__PURE__ */ new Map();
+      const sourceNames = /* @__PURE__ */ new Map();
+      function recordMapping(categoryId, subcategoryId, name2) {
+        const key = JSON.stringify([categoryId, subcategoryId]);
+        if (!sourceNames.has(key)) sourceNames.set(key, []);
+        sourceNames.get(key).push(name2);
+      }
+      function checkMapping(course, categoryId, subcategoryId) {
+        const names = sourceNames.get(JSON.stringify([categoryId, subcategoryId]));
+        if (names?.length > 1) {
+          throw new Error("Zusammenführen abgebrochen. In " + courseLabel(course) + " würden die " + (subcategoryId ? "Unterkategorien " : "Kategorien ") + names.join(" und ") + " zusammenfallen. Bitte Namen und Zuordnungen in beiden Beständen eindeutig machen und eine neue Sicherung erstellen.");
+        }
+      }
       const resultCategories = result.settings.categories || (result.settings.categories = []);
       for (const category of incoming.settings.categories || []) {
         let target2 = resultCategories.find((c) => c.id === category.id) || resultCategories.find((c) => norm(c.name) === norm(category.name));
@@ -15302,6 +15405,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
           resultCategories.push(target2);
         }
         categoryIdMap.set(category.id, target2.id);
+        recordMapping(target2.id, null, category.name);
         target2.subcategories = Array.isArray(target2.subcategories) ? target2.subcategories : [];
         for (const sub of category.subcategories || []) {
           let targetSub = target2.subcategories.find((s) => s.id === sub.id) || target2.subcategories.find((s) => norm(s.name) === norm(sub.name));
@@ -15310,7 +15414,12 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
             if (!targetSub.id || target2.subcategories.some((s) => s.id === targetSub.id)) targetSub.id = generateId2("subcat");
             target2.subcategories.push(targetSub);
           }
-          subcategoryIdMap.set(category.id + "|" + sub.id, targetSub.id);
+          const key = JSON.stringify([category.id, sub.id]);
+          subcategoryIdMap.set(key, targetSub.id);
+          recordMapping(target2.id, targetSub.id, category.name + " / " + sub.name);
+          if (Number(sub.weightPercent || 0) !== Number(targetSub.weightPercent || 0)) {
+            incompatibleSubcategories.set(JSON.stringify([target2.id, targetSub.id]), target2.name + " / " + targetSub.name + " (Sicherung " + (sub.weightPercent || 0) + " %, lokal " + (targetSub.weightPercent || 0) + " %)");
+          }
         }
       }
       const weightTemplateIdMap = /* @__PURE__ */ new Map();
@@ -15397,7 +15506,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
           const subcategories = [];
           for (const sub of category.subcategories || []) {
             const sourceSubId = prior?.subcategories?.find((entry) => entry.id === sub.id)?.targetId || sub.id;
-            const targetSubId = subcategoryIdMap.get(sourceId + "|" + sourceSubId) || sourceSubId;
+            const targetSubId = subcategoryIdMap.get(JSON.stringify([sourceId, sourceSubId])) || sourceSubId;
             if (targetSubId !== sub.id) subcategories.push({ id: sub.id, targetId: targetSubId });
           }
           if (category.id !== targetId || subcategories.length) categories.push({ id: category.id, targetId, subcategories });
@@ -15560,6 +15669,47 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
           existing.add(targetKey(mapped));
         }
       }
+      const sourceCourses = new Map(incoming.courses.map((course) => [course.id, course]));
+      const reviewedCourses = /* @__PURE__ */ new Set();
+      const reviewedGrades = /* @__PURE__ */ new Map();
+      function compareWeights(source, target2) {
+        if (reviewedCourses.has(source.id)) return;
+        reviewedCourses.add(source.id);
+        const before = categoryShares(source, incoming.settings, categoryIdMap);
+        const after = categoryShares(target2, result.settings);
+        for (const category of resultCategories) {
+          const from = before.get(category.id) || 0, to = after.get(category.id) || 0;
+          if (Math.abs(from - to) < 1e-10) continue;
+          summary.calculationChanges.push({
+            kind: "weight",
+            courseId: target2.id,
+            courseName: courseLabel(target2),
+            label: category.name,
+            from,
+            to
+          });
+        }
+      }
+      function compareGrade(score, source, target2) {
+        if (target2.archivedAt || target2.schemaMode !== SCHEMA_MODES.GRADES) return;
+        const from = getNumericScoreForEntry(score, source, incoming.settings);
+        const to = getNumericScoreForEntry(score, target2, result.settings);
+        if (from === to) return;
+        const label = String(score.valueRaw).trim();
+        if (!reviewedGrades.has(target2.id)) reviewedGrades.set(target2.id, /* @__PURE__ */ new Set());
+        if (reviewedGrades.get(target2.id).has(label)) return;
+        reviewedGrades.get(target2.id).add(label);
+        summary.calculationChanges.push({
+          kind: "grade",
+          courseId: target2.id,
+          courseName: courseLabel(target2),
+          label,
+          from,
+          to
+        });
+      }
+      const touchedCategories = /* @__PURE__ */ new Set();
+      const changedAssignments = [];
       const assessmentsById = new Map((result.assessments || []).map((a) => [a.id, a]));
       for (const assessment of incoming.assessments || []) {
         const mappedCourseId = courseIdMap.get(assessment.courseId);
@@ -15599,25 +15749,15 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
           continue;
         }
         const mappedCategoryId = isNewImportedArchive ? assessment.categoryId : categoryIdMap.get(assessment.categoryId) || assessment.categoryId;
-        const mappedSubcategoryId = isNewImportedArchive ? assessment.subcategoryId || null : assessment.subcategoryId ? subcategoryIdMap.get(assessment.categoryId + "|" + assessment.subcategoryId) || assessment.subcategoryId : null;
+        const mappedSubcategoryId = isNewImportedArchive ? assessment.subcategoryId || null : assessment.subcategoryId ? subcategoryIdMap.get(JSON.stringify([assessment.categoryId, assessment.subcategoryId])) || assessment.subcategoryId : null;
         const probe = { ...assessment, courseId: mappedCourseId, categoryId: mappedCategoryId, subcategoryId: mappedSubcategoryId };
         if (!mappedCourse.archivedAt && probe.termAssignment === "auto" && probe.date) {
           const date = parseAssessmentDateValue(probe.date);
           if (date) probe.term = resolveAssessmentTermFromDateValue(date, mappedCourse, result.settings);
         }
         let target2 = assessmentsById.get(assessment.id);
+        let accepted = !target2;
         if (!target2) {
-          if (probe.term !== assessment.term) {
-            const sourceCourse = incoming.courses.find((course) => course.id === assessment.courseId);
-            summary.periodChanges.push(describePeriodChange(
-              assessment,
-              mappedCourse,
-              probe.term,
-              incoming.settings,
-              result.settings,
-              sourceCourse
-            ));
-          }
           target2 = clone2(probe);
           delete target2.correction;
           target2.scores = {};
@@ -15631,7 +15771,11 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
         if ((target2.correction || assessment.correction) && target2.courseId !== mappedCourseId) {
           throw new Error("Korrekturkonflikt durch abweichenden Kurs.");
         }
+        const sourceCourse = sourceCourses.get(assessment.courseId);
+        const previousRows = target2.correction?.rows.length || 0;
+        if (assessment.correction && !target2.correction) accepted = true;
         mergeCorrection(target2, assessment, studentIdMap, semanticEqual);
+        if (target2.correction?.rows.length > previousRows) accepted = true;
         target2.scores = target2.scores || {};
         for (const [oldStudentId, score] of Object.entries(assessment.scores || {})) {
           const mappedStudentId = studentIdMap.get(oldStudentId);
@@ -15643,6 +15787,80 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
             continue;
           }
           target2.scores[mappedStudentId] = clone2(score);
+          accepted = true;
+        }
+        if (mappedCourse.archivedAt) continue;
+        if (target2.categoryId !== mappedCategoryId || (target2.subcategoryId || null) !== mappedSubcategoryId) {
+          changedAssignments.push({ assessment, target: target2, mappedCategoryId, mappedCourse });
+        }
+        if (!accepted) continue;
+        touchedCategories.add(JSON.stringify([mappedCourseId, mappedCategoryId]));
+        touchedCategories.add(JSON.stringify([mappedCourseId, target2.categoryId]));
+        compareWeights(sourceCourse, mappedCourse);
+        if (target2.term !== assessment.term) {
+          const change = describePeriodChange(
+            assessment,
+            mappedCourse,
+            target2.term,
+            incoming.settings,
+            result.settings,
+            sourceCourse
+          );
+          change.courseName = courseLabel(mappedCourse);
+          if (target2.title !== assessment.title) change.title += " → " + target2.title;
+          summary.periodChanges.push(change);
+        }
+      }
+      for (const { assessment, target: target2, mappedCategoryId, mappedCourse } of changedAssignments) {
+        if (![mappedCategoryId, target2.categoryId].some((id2) => touchedCategories.has(JSON.stringify([mappedCourse.id, id2])))) continue;
+        const from = assignmentLabel(incoming.settings, assessment);
+        const to = assignmentLabel(result.settings, target2);
+        if (assessment.subcategoryId || target2.subcategoryId) {
+          throw new Error("Zusammenführen abgebrochen. Abweichende Unterkategorie in " + courseLabel(mappedCourse) + " · " + target2.title + " (Sicherung " + from + ", lokal " + to + "). Bitte die Zuordnung abgleichen und eine neue Sicherung erstellen.");
+        }
+        summary.calculationChanges.push({
+          kind: "category",
+          courseId: mappedCourse.id,
+          courseName: courseLabel(mappedCourse),
+          label: target2.title,
+          from,
+          to
+        });
+      }
+      for (const assessment of result.assessments) {
+        if (!touchedCategories.has(JSON.stringify([assessment.courseId, assessment.categoryId]))) continue;
+        const course = coursesById.get(assessment.courseId);
+        checkMapping(course, assessment.categoryId, null);
+        if (!assessment.subcategoryId) continue;
+        checkMapping(course, assessment.categoryId, assessment.subcategoryId);
+        const incompatible = incompatibleSubcategories.get(JSON.stringify([assessment.categoryId, assessment.subcategoryId]));
+        if (incompatible) {
+          throw new Error("Zusammenführen abgebrochen. Abweichende Untergewichtung in " + courseLabel(coursesById.get(assessment.courseId)) + " · " + incompatible + ". Bitte die Gewichte in beiden Beständen abgleichen oder getrennte Unterkategorien verwenden und eine neue Sicherung erstellen.");
+        }
+      }
+      const importedModes = subcategoryModes(incoming);
+      const mergedModes = subcategoryModes(result);
+      for (const a of result.assessments) {
+        if (!touchedCategories.has(JSON.stringify([a.courseId, a.categoryId]))) continue;
+        for (const [origin, modes] of [["lokal", localModes], ["Sicherung", importedModes]]) {
+          const previous = modes.get(a.id);
+          for (const [scope, after] of Object.entries(mergedModes.get(a.id) || {})) {
+            const before = previous?.[scope];
+            if (!before || !after || before.weighted === after.weighted) continue;
+            const rule = (weighted) => weighted ? "Gewichte der Unterkategorien" : "nur Gewichte der Leistungen";
+            throw new Error("Zusammenführen abgebrochen. " + courseLabel(coursesById.get(a.courseId)) + " · " + assignmentLabel(result.settings, a) + " · " + after.period + " (" + origin + " " + rule(before.weighted) + ", nach dem Import " + rule(after.weighted) + "). Bitte die Unterkategorien und ihre Gewichte bei allen Leistungen prüfen, auch bei leeren.");
+          }
+        }
+      }
+      for (const assessment of incoming.assessments) {
+        if (!reviewedCourses.has(assessment.courseId)) continue;
+        const target2 = assessmentsById.get(assessment.id);
+        checkMapping(coursesById.get(target2.courseId), categoryIdMap.get(assessment.categoryId), null);
+        for (const [id2, score] of Object.entries(assessment.scores || {})) {
+          const kept = target2.scores[studentIdMap.get(id2)];
+          if (kept && kept.status === score.status && kept.valueRaw === score.valueRaw) {
+            compareGrade(score, sourceCourses.get(assessment.courseId), coursesById.get(target2.courseId));
+          }
         }
       }
       const retainedAddedStudentIds = /* @__PURE__ */ new Set();
@@ -16764,9 +16982,9 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
   var DISPLAY_LOCALE = "de-DE";
   var DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
   var APP_RELEASE = Object.freeze({
-    version: "1.7.3",
-    dateIso: "2026-11-20",
-    dateLabel: "20.11.2026"
+    version: "1.8.0",
+    dateIso: "2026-12-10",
+    dateLabel: "10.12.2026"
   });
   window.promptText = function(opts) {
     opts = opts || {};
@@ -17366,7 +17584,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       return { ok: true };
     }
     async function confirmPeriodChanges(changes, introduction) {
-      const lines = changes.map((change) => change.courseName + " · " + change.title + " (" + change.date + ")\n" + change.fromLabel + " → " + change.toLabel + (change.hasFixedResult ? "\nFestsetzungen bleiben erhalten. Bitte prüfen." : ""));
+      const lines = changes.map((change) => change.courseName + " · " + change.title + (change.date ? " (" + change.date + ")" : "") + "\n" + (change.fromLabel || "ohne Zeitraum") + " → " + (change.toLabel || "ohne Zeitraum") + (change.hasFixedResult ? "\nFestsetzungen bleiben erhalten. Bitte prüfen." : ""));
       const message = [introduction, ...lines, "Jetzt übernehmen?"].join("\n\n");
       if (message.length <= 800 && message.split("\n").length <= 20) return window.confirm(message);
       return new Promise((resolve) => {
@@ -30477,6 +30695,8 @@ ${buildPrintHeaderCss()}
           }
           const incoming = prepareIncomingState(state);
           validateImportedState(incoming);
+          const previewBase = mergeMode ? JSON.stringify(state) : null;
+          const previewEpoch = uiStateEpoch;
           let candidate;
           let mergeSummary = null;
           if (mergeMode) {
@@ -30489,22 +30709,37 @@ ${buildPrintHeaderCss()}
           validateImportedState(candidate);
           const modeText = mergeMode ? "zusammenführen" : "vollständig ersetzen";
           const details = candidate.students.length + " Schüler:innen, " + candidate.courses.length + " Kurse, " + candidate.assessments.length + " Leistungen" + repairNotice;
-          const introduction = sourceLabel + " wurde geprüft.\n\nZiel: " + modeText + "\nErgebnis: " + details + (mergeSummary ? "\nLeistungsmetadaten-Konflikte (lokale Werte bleiben): " + mergeSummary.assessmentMetadataConflicts + "\nScore-Konflikte (vorhandener Wert bleibt): " + mergeSummary.scoreConflicts + "\nFestsetzungs-Konflikte (lokaler Wert bleibt): " + mergeSummary.termResultConflicts + "\nSek-II-Kontextkonflikte (lokaler Wert bleibt): " + mergeSummary.upperSecContextConflicts + "\nQ4-Prüfungsfach-Konflikte (lokaler Wert bleibt): " + mergeSummary.writtenExamSubjectConflicts + "\nAbweichende Kursmitgliedschaften (lokaler Status bleibt): " + mergeSummary.enrollmentStatusConflicts + "\nÜbersprungene Archivänderungen: " + mergeSummary.archiveConflicts : "");
+          const conflicts = mergeSummary ? [
+            ["Notenkonflikte (lokaler Eintrag bleibt)", mergeSummary.scoreConflicts],
+            ["Abweichende Leistungsdaten (lokale Angaben bleiben)", mergeSummary.assessmentMetadataConflicts],
+            ["Abweichende Festsetzungen (lokaler Wert bleibt)", mergeSummary.termResultConflicts],
+            ["Abweichende Sek-II-Einstellungen (lokaler Wert bleibt)", mergeSummary.upperSecContextConflicts],
+            ["Abweichendes Q4-Prüfungsfach (lokaler Wert bleibt)", mergeSummary.writtenExamSubjectConflicts],
+            ["Abweichende Kursmitgliedschaften (lokaler Status bleibt)", mergeSummary.enrollmentStatusConflicts],
+            ["Übersprungene Archivänderungen", mergeSummary.archiveConflicts]
+          ] : [];
+          const conflictText = conflicts.filter(([, count], index) => index < 2 || count > 0).map(([label, count]) => "\n" + label + ": " + count).join("");
+          const introduction = sourceLabel + " wurde geprüft.\n\nZiel: " + modeText + "\nErgebnis: " + details + conflictText;
           const changes = mergeSummary?.periodChanges || [];
-          if (changes.length ? !await confirmPeriodChanges(changes, introduction + "\n\nDiese importierten Leistungen wechseln den Zeitraum.") : !window.confirm(introduction + "\n\nJetzt übernehmen?")) return false;
+          const calculations = mergeSummary?.calculationChanges || [];
+          const formatValue2 = (value, weight) => value === null ? "ohne Rechenwert" : value.toLocaleString("de-DE", { minimumFractionDigits: weight ? 0 : 2, maximumFractionDigits: 12 }) + (weight ? " %" : "");
+          const differences = calculations.map((change) => {
+            if (change.kind === "category") {
+              return change.courseName + " · Kategorie für " + change.label + " · " + change.from + " → " + change.to;
+            }
+            const weight = change.kind === "weight";
+            return change.courseName + " · " + (weight ? "Relativer Anteil " : "Rechenwert ") + change.label + " " + formatValue2(change.from, weight) + " → " + formatValue2(change.to, weight);
+          });
+          const preview = introduction + (differences.length ? "\n\nSicherung → lokale Berechnung. Die lokalen Regeln gelten. Durchschnitte können sich ändern.\n" + differences.join("\n") : "") + (changes.length ? "\n\nZeitraum der übernommenen Daten (Sicherung → Ziel)" : "");
+          if (changes.length || calculations.length ? !await confirmPeriodChanges(changes, preview) : !window.confirm(introduction + "\n\nJetzt übernehmen?")) return false;
           if (!mergeMode && !window.confirm("Der aktuelle Datenbestand wird ersetzt. Diese Aktion kann nur mit einem vorhandenen Backup rückgängig gemacht werden. Wirklich ersetzen?")) return false;
           if (mergeMode) {
-            let actualSummary = null;
             await commitStateChange(function(currentCandidate) {
-              const actualMerge = mergeImportedStateIntoCurrent(currentCandidate, incoming, archiveImport.predecessor);
-              validateImportedState(actualMerge.state);
-              if (JSON.stringify(actualMerge.summary.periodChanges) !== JSON.stringify(changes)) {
-                throw new Error("Die Semesterzuordnung hat sich geändert. Bitte den Import erneut prüfen.");
+              if (uiStateEpoch !== previewEpoch || JSON.stringify(currentCandidate) !== previewBase) {
+                throw new Error("Der lokale Bestand hat sich geändert. Bitte den Import erneut prüfen.");
               }
-              actualSummary = actualMerge.summary;
-              overwriteStateObject(currentCandidate, actualMerge.state);
+              overwriteStateObject(currentCandidate, candidate);
             }, { render: false });
-            mergeSummary = actualSummary;
           } else {
             await runExclusiveStateOperation(async function(importEpoch) {
               try {
@@ -30525,7 +30760,7 @@ ${buildPrintHeaderCss()}
           currentCourseId = DomainModel.listActiveCourses(state)[0]?.id || null;
           settingsPeriodDrafts = null;
           render();
-          window.alert("Import erfolgreich und verschlüsselt gespeichert." + (mergeSummary ? "\nLeistungsmetadaten-Konflikte (lokale Werte bleiben): " + mergeSummary.assessmentMetadataConflicts : ""));
+          window.alert("Import erfolgreich und verschlüsselt gespeichert." + conflictText);
           return true;
         }
         let jsonFileReadId = 0;

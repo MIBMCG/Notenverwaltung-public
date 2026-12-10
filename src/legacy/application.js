@@ -64,9 +64,9 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
     // Sichtbare Programmversion. Unabhängig von state.version, das nur das Datenformat bezeichnet.
     const APP_RELEASE = Object.freeze({
-  version: "1.7.3",
-  dateIso: "2026-11-20",
-  dateLabel: "20.11.2026"
+  version: "1.8.0",
+  dateIso: "2026-12-10",
+  dateLabel: "10.12.2026"
     });
 
     // ------------------------------------------------------
@@ -690,8 +690,8 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
       async function confirmPeriodChanges(changes, introduction) {
         const lines = changes.map(change =>
-          change.courseName + ' · ' + change.title + ' (' + change.date + ')\n' +
-          change.fromLabel + ' → ' + change.toLabel +
+          change.courseName + ' · ' + change.title + (change.date ? ' (' + change.date + ')' : '') + '\n' +
+          (change.fromLabel || 'ohne Zeitraum') + ' → ' + (change.toLabel || 'ohne Zeitraum') +
           (change.hasFixedResult ? '\nFestsetzungen bleiben erhalten. Bitte prüfen.' : ''));
         const message = [introduction, ...lines, 'Jetzt übernehmen?'].join('\n\n');
         if (message.length <= 800 && message.split('\n').length <= 20) return window.confirm(message);
@@ -14883,6 +14883,8 @@ ${buildPrintHeaderCss()}
             }
             const incoming = prepareIncomingState(state);
             validateImportedState(incoming);
+            const previewBase = mergeMode ? JSON.stringify(state) : null;
+            const previewEpoch = uiStateEpoch;
             let candidate;
             let mergeSummary = null;
             if (mergeMode) {
@@ -14894,24 +14896,45 @@ ${buildPrintHeaderCss()}
             validateImportedState(candidate);
             const modeText = mergeMode ? 'zusammenführen' : 'vollständig ersetzen';
             const details = candidate.students.length + ' Schüler:innen, ' + candidate.courses.length + ' Kurse, ' + candidate.assessments.length + ' Leistungen' + repairNotice;
-            const introduction = sourceLabel + ' wurde geprüft.\n\nZiel: ' + modeText + '\nErgebnis: ' + details + (mergeSummary ? '\nLeistungsmetadaten-Konflikte (lokale Werte bleiben): ' + mergeSummary.assessmentMetadataConflicts + '\nScore-Konflikte (vorhandener Wert bleibt): ' + mergeSummary.scoreConflicts + '\nFestsetzungs-Konflikte (lokaler Wert bleibt): ' + mergeSummary.termResultConflicts + '\nSek-II-Kontextkonflikte (lokaler Wert bleibt): ' + mergeSummary.upperSecContextConflicts + '\nQ4-Prüfungsfach-Konflikte (lokaler Wert bleibt): ' + mergeSummary.writtenExamSubjectConflicts + '\nAbweichende Kursmitgliedschaften (lokaler Status bleibt): ' + mergeSummary.enrollmentStatusConflicts + '\nÜbersprungene Archivänderungen: ' + mergeSummary.archiveConflicts : '');
+            const conflicts = mergeSummary ? [
+              ['Notenkonflikte (lokaler Eintrag bleibt)', mergeSummary.scoreConflicts],
+              ['Abweichende Leistungsdaten (lokale Angaben bleiben)', mergeSummary.assessmentMetadataConflicts],
+              ['Abweichende Festsetzungen (lokaler Wert bleibt)', mergeSummary.termResultConflicts],
+              ['Abweichende Sek-II-Einstellungen (lokaler Wert bleibt)', mergeSummary.upperSecContextConflicts],
+              ['Abweichendes Q4-Prüfungsfach (lokaler Wert bleibt)', mergeSummary.writtenExamSubjectConflicts],
+              ['Abweichende Kursmitgliedschaften (lokaler Status bleibt)', mergeSummary.enrollmentStatusConflicts],
+              ['Übersprungene Archivänderungen', mergeSummary.archiveConflicts]
+            ] : [];
+            const conflictText = conflicts.filter(([, count], index) => index < 2 || count > 0)
+              .map(([label, count]) => '\n' + label + ': ' + count).join('');
+            const introduction = sourceLabel + ' wurde geprüft.\n\nZiel: ' + modeText + '\nErgebnis: ' + details + conflictText;
             const changes = mergeSummary?.periodChanges || [];
-            if (changes.length
-              ? !await confirmPeriodChanges(changes, introduction + '\n\nDiese importierten Leistungen wechseln den Zeitraum.')
+            const calculations = mergeSummary?.calculationChanges || [];
+            const formatValue = (value, weight) => value === null ? 'ohne Rechenwert' :
+              value.toLocaleString('de-DE', { minimumFractionDigits: weight ? 0 : 2, maximumFractionDigits: 12 }) + (weight ? ' %' : '');
+            const differences = calculations.map(change => {
+              if (change.kind === 'category') {
+                return change.courseName + ' · Kategorie für ' + change.label + ' · ' + change.from + ' → ' + change.to;
+              }
+              const weight = change.kind === 'weight';
+              return change.courseName + ' · ' + (weight ? 'Relativer Anteil ' : 'Rechenwert ') + change.label +
+                ' ' + formatValue(change.from, weight) + ' → ' + formatValue(change.to, weight);
+            });
+            const preview = introduction + (differences.length
+              ? '\n\nSicherung → lokale Berechnung. Die lokalen Regeln gelten. Durchschnitte können sich ändern.\n' + differences.join('\n')
+              : '') + (changes.length ? '\n\nZeitraum der übernommenen Daten (Sicherung → Ziel)' : '');
+            if (changes.length || calculations.length
+              ? !await confirmPeriodChanges(changes, preview)
               : !window.confirm(introduction + '\n\nJetzt übernehmen?')) return false;
             if (!mergeMode && !window.confirm('Der aktuelle Datenbestand wird ersetzt. Diese Aktion kann nur mit einem vorhandenen Backup rückgängig gemacht werden. Wirklich ersetzen?')) return false;
             if (mergeMode) {
-              let actualSummary = null;
               await commitStateChange(function (currentCandidate) {
-                const actualMerge = mergeImportedStateIntoCurrent(currentCandidate, incoming, archiveImport.predecessor);
-                validateImportedState(actualMerge.state);
-                if (JSON.stringify(actualMerge.summary.periodChanges) !== JSON.stringify(changes)) {
-                  throw new Error('Die Semesterzuordnung hat sich geändert. Bitte den Import erneut prüfen.');
+                // Only commit the exact validated preview against the same local data.
+                if (uiStateEpoch !== previewEpoch || JSON.stringify(currentCandidate) !== previewBase) {
+                  throw new Error('Der lokale Bestand hat sich geändert. Bitte den Import erneut prüfen.');
                 }
-                actualSummary = actualMerge.summary;
-                overwriteStateObject(currentCandidate, actualMerge.state);
+                overwriteStateObject(currentCandidate, candidate);
               }, { render: false });
-              mergeSummary = actualSummary;
             } else {
               await runExclusiveStateOperation(async function (importEpoch) {
                 try {
@@ -14932,9 +14955,7 @@ ${buildPrintHeaderCss()}
             currentCourseId = DomainModel.listActiveCourses(state)[0]?.id || null;
             settingsPeriodDrafts = null;
             render();
-            window.alert('Import erfolgreich und verschlüsselt gespeichert.' + (mergeSummary
-              ? '\nLeistungsmetadaten-Konflikte (lokale Werte bleiben): ' + mergeSummary.assessmentMetadataConflicts
-              : ''));
+            window.alert('Import erfolgreich und verschlüsselt gespeichert.' + conflictText);
             return true;
           }
 

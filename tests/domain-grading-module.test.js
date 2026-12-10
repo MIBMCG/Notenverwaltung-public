@@ -10,7 +10,7 @@ const EXPORT_NAMES = [
   'computeWeightedOverallForAssessments', 'getNumericScoreForEntry', 'getUpperSecGradeLabel',
   'isValidRawForCourse', 'parseGradeLabel', 'parseGradeMappingInput', 'parseUpperSecPoints',
   'resolveEffectiveCategoryWeights', 'resolveUpperSecAssessmentWarning',
-  'resolveUpperSecGradingContext', 'validatePercentageThresholds'
+  'resolveUpperSecGradingContext', 'usesSubcategoryWeights', 'validatePercentageThresholds'
 ];
 
 const EXPECTED_GRADE_VALUES = {

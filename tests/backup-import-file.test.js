@@ -576,7 +576,7 @@ test('raw portable backup file merges through the rendered change handler', asyn
 
   const loaded = await harness.loadedState();
   assert.deepEqual(harness.alerts, [
-    'Import erfolgreich und verschlüsselt gespeichert.\nLeistungsmetadaten-Konflikte (lokale Werte bleiben): 0'
+    'Import erfolgreich und verschlüsselt gespeichert.\nNotenkonflikte (lokaler Eintrag bleibt): 0\nAbweichende Leistungsdaten (lokale Angaben bleiben): 0'
   ]);
   assert.equal(harness.confirmations.length, 1);
   assert.deepEqual(Array.from(loaded.students, student => student.id).sort(), ['Import-student', 'Lokal-student']);
@@ -617,8 +617,8 @@ test('merge preview ignores identical active and archived entries while preservi
   assert.equal(harness.confirmations.length, 1);
   assert.match(harness.confirmations[0], /Ziel: zusammenführen/);
   assert.match(harness.confirmations[0], /Ergebnis: 1 Schüler:innen, 4 Kurse, 2 Leistungen/);
-  assert.match(harness.confirmations[0], /Score-Konflikte \(vorhandener Wert bleibt\): 0/);
-  assert.match(harness.confirmations[0], /Übersprungene Archivänderungen: 0/);
+  assert.match(harness.confirmations[0], /Notenkonflikte \(lokaler Eintrag bleibt\): 0/);
+  assert.doesNotMatch(harness.confirmations[0], /Übersprungene Archivänderungen/);
   assert.equal(JSON.stringify(await harness.loadedState()), harness.initialSnapshot,
     'Abbruch der Vorschau lässt den gespeicherten Zielbestand unverändert');
 
@@ -631,7 +631,7 @@ test('merge preview ignores identical active and archived entries while preservi
   assert.ok(merged.courses.some(course => course.id === 'target-only'));
   assert.equal(JSON.stringify(merged.assessments), JSON.stringify(JSON.parse(harness.initialSnapshot).assessments));
   assert.deepEqual(harness.alerts, [
-    'Import erfolgreich und verschlüsselt gespeichert.\nLeistungsmetadaten-Konflikte (lokale Werte bleiben): 0'
+    'Import erfolgreich und verschlüsselt gespeichert.\nNotenkonflikte (lokaler Eintrag bleibt): 0\nAbweichende Leistungsdaten (lokale Angaben bleiben): 0'
   ]);
 });
 
@@ -655,14 +655,14 @@ test('merge preview reports discarded assessment metadata differences separately
 
   await harness.importFile({ name: 'metadata-conflict.enc.json', text });
 
-  assert.match(harness.confirmations[0], /Leistungsmetadaten-Konflikte \(lokale Werte bleiben\): 1/);
+  assert.match(harness.confirmations[0], /Abweichende Leistungsdaten \(lokale Angaben bleiben\): 1/);
   assert.equal(JSON.stringify(await harness.loadedState()), harness.initialSnapshot);
 
   harness.setDialogs({ passwords: [harness.app.password], confirms: [true] });
   await harness.importFile({ name: 'metadata-conflict.enc.json', text });
 
   assert.deepEqual(harness.alerts, [
-    'Import erfolgreich und verschlüsselt gespeichert.\nLeistungsmetadaten-Konflikte (lokale Werte bleiben): 1'
+    'Import erfolgreich und verschlüsselt gespeichert.\nNotenkonflikte (lokaler Eintrag bleibt): 0\nAbweichende Leistungsdaten (lokale Angaben bleiben): 1'
   ]);
   assert.equal((await harness.loadedState()).assessments[0].title, 'Lokaler Titel');
 });
@@ -807,3 +807,66 @@ for (const protection of ['V1', 'V2']) {
     assert.equal(preview().items[0].printEligible,false);
   });
 }
+
+test('merge shows changed grade values before saving and reports retained local scores afterward', async () => {
+  const h = await createImportHarness((state, D) => {
+    state.settings.gradeMapping['2+'] = 1.75;
+    for (const id of ['empty', 'occupied']) {
+      const a = D.createAssessment({ id, courseId: state.courses[0].id,
+        categoryId: state.settings.categories[0].id, title: id, date: '2026-02-01' });
+      if (id === 'occupied') a.scores[state.students[0].id] = D.createScoreEntry({ valueRaw: '4' });
+      state.assessments.push(a);
+    }
+  });
+  const incoming = JSON.parse(h.initialSnapshot);
+  incoming.settings.gradeMapping['2+'] = 1.7;
+  const id = incoming.students[0].id;
+  for (const a of incoming.assessments) a.scores[id] = h.app.DomainModel.createScoreEntry({ valueRaw: '2+' });
+  const text = await h.app.Storage.exportStateEncrypted(h.app.password, incoming);
+  h.merge.checked = true;
+  for (const accept of [false, true]) {
+    h.setDialogs({ passwords: [h.app.password], confirms: [accept] });
+    await h.importFile({ name: 'noten.enc.json', text });
+    assert.match(h.confirmations.at(-1), /Lokalkurs.*2\+.*1,70.*1,75/s);
+    if (!accept) assert.equal(JSON.stringify(await h.loadedState()), h.initialSnapshot);
+  }
+  assert.match(h.alerts.at(-1), /Notenkonflikte.*1/);
+  const saved = await h.loadedState();
+  assert.equal(saved.settings.gradeMapping['2+'], 1.75);
+  assert.equal(saved.assessments[0].scores[id].valueRaw, '2+');
+  assert.equal(saved.assessments[1].scores[id].valueRaw, '4');
+});
+
+test('long merge preview includes weights and actual periods and can be cancelled', async () => {
+  const h = await createImportHarness((state, D) => {
+    const course = state.courses[0];
+    course.weightTemplateId = 'individual';
+    state.settings.weightTemplates.push({ id: 'individual', name: 'Fach', items:
+      state.settings.categories.slice(0, 2).map((category, i) => ({
+        categoryId: category.id, weightPercent: i ? 20 : 80
+      })) });
+    for (let i = 0; i < 10; i++) {
+      state.assessments.push(D.createAssessment({ id: 'a' + i, courseId: course.id,
+        categoryId: state.settings.categories[i % 2].id, title: 'Leistung ' + i,
+        term: '2025-H2', termAssignment: 'manual' }));
+    }
+  });
+  const incoming = JSON.parse(h.initialSnapshot);
+  for (const item of incoming.settings.weightTemplates.at(-1).items) item.weightPercent = 100 - item.weightPercent;
+  for (const a of incoming.assessments) {
+    a.term = '2025-H1';
+    a.scores[incoming.students[0].id] = h.app.DomainModel.createScoreEntry({ valueRaw: '2' });
+  }
+  h.merge.checked = true;
+  h.setDialogs();
+  const pending = h.importFile({ name: 'lang.json', text: JSON.stringify(incoming) });
+  await new Promise(resolve => setImmediate(resolve));
+  const dialog = h.app.root.querySelector('dialog.period-preview');
+  assert.ok(dialog?.open, h.alerts.join('\n'));
+  assert.match(dialog.textContent, /20 % → 80 %/);
+  assert.match(dialog.textContent, /80 % → 20 %/);
+  assert.match(dialog.textContent, /Leistung 9\s+25\/26 H1 → 25\/26 H2/);
+  await findByText(dialog, 'Abbrechen').dispatch('click');
+  await pending;
+  assert.equal(JSON.stringify(await h.loadedState()), h.initialSnapshot);
+});

@@ -147,6 +147,15 @@ export function validatePercentageThresholds(scale, thresholds, fallbackLabel) {
   return { ok: true, message: '' };
 }
 
+export function usesSubcategoryWeights(category, categoryAssessments) {
+  if (!Array.isArray(category?.subcategories) || !category.subcategories.length) return false;
+  const weights = new Map(category.subcategories.map(sub => [sub.id, Number(sub.weightPercent)]));
+  return categoryAssessments.every(assessment => {
+    const weight = weights.get(assessment.subcategoryId);
+    return Number.isFinite(weight) && weight > 0;
+  });
+}
+
 export function computeCategoryAverage(assessments, course, studentId, categoryId, settings) {
   const category = (settings.categories || []).find(c => c.id === categoryId);
   const categoryAssessments = assessments.filter(a => a.categoryId === categoryId);
@@ -170,22 +179,7 @@ export function computeCategoryAverage(assessments, course, studentId, categoryI
     return sum / weightSum;
   }
 
-  const hasSubcategories = category && Array.isArray(category.subcategories) && category.subcategories.length > 0;
-
-  if (hasSubcategories) {
-    const subcategoryById = new Map(category.subcategories.map(subcategory => [subcategory.id, subcategory]));
-    const allAssessmentsAssigned = categoryAssessments.every(assessment => subcategoryById.has(assessment.subcategoryId));
-    const usedSubcategoryIds = new Set(categoryAssessments.map(assessment => assessment.subcategoryId));
-    const allUsedWeightsValid = Array.from(usedSubcategoryIds).every(subcategoryId => {
-      const subcategory = subcategoryById.get(subcategoryId);
-      const weight = Number(subcategory && subcategory.weightPercent);
-      return Number.isFinite(weight) && weight > 0;
-    });
-
-    if (!allAssessmentsAssigned || !allUsedWeightsValid) {
-      return computeFlatAverage();
-    }
-
+  if (usesSubcategoryWeights(category, categoryAssessments)) {
     let weightedSum = 0;
     let totalWeight = 0;
 
