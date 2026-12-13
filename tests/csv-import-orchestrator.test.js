@@ -36,6 +36,58 @@ test('R09 – namenlose Zeile mit bekannter ID', () => {
   }
 });
 
+for (const [field, header, partial] of [
+  ['Kursname', HEADER_8, 'c1;;Bio;8a;s;;;'],
+  ['Fach', HEADER_8, 'c1;Bio;;8a;s;;;'],
+  ['Kurskontext', HEADER_12, 'c1;Bio;Bio;8a;s;;;;;;;'],
+  ['Kursart', HEADER_12, 'c1;Bio;Bio;8a;s;;;;Sek II;;Q3/Q4;']
+]) {
+  test('R09 – Fehlendes Feld ' + field + ' derselben KursID wird nur aus zugelassenen Zeilen ergänzt', () => {
+    const { modules, orchestrator } = createSubject();
+    const base = modules.DomainModel.createEmptyState();
+    const upper = header === HEADER_12;
+    const math = 'c2;Mathe;Mathe;8a;s;Demo;Mia;' + (upper ? ';Sek I;;;' : '');
+    const bio = 'c1;Bio;Bio;8a;t;Demo;Till;' + (upper ? ';Sek II;GK;Q3/Q4;Ja' : '');
+    for (const rows of [[partial, math, bio], [bio, math, partial]]) {
+      const csv = [header, ...rows].join('\n');
+      const summary = orchestrator.prepareCsvImport(csv, base);
+      const sourceLine = rows.indexOf(partial) + 2;
+      assert.deepEqual(clone(summary.errors), [{ line: sourceLine, issues: ['Vorname oder Nachname fehlt.'] }]);
+      assert.equal(summary.createdEnrollments, 3);
+      const { courses, students } = summary.importCandidate;
+      const course = courses.find(c => c.importKey === 'c1');
+      assert.equal(course.name, 'Bio');
+      assert.equal(course.subject, 'Bio');
+      assert.equal(course.schemaMode, upper ? 'uppersec' : 'grades');
+      if (upper) assert.equal(course.upperSecContext.courseType, 'basic');
+      assert.deepEqual(clone(course.enrollments.map(e => [
+        students.find(s => s.id === e.studentId).importKey, !!e.writtenExamSubjectQ4
+      ]).sort()), [['s', false], ['t', upper]]);
+      const skipped = orchestrator.prepareCsvImport(csv, base, { excludeStartLines: [sourceLine] });
+      assert.equal(skipped.createdEnrollments, 2);
+      assert.deepEqual(clone(skipped.errors), []);
+      const incomplete = orchestrator.prepareCsvImport(csv, base, { excludeStartLines: [rows.indexOf(bio) + 2] });
+      const remainingBio = incomplete.importCandidate.courses.find(c => c.importKey === 'c1');
+      if (field === 'Kursname') assert.equal(remainingBio, undefined);
+      if (field === 'Fach') assert.equal(remainingBio.subject, '');
+      if (field === 'Kurskontext') assert.equal(remainingBio.schemaMode, 'grades');
+      if (field === 'Kursart') assert.ok(incomplete.errors.some(error => error.fatal));
+    }
+  });
+}
+
+test('R09 – Widersprüchliche Fach- und Kontextfelder derselben KursID bleiben fatal', () => {
+  const { modules, orchestrator } = createSubject();
+  const first = 'c1;Bio;Bio;8a;t;Demo;Till;;Sek II;GK;Q3/Q4;Ja';
+  for (const other of ['Chemie;8a;s;Demo;Mia;;Sek II;GK;Q3/Q4;', 'Bio;8a;s;Demo;Mia;;Sek I;;;']) {
+    const second = 'c1;Bio;' + other;
+    for (const rows of [[first, second], [second, first]]) {
+      const result = orchestrator.prepareCsvImport([HEADER_12, ...rows].join('\n'), modules.DomainModel.createEmptyState());
+      assert.ok(result.errors.some(issue => issue.fatal));
+    }
+  }
+});
+
 for (const matheClass of ['', '8b']) {
   test(`R09 – Stammklasse bei namenloser Bio-Zeile und Mathe-Klasse ${matheClass || 'leer'} in beiden Reihenfolgen`, () => {
     const { modules, orchestrator } = createSubject();

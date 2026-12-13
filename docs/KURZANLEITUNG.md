@@ -245,7 +245,7 @@ Zeilennummer. Ist die Kennung bereits gespeichert oder durch andere Zeilen
 eindeutig zugeordnet, kannst du die Kursanmeldung mit **Trotz Fehler übernehmen
 (mit Warnung)** bestätigen. **Fehlerhafte Zeilen überspringen** lässt die betroffenen
 Zeilen aus. Kann die Anwendung die Kennung nicht zuordnen, ergänze die Namen
-in der Datei und starte den Import erneut.
+in der Datei und starte den Import erneut. Fehlende Kursangaben ergänzt die Anwendung aus den ausgewählten Zeilen derselben Kurskennung, sofern sie dort eindeutig sind.
 
 Ändert ein CSV-Import das schriftliche 3. Prüfungsfach einer bereits
 eingeschriebenen Person, prüfe in der Vorschau den Namen, den Kurs und den

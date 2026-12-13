@@ -76,10 +76,23 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
     const hasSeparateHomeClass = transferHeader.columnCount >= 13;
     const readHomeClass = parts => norm(parts[hasSeparateHomeClass ? 12 : 3]);
 
+    const csvCourseDefaults = new Map();
     const csvStudentIdentities = new Map();
     for (const row of dataLines) {
       const parts = decodedRows.get(row);
       if (!Array.isArray(parts)) continue;
+      const courseKey = normLower(parts[0]);
+      if (courseKey && row.fields.length === transferHeader.columnCount) {
+        // Only unambiguous course fields can fill blanks. Never infer a
+        // person's home class or Q4 flag from another enrollment.
+        const defaults = csvCourseDefaults.get(courseKey) || [];
+        for (const index of [1, 2, 3, 8, 9, 10]) {
+          if (!norm(parts[index])) continue;
+          if (defaults[index] === undefined) defaults[index] = parts[index];
+          else if (norm(defaults[index]) !== norm(parts[index])) defaults[index] = null;
+        }
+        csvCourseDefaults.set(courseKey, defaults);
+      }
       const csvStudentKey = norm(parts[4]);
       if (!csvStudentKey) continue;
       const incoming = {
@@ -194,10 +207,12 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
       if (!Array.isArray(parts) || parts.every(part => norm(part) === '')) continue;
 
       const csvCourseKey = norm(parts[0]);
-      const courseName = transferHeader.columnCount === 14 ? String(parts[1] ?? '') : norm(parts[1]);
+      const defaults = csvCourseDefaults.get(normLower(csvCourseKey));
+      const courseField = index => norm(parts[index]) ? parts[index] : defaults?.[index] ?? parts[index];
+      const courseName = transferHeader.columnCount === 14 ? String(courseField(1) ?? '') : norm(courseField(1));
       const normalizedCourseName = norm(courseName);
-      const subject = norm(parts[2]);
-      const classLabel = norm(parts[3]);
+      const subject = norm(courseField(2));
+      const classLabel = norm(courseField(3));
       const csvStudentKey = norm(parts[4]);
       const lastName = transferHeader.columnCount === 14 ? String(parts[5] ?? '') : norm(parts[5]);
       const firstName = transferHeader.columnCount === 14 ? String(parts[6] ?? '') : norm(parts[6]);
@@ -206,7 +221,7 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
       const birthDateRaw = norm(parts[7]);
       const birthDate = normalizeCsvDate(birthDateRaw);
       const enrollmentClass = readHomeClass(parts);
-      const csvContext = parseCsvTransferContextFields(parts.slice(8, 12));
+      const csvContext = parseCsvTransferContextFields([courseField(8), courseField(9), courseField(10), parts[11]]);
       const csvContextKey = csvCourseKey ? 'id:' + normLower(csvCourseKey) :
         JSON.stringify([normLower(courseName), normLower(subject), hasSeparateHomeClass ? normLower(classLabel) : '']);
       const contextIssues = csvContext.issues.concat(
@@ -233,7 +248,7 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
           }
         }
       }
-      const schemaExplicit = transferHeader.columnCount >= 9 && !!norm(rawParts[8]);
+      const schemaExplicit = transferHeader.columnCount >= 9 && !!norm(courseField(8));
       if (csvCourseKey && courseId) {
         const resolvedCourse = importCandidate.courses.find(item => item.id === courseId);
         if (subject && normLower(resolvedCourse && resolvedCourse.subject) !== normLower(subject)) {
