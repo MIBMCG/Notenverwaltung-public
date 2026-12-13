@@ -119,6 +119,18 @@ export function renderExamWorkspace(container,view,actions){
   const recovery=el('div',root);
   const body=el('div',root);
   const setupHint='Einrichtung bitte übernehmen oder Änderungen verwerfen.';
+  function editableTarget(current){
+    const target=current.assessments.find(a=>a.id===assessment.id && a.courseId===course.id);
+    const owner=current.courses.find(c=>c.id===course.id);
+    if(!target || !owner || owner.archivedAt) return null;
+    if((actions.embedded || !target.correction) && !isWrittenTarget(owner,target,getSettingsForCourse(owner,current))) return null;
+    return target;
+  }
+  function reload(next){
+    // Validate before the host removes the current workspace and its close handler.
+    if(actions.embedded && !editableTarget(actions.read())) return actions.back(course.id,assessment.id);
+    return actions.navigate(next);
+  }
   function notify(message,error=false,failedSave=false){
     status.textContent=message;
     status.classList.toggle('exam-error',error && !!message && message!==setupHint);
@@ -131,18 +143,15 @@ export function renderExamWorkspace(container,view,actions){
         const accept=await confirmExamList(root,
           'Alle noch ungespeicherten Änderungen an diesem Bogen gehen verloren. Gespeicherte Eingaben und Tabellennoten bleiben erhalten.',
           'Verwerfen');
-        if(accept && !disposed && actions.active() && editor.canDiscard()) actions.navigate({...view});
+        if(accept && !disposed && actions.active() && editor.canDiscard()) reload({...view});
       },false),'danger');
       status.scrollIntoView?.({block:'nearest'});
     }
   }
   const editor=createExamEditor({initial,notify,focus:()=> (root.querySelector('[aria-invalid="true"]')||recovery.querySelector('button')||title).focus(),
     save:(before,next)=>actions.commit(candidate=>{
-      const target=candidate.assessments.find(a=>a.id===assessment.id && a.courseId===course.id);
-      const currentCourse=candidate.courses.find(c=>c.id===course.id);
-      if(!target || !currentCourse || currentCourse.archivedAt ||
-        (!target.correction && !isWrittenTarget(currentCourse,target,getSettingsForCourse(currentCourse,candidate))) ||
-        !same(target.correction||null,before)) throw Error('Die Leistung wurde zwischenzeitlich geändert. Bitte den Stand prüfen.');
+      const target=editableTarget(candidate);
+      if(!target || !same(target.correction||null,before)) throw Error('Die Leistung wurde zwischenzeitlich geändert. Bitte den Stand prüfen.');
       target.correction=clone(next);
     })
   });
@@ -605,7 +614,7 @@ export function renderExamWorkspace(container,view,actions){
         reasons.set(reason,(reasons.get(reason)||0)+1);
       };
       let confirm=view.mode!=='individual' || ids.length!==1;
-      const navigate=notice=>actions.navigate({...view,...(nextStudentId?{studentId:nextStudentId,focusNext:true}:{}),notice});
+      const navigate=notice=>reload({...view,...(nextStudentId?{studentId:nextStudentId,focusNext:true}:{}),notice});
       for(const item of preview.items){
         const label=labels.get(item.studentId)||item.studentName;
         if(item.reason){skip(label,item.reason);continue;}

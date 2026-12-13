@@ -1881,6 +1881,12 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
               if (dialog.open) dialog.querySelector('h2').focus({ preventScroll: true });
             };
             function back() {
+              if (!resolveActiveCourseById(courseId)) {
+                currentCourseId = null;
+                focusTargetHeading = true;
+                render();
+                return;
+              }
               returningHeader = { blockId, search, draft };
               try { render(); } finally { returningHeader = null; }
               if (!actions.active()) return;

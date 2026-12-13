@@ -186,6 +186,42 @@ test('Nach Speicherfehler bleiben Entwurf und letzte Speicherung bis zum ausdrü
   assert.equal(app.root.querySelector('.exam-dialog'), null);
 });
 
+for (const conflict of ['Leistung gelöscht', 'Kurs gelöscht', 'schriftliche Zuordnung entfernt']) {
+  test('Verwerfen kehrt bei geändertem Ziel zur Tabelle zurück – ' + conflict, async () => {
+    const { app, open, exam } = await fixture();
+    const dialog = await open();
+    let current;
+    const realSave = app.Storage.saveState;
+    app.Storage.saveState = candidate => {
+      current = candidate;
+      return realSave.call(app.Storage, candidate);
+    };
+    await enter(dialog.querySelector('[data-task]'), '1');
+    await click(dialog, 'Einzelkorrektur');
+    app.Storage.saveState = realSave;
+    await enter(dialog.querySelector('[data-task]'), '2');
+    // Simulate a concurrent change to the published state at the persistence boundary.
+    if (conflict === 'Leistung gelöscht') current.assessments = current.assessments.filter(a => a.id !== exam.id);
+    if (conflict === 'Kurs gelöscht') current.courses = [];
+    if (conflict === 'schriftliche Zuordnung entfernt') {
+      current.assessments.find(a => a.id === exam.id).categoryId = current.settings.categories.find(c => c.name === 'Mündlich').id;
+    }
+    await click(dialog, 'Schließen');
+    assert.match(dialog.textContent, /zwischenzeitlich geändert/);
+    const discard = click(dialog, 'Ungespeicherte Änderungen verwerfen');
+    await new Promise(setImmediate);
+    await click(dialog.querySelector('.exam-confirm'), 'Verwerfen');
+    await discard;
+    assert.ok(!app.root.querySelector('.exam-dialog'), 'Der Dialog muss geschlossen sein');
+    assert.ok(app.root.querySelector('.gradesheet-workspace'));
+    if (conflict === 'Kurs gelöscht') assert.match(app.root.textContent, /kein Kurs ausgewählt/);
+    else assert.ok(app.document.activeElement === app.root.querySelector('.gradesheet-student-search'));
+    await click(app.root, 'Kurse');
+    await new Promise(setImmediate);
+    assert.ok(!app.root.querySelector('.gradesheet-workspace'), 'Die Navigation bleibt benutzbar');
+  });
+}
+
 test('Erneut versuchen wartet auf die Speicherung und sperrt konkurrierende Aktionen', async () => {
   const { app, open, saved } = await fixture();
   const dialog = await open();
