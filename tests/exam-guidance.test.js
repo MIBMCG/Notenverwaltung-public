@@ -176,6 +176,51 @@ test('Einrichten empfiehlt keine Löschung bereits bewerteter Aufgaben',async t=
   assert.equal(w.pulse(),null);
 });
 
+test('Entfernen einer leeren Aufgabe hebt die jetzt vollständige Einrichtung einmal hervor',async t=>{
+  const w=fixture(t,{mode:'setup'});
+  w.mount();
+  await w.click('Aufgabe hinzufügen');
+  assert.equal(w.pulse(),null);
+  const remove=w.root.querySelectorAll('button').filter(node=>node.textContent==='Entfernen').at(-1);
+  await remove.dispatch('click');
+  assert.ok(w.pulse()===w.get('.exam-start'),'Der sichtbare Bestätigungsknopf muss pulsieren.');
+  await w.pulse().dispatch('animationend');
+  await enter(w.get('.exam-task-max'),'3');
+  assert.equal(w.pulse(),null);
+});
+
+test('Kursübersicht führt nach der letzten BE zum eindeutigen Sprachfeld der Auswahl',async t=>{
+  const w=fixture(t,{mode:'course'});
+  w.sheet.rows[1].points={};
+  w.mount();
+  const check=w.root.querySelectorAll('.exam-check')[1].querySelector('input');
+  check.checked=true;
+  await check.dispatch('change');
+  const input=w.root.querySelectorAll('[data-task]')[1];
+  input.focus();
+  await enter(input,'0');
+  assert.match(w.hint(),/Sprachnote/);
+  assert.ok(w.pulse()===input.closest('tr').querySelector('select'));
+  assert.ok(w.document.activeElement===input);
+  await w.pulse().dispatch('animationend');
+  await enter(input,'2');
+  assert.equal(w.pulse(),null);
+  await enter(input,'3');
+  assert.equal(w.hint(),'');
+  assert.equal(w.pulse(),null);
+});
+
+test('Kursübersicht hebt bei mehreren fehlenden Sprachnoten kein beliebiges Feld hervor und wahrt Überschreibwarnungen',async t=>{
+  const w=fixture(t,{mode:'course'});
+  w.exam.scores[w.ids[0]]={status:'valid',valueRaw:'0',valueNumeric:0};
+  w.mount();
+  assert.match(w.hint(),/Sprachnoten/);
+  assert.equal(w.pulse(),null);
+  await enter(w.label('Sprachnote'),'13');
+  assert.match(w.hint(),/Tabellennoten/);
+  assert.equal(w.pulse(),null);
+});
+
 test('Kursübersicht berücksichtigt die Auswahl für Sammeldruck und Übernahme',async t=>{
   const w=fixture(t,{mode:'course'});
   w.sheet.rows[0].language=12;

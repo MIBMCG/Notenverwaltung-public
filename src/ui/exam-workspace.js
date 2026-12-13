@@ -335,7 +335,11 @@ export function renderExamWorkspace(container,view,actions){
     const base=sheet || createSheet(suggestion());
     const newTask=n=>({id:generateId('task'),title:String(n),max:null});
     let tasks=sheet?clone(base.tasks):[newTask(1)],p=clone(base.profile);
-    function dirty(){editor.block(setupHint);guideSetup();}
+    function dirty(rebuild=false){
+      editor.block(setupHint);
+      // When rebuilding, draw() updates guidance on the new submit button.
+      if(rebuild) draw();else guideSetup();
+    }
     const removedTasks=()=>base.tasks.filter(t=>!tasks.some(x=>x.id===t.id));
     const lossCount=removed=>base.rows.reduce((n,r)=>n+removed.filter(t=>r.points[t.id]!=null).length,0);
     const candidate=()=>({...base,profile:{...p,reviewed:true},tasks:clone(tasks)});
@@ -359,7 +363,7 @@ export function renderExamWorkspace(container,view,actions){
       sum();
       const maxima=[];
       function addTask(){
-        tasks.push(newTask(tasks.length+1));dirty();draw();
+        tasks.push(newTask(tasks.length+1));dirty(true);
         const input=form.querySelectorAll('.exam-task-max')[tasks.length-1];
         if(!busy) input.focus();
         return input;
@@ -381,24 +385,24 @@ export function renderExamWorkspace(container,view,actions){
         });
         max.min=p.step;max.step=p.step;
         for(const [delta,label] of [[-1,'↑'],[1,'↓']]){
-          const b=button(line,label,()=>{tasks.splice(i,1);tasks.splice(i+delta,0,task);dirty();draw();});
+          const b=button(line,label,()=>{tasks.splice(i,1);tasks.splice(i+delta,0,task);dirty(true);});
           b.disabled=!tasks[i+delta];b.setAttribute('aria-label',task.title+(delta<0?' nach oben':' nach unten'));
         }
-        button(line,'Entfernen',()=>{tasks.splice(i,1);dirty();draw();},'danger');
+        button(line,'Entfernen',()=>{tasks.splice(i,1);dirty(true);},'danger');
       });
       button(form,'Aufgabe hinzufügen',addTask,tasks.length?'':'primary');
       el('h3',form,'Bewertungsprofil');
       if(upper) el('p',form,'Berlin · Biologie, Chemie und Physik ab Q1 vorgeschlagen. Spätestens ab Q3 die Abiturmaßstäbe beachten. Prüfe bei Abweichungen die geltenden Fachvorgaben.');
       const controls=bar(form);
       if(upper && p.kind!=='berlin') button(controls,'Berliner Profil wiederherstellen',()=>{
-        p=suggestProfile({...course,subject:'Biologie'},'Q1');dirty();draw();
+        p=suggestProfile({...course,subject:'Biologie'},'Q1');dirty(true);
       });
-      if(p.kind==='berlin') button(controls,'Eigenes Schema anpassen',()=>{p={...p,kind:'custom',reviewed:false};dirty();draw();});
+      if(p.kind==='berlin') button(controls,'Eigenes Schema anpassen',()=>{p={...p,kind:'custom',reviewed:false};dirty(true);});
       const custom=p.kind!=='berlin';
       if(custom){
         const w=field(controls,'Sprache in %',p.languageWeight,v=>{p.languageWeight=number(v);dirty();},'number');
         w.min=0;w.max=99;
-        select(controls,'BE-Schritt',[[1,'1'],[0.5,'0,5']],p.step,v=>{p.step=Number(v);dirty();draw();});
+        select(controls,'BE-Schritt',[[1,'1'],[0.5,'0,5']],p.step,v=>{p.step=Number(v);dirty(true);});
         if(upper){
           select(controls,'Rundung',[['nearest','Ab 0,5 aufrunden'],['up','Aufrunden'],['down','Abrunden']],p.rounding,v=>{p.rounding=v;dirty();});
           check(controls,'Bei 0 Fach-NP auf 1 NP begrenzen',p.cap,v=>{p.cap=v;dirty();});
@@ -565,6 +569,7 @@ export function renderExamWorkspace(container,view,actions){
       button(controls,'Auswahl zurücksetzen',()=>switchView({selected:null}));
     }
     const ready=new Set(),accepted=new Set(),overwrite=new Set(),decisions=new Set();
+    const missingLanguages=new Map();
     function highlight(){
       const inScope=id=>!selected.size || selected.has(id);
       const pending=!invalidFields.size && [...ready].some(inScope);
@@ -578,6 +583,12 @@ export function renderExamWorkspace(container,view,actions){
       if(invalidFields.size || !sheet.profile.reviewed) return guidance.update({key:'invalid',text:'Prüfe die markierten Angaben.'});
       if([...decisions].some(inScope)) return guidance.update({key:'decision',text:'Wähle den Namen, um die Endnote festzusetzen.'});
       if(pending && [...overwrite].some(inScope)) return guidance.update({key:'overwrite',text:'Prüfe vor der Übernahme die vorhandenen Tabellennoten.'});
+      const missing=[...missingLanguages.keys()].filter(inScope);
+      if(missing.length===1){
+        const id=missing[0];
+        return guidance.update({key:'language',text:'Sprachnote fehlt für '+labels.get(id)+'.',target:missingLanguages.get(id)});
+      }
+      if(missing.length>1) return guidance.update({key:'languages',text:'Ergänze die fehlenden Sprachnoten.'});
       if(pending) return guidance.update({key:'group',text:'Prüfe die vollständigen Noten vor der Übernahme.',target:group});
       if(printable) return guidance.update({key:'batch',text:'Bestätigte Gutachten sind für den Sammeldruck bereit.',target:printGroup});
       guidance.update({key:'course',text:'Wähle einen Namen für die Einzelkorrektur.'});
@@ -597,7 +608,7 @@ export function renderExamWorkspace(container,view,actions){
       const open=button(person,displayName(s),()=>switchView({mode:'individual',studentId:s.id}));
       const changed=()=>{refresh();highlight();refreshProgress();};
       for(const task of tasks) point(el('td',tr),s,task,changed);
-      if(sheet.profile.languageWeight) language(el('td',tr),s,changed);
+      const languageField=sheet.profile.languageWeight && language(el('td',tr),s,changed);
       const summarize=summary(el('td',tr),s);
       function refresh(){
         const info=summarize();
@@ -605,6 +616,9 @@ export function renderExamWorkspace(container,view,actions){
         if(info.accepted) accepted.add(s.id);else accepted.delete(s.id);
         if(info.overwrite) overwrite.add(s.id);else overwrite.delete(s.id);
         if(info.needsDecision) decisions.add(s.id);else decisions.delete(s.id);
+        if(languageField && !info.excluded && info.r.subject!=null && info.r.language==null && !info.r.errors.length){
+          missingLanguages.set(s.id,languageField);
+        }else missingLanguages.delete(s.id);
         open.classList.toggle('primary',!!info.needsDecision);
       }
       refresh();

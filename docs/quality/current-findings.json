@@ -4,7 +4,7 @@
     "algorithm": "sha256",
     "normalization": "UTF-8 text with CRLF and CR normalized to LF",
     "files": {
-      "Notenverwaltung.html": "93b8b727fca2bf0aced3da638ad4c7f9e1ee1c2c9597f51a12df0d6d4ebc510e",
+      "Notenverwaltung.html": "f5ed75ebcc497d28c9ecc0c0afaec4001cd4e7913ec931b8d19cbbe5397e8748",
       "src/document.html": "0ddc5e4d268e94aced3fc18c9ebb45448a0c225c057e37499bd79f0c43d2225c",
       "src/domain/assessment-column-order.js": "89ca319d2b86b41adc2a1af01bbf90f1fe18d3806c2ebbb638610e889e4e9174",
       "src/domain/assessments.js": "a31ea1cfa9472120403512a8ed95801c28c67ed13c9cbae67465ec3d451c68c2",
@@ -56,7 +56,7 @@
       "src/ui/exam-guidance.js": "0955e90eeb9ab0fdb33d864a2379170618eabf9737c59099f1a90c88b1e4fb5d",
       "src/ui/exam-progress.js": "ffd2735b1092997802584219c77fc1a23f4b3b85cdf629fab61214124c825304",
       "src/ui/exam-report.js": "3a992291838b03218c5a9df91e07275cd40d461c3b6e7f05042f1f08ebb63ebe",
-      "src/ui/exam-workspace.js": "53242c6df72e17406a86551acc9a25a6d6c2ff2772b39c51a8b6c53eb1c4fd7e",
+      "src/ui/exam-workspace.js": "99eb1b1823f2caa6473530afc10aa503fc63db8fe1331683a4e3d823ae79504a",
       "src/ui/persistence-boundary.js": "6278ec208b07d08b6466c5337a457ed49c148bbb98836029f0a4e30a932a78ca",
       "src/ui/recovery-dialog.js": "b367bfaf838e9e886910c69c1394b99ce8eceff283c147f6beb245982220bebe",
       "src/ui/state-commit.js": "6ade88a9e040b222f18e92e352fe1615a86e2309b85363e101b29a4da93b6b9c"
