@@ -628,7 +628,22 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
           : '';
         const error = new Error('Die gespeicherten Daten konnten nicht gelesen werden. Die Originaldaten wurden nicht verändert.' + archiveDetail);
         error.code = 'STATE_CONTENT_INVALID';
+        if (cause?.code === 'ASSESSMENT_TERM_INTEGRITY_INVALID') error.termIntegrityInvalid = true;
         return error;
+      }
+
+      // Nur den verschlüsselten Stand binden. Die Startfehlerbehandlung sperrt
+      // genau einmal, bevor sie die Kopie anbietet. Jeder weitere Wechsel
+      // beendet den Versuch, auch wenn dieselben Bytes wieder vorliegen.
+      function _termRepairSource(snapshot, generation) {
+        const [payload, salt] = snapshot;
+        return {
+          text: JSON.stringify({ format: 'notenverwaltung_enc_v1', salt, payload }),
+          isCurrent() {
+            return _sessionGeneration === generation + 1 && !hasSessionPassword() &&
+              _sameSnapshot(snapshot, _readSnapshot());
+          }
+        };
       }
 
       function _parseStoredState(json) {
@@ -712,7 +727,14 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
             // same secrets here would stale the other read for no reason.
             let state;
             try { state = decrypted.session ? _parseRecoveryState(decrypted.json) : _parseStoredState(decrypted.json); }
-            catch (error) { if (decrypted.session) disposeEnvelopeSession(decrypted.session); throw error; }
+            catch (error) {
+              if (decrypted.session) disposeEnvelopeSession(decrypted.session);
+              else if (error.termIntegrityInvalid && !alreadyUnlocked && !record.journal &&
+                  record.legacy === null && _completeCredentials(record.fields) && record.fields[1] !== 'v2-envelope') {
+                error.termRepairSource = _termRepairSource(_confirmedSnapshot, expectedGeneration);
+              }
+              throw error;
+            }
             if (decrypted.recoveredFields) {
               await _enqueueLocalStorageOperation(() => {
                 _assertSession(expectedGeneration);

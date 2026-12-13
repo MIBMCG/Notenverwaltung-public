@@ -4,7 +4,7 @@
     "algorithm": "sha256",
     "normalization": "UTF-8 text with CRLF and CR normalized to LF",
     "files": {
-      "Notenverwaltung.html": "10088c68f99ad7b03e74741a94e83f63133ed0c8c9d11ab319d4b6076b286951",
+      "Notenverwaltung.html": "45c5023a3ad589c20708ec7bebc8a6456bcf4cdb1ea4593a89048b1872ce7b2a",
       "src/document.html": "0ddc5e4d268e94aced3fc18c9ebb45448a0c225c057e37499bd79f0c43d2225c",
       "src/domain/assessment-column-order.js": "89ca319d2b86b41adc2a1af01bbf90f1fe18d3806c2ebbb638610e889e4e9174",
       "src/domain/assessments.js": "a31ea1cfa9472120403512a8ed95801c28c67ed13c9cbae67465ec3d451c68c2",
@@ -33,8 +33,8 @@
       "src/infrastructure/encryption.js": "134aca20000b131b42cb9accee1afc26ea863b6b9e68e01d5d977dc7595f50b4",
       "src/infrastructure/recovery-envelope.js": "3f790646b175c50c8fd8a65a1f6b2bf7817cd26316598c4344330a7755013e48",
       "src/infrastructure/session-coordinator.js": "34488a6c3c3e0eb54e282b5edf57c64636ffd741d05d5682acecfbc378c67d2b",
-      "src/infrastructure/storage.js": "86de7ba5fa16c9d7929d1778f711884dfac09e4e34287b68ef2693a4fa6c3927",
-      "src/legacy/application.js": "ca869e4379c64a9f1a3163c1bd7bfadb580eb97b2dbfcbad3bfffca19c0aee29",
+      "src/infrastructure/storage.js": "087e4a7db6b90e097d4e7e88c25ac94259a0b8fd9a07e0c0a1df7522ac48b2f2",
+      "src/legacy/application.js": "11ebe058af0487fc8af0aa8fc06c43821bef42491eb56b4ca337cd63fae1f381",
       "src/legacy/early-errors.js": "36fc884f619ecf1fb7067866a492050553950a63f88d1fe072ee724fba911a0e",
       "src/styles/legacy.css": "d03193a55a28d84936b209f76db6a308fef3fd14e01ddc0fc14d48a13a790799",
       "src/transfer/csv-decoding.js": "a4c4ea923c986d21ad0c4caabdb3639a004d379d89569e14f4bc7267e2ddf317",
@@ -59,7 +59,8 @@
       "src/ui/exam-workspace.js": "b46279e81c9bc2308816ce2445c0ff03c1e214b21506c48f4025466d35bc5cdd",
       "src/ui/persistence-boundary.js": "6278ec208b07d08b6466c5337a457ed49c148bbb98836029f0a4e30a932a78ca",
       "src/ui/recovery-dialog.js": "b367bfaf838e9e886910c69c1394b99ce8eceff283c147f6beb245982220bebe",
-      "src/ui/state-commit.js": "6ade88a9e040b222f18e92e352fe1615a86e2309b85363e101b29a4da93b6b9c"
+      "src/ui/state-commit.js": "6ade88a9e040b222f18e92e352fe1615a86e2309b85363e101b29a4da93b6b9c",
+      "src/ui/term-repair.js": "b7c6a495d7fdc060a79eed56ab883c84fd28a86e12a04ff91ebe1c6cfc816cfc"
     }
   },
   "anchorReferences": {

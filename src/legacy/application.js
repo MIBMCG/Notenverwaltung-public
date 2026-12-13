@@ -51,6 +51,7 @@ import { createCourseSymbolPicker } from '../ui/course-symbol-picker.js';
 import { createCourseColorPicker } from '../ui/course-color-picker.js';
 import { createStateCommitter } from '../ui/state-commit.js';
 import { createRecoveryUi } from '../ui/recovery-dialog.js';
+import { mountTermRepair } from '../ui/term-repair.js';
 
 const DISPLAY_LOCALE = 'de-DE';
 const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -504,7 +505,9 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
           const retryEpoch = _startupEpoch + 1;
           try { await init(rootElementId); }
           catch (error) {
-            if (_startupEpoch === retryEpoch + 1) _renderSessionBlock(root, sessionCoordinator.getStatus(), rootElementId);
+            if (_startupEpoch !== retryEpoch + 1) return;
+            if (error?.termRepairSource) renderStartupFailure(rootElementId, error.message, null, null, error.termRepairSource);
+            else _renderSessionBlock(root, sessionCoordinator.getStatus(), rootElementId);
           }
         });
         const cancel = document.createElement('button');
@@ -18079,7 +18082,7 @@ ${buildPrintHeaderCss()}
     })();
 
 
-    function renderStartupFailure(rootElementId, safeMessage, encryptedBackup = null, portableBackup = null) {
+    function renderStartupFailure(rootElementId, safeMessage, encryptedBackup = null, portableBackup = null, termRepairSource = null) {
       let root = document.getElementById(rootElementId);
       if (!root) {
         try {
@@ -18118,10 +18121,13 @@ ${buildPrintHeaderCss()}
         }
         if (portableBackup) addBackupDownload(portableBackup, 'Backup für den Import sichern', 'notenverwaltung_backup.enc.json');
         if (encryptedBackup) addBackupDownload(encryptedBackup, 'Verschlüsselten Originalbestand sichern', 'notenverwaltung_original.enc.json');
+        const cancelRepair = termRepairSource && mountTermRepair(panel, termRepairSource, Storage);
         const retryButton = document.createElement('button');
         retryButton.type = 'button';
         retryButton.textContent = 'Erneut versuchen';
         retryButton.addEventListener('click', function () {
+          if (retryButton.disabled) return;
+          if (cancelRepair) cancelRepair();
           retryButton.disabled = true;
           retryButton.textContent = 'Start wird erneut versucht …';
           return startApplication(rootElementId);
@@ -18158,7 +18164,7 @@ ${buildPrintHeaderCss()}
         } else if (err && err.code === 'CRYPTO_OPERATION_FAILED') {
           safeMessage = 'Die kryptografische Verarbeitung ist technisch fehlgeschlagen. Bitte den Browser neu starten oder einen unterstützten Browser verwenden. Die Originaldaten wurden nicht verändert.';
         }
-        renderStartupFailure(rootElementId, safeMessage);
+        renderStartupFailure(rootElementId, safeMessage, null, null, err?.termRepairSource);
       }
     }
 

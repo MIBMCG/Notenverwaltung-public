@@ -214,6 +214,18 @@ lokalen Einstellungen dieser Stufe soweit vorhanden ergänzt.
 **Zusammenführen** behält die lokal eingestellten globalen Zeiträume und Bezeichnungen bei. Prüfe die
 Zeiträume und Bezeichnungen nach der Wiederherstellung.
 
+## Ein falsches Jahr verhindert den Start
+
+Bei älteren Beständen ohne Wiederherstellungscode kann ein Tippfehler wie **11.03.0207** ein ungültiges Halbjahr erzeugt haben. Wenn der Start nach der Passworteingabe **Verschlüsselten Originalbestand sichern** anbietet, geh so vor.
+
+1. Sichere `notenverwaltung_original.enc.json` und bewahre die Datei unverändert auf. Der Browserbestand bleibt gesperrt.
+2. Wähle genau die eben gesicherte Datei, gib dein bisheriges Passwort erneut ein und klicke auf **Originalkopie prüfen**.
+3. Wähle für jede betroffene Leistung das richtige Datum anhand deiner Unterlagen. Prüfe jeweils altes und neues Datum sowie Halbjahr. Bei Unsicherheit wähle **Reparatur abbrechen**.
+4. Wähle **Reparierte Kopie herunterladen**. Bewahre `notenverwaltung_repariert.enc.json` getrennt vom Original auf. Beide Dateien verwenden das bisherige Passwort.
+5. Richte die Anwendung in einem **separaten, leeren Browserprofil** ein. Öffne dort **Import / Export → Backup wiederherstellen** und wähle die reparierte Datei ohne Merge-Modus. Prüfe nach einem Neustart mit dem Passwort des Zielprofils insbesondere die betroffenen Leistungen, Noten, Festsetzungen, Gutachten und Archive.
+
+Die Reparatur ist auf automatisch zugeordnete Leistungen aktiver Kurse begrenzt. Falls keine sichere Kopie erstellt werden kann, bewahre den Browserbestand und die Originaldatei auf. Die Anwendung ersetzt den Browserbestand bei der Reparatur nie.
+
 ## Welches Austauschformat ist richtig?
 
 | Format | Zweck | Wieder in die Anwendung einlesen? | Schutz |

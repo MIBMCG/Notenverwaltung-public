@@ -160,7 +160,8 @@ test('source snapshot paths and hashes are complete and strict', () => {
     'src/ui/dashboard-transition.js',
     'src/ui/persistence-boundary.js',
     'src/ui/recovery-dialog.js',
-    'src/ui/state-commit.js'
+    'src/ui/state-commit.js',
+    'src/ui/term-repair.js'
   ];
   const register = cloneRegister();
   assert.equal(register.sourceSnapshot.algorithm, 'sha256');

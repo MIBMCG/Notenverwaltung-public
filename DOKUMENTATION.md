@@ -448,6 +448,12 @@ Beim Anlegen und Bearbeiten einer Leistung muss das Datum zu einem Schuljahr mit
 
 Vor der Einrichtung und vor jedem Speichern prüft V1 eine separate Kopie des JSON-Texts wie beim Neustart. Erst nach erfolgreicher Prüfung verschlüsselt die Anwendung den ursprünglichen Text. V2 behält seine weitergehende Inhaltsprüfung. Bei einem Fehler bleibt der bisherige Bestand unverändert.
 
+Bei einem vollständigen V1-Bestand ohne offenes Speicherjournal kann nach erfolgreicher Passwortprüfung der Start an einer ungültigen Halbjahreszuordnung scheitern. **Verschlüsselten Originalbestand sichern** lädt dann die unveränderten Werte für Salt und Payload als `notenverwaltung_enc_v1` herunter. Die Anwendung bleibt gesperrt. Wähle genau diesen Download und gib das Passwort erneut ein.
+
+Nur bei datierten automatischen Leistungen aktiver Kurse, deren gespeichertes Halbjahr exakt der früheren Berechnung mit den wirksamen Stichtagen entspricht, ist eine Reparatur möglich. Wähle jedes Datum ausdrücklich und prüfe das angezeigte Halbjahr. Die Anwendung ändert nur Datum und Halbjahr der betroffenen Leistungen an einer tiefen Kopie. Sie prüft die Rohdaten, die Migration einer weiteren Kopie und die erneut entschlüsselte Ausgabedatei. Bei einer mehrdeutigen Zuordnung, einem weiteren erkannten Defekt oder einem geänderten Browserbestand endet der Versuch ohne reparierte Datei.
+
+Bewahre beide Dateien getrennt auf. Teste die reparierte Kopie in einem leeren, getrennten Browserprofil über **Import / Export → Backup wiederherstellen** ohne Merge-Modus und prüfe die Inhalte nach einem Neustart. Die Reparatur ersetzt den lokalen Bestand zu keinem Zeitpunkt.
+
 Jede Leistung speichert die Herkunft ihrer Halbjahreszuordnung. Bei `termAssignment: "auto"` bestimmen das Leistungsdatum und die wirksamen Stichtage das Halbjahr. Bleibt das Datum beim Anlegen leer, speichert die Anwendung das dann aktuelle Halbjahr. Dieses bleibt beim Öffnen, bei einer Titeländerung und bei geänderten Stichtagen erhalten. Wird später ein Datum eingetragen, berechnet die Anwendung das Halbjahr anhand dieses Datums. Wird das Datum wieder entfernt, gilt das zuletzt gespeicherte Halbjahr. `termAssignment: "manual"` bezeichnet eine ausdrückliche Auswahl im Editor. Sie bleibt bei Neustart und Stichtagsänderungen erhalten. Archivierte Kurse behalten ihre gespeicherten Zuordnungen unabhängig von der Herkunft.
 
 Vorhandene kanonische Halbjahre ohne Herkunftsmerkmal werden bei der Migration vorsichtig als `manual` uebernommen, weil ihre fruehere Entstehung nicht sicher feststellbar ist. Fehlt das Halbjahr, darf es nach den bestehenden Regeln abgeleitet und als `auto` markiert werden. Eindeutig korrigierbare Altwerte werden getrimmt und grossgeschrieben, zum Beispiel ` 2025-h2 ` zu `2025-H2`. Unbekannte Werte wie `2025-H3` gelten als Integritaetsfehler; die Anwendung loescht sie nicht und ordnet sie keinem vermuteten Halbjahr zu.
@@ -856,7 +862,7 @@ abgelehnt und bei Fehlern nicht als Klartext interpretiert.
 | Format | Verwendung | Zugang / Portabilität |
 | --- | --- | --- |
 | V2: notenverwaltung_envelope, version: 2 | Lokaler Bestand und UI-Backups mit Codezugang | Passwort oder passender Code; selbstenthaltend, benötigt 1.7.0 oder neuer |
-| V1: notenverwaltung_enc_v1 mit salt und payload | Bisherige strukturierte Sicherungen und interne Legacy-Export-API | Damaliges Passwort; Salt in der Datei |
+| V1: notenverwaltung_enc_v1 mit salt und payload | Strukturierte Sicherungen einschließlich Original und reparierter Kopie | Passwort des V1-Bestands und Salt in der Datei |
 | V1 Raw: salt:iv:ciphertext | UI-Backups aus Beständen ohne Code | Damaliges Passwort; eigenständig portabel |
 | Altes Raw: iv:ciphertext | Historische Sicherungen | Damaliges Passwort und passender lokaler Salt erforderlich |
 

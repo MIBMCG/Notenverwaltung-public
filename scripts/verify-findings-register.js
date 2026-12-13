@@ -76,7 +76,8 @@ const REQUIRED_SOURCE_PATHS = [
   'src/ui/dashboard-transition.js',
   'src/ui/persistence-boundary.js',
   'src/ui/recovery-dialog.js',
-  'src/ui/state-commit.js'
+  'src/ui/state-commit.js',
+  'src/ui/term-repair.js'
 ];
 
 function range(prefix, start, end, width = 0) {
