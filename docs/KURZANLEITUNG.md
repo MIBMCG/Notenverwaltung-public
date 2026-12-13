@@ -269,7 +269,9 @@ Klicke auf den Titel einer Leistung, um die Verteilung und offene Bewertungen zu
 3. Der Bogen speichert den Entwurf automatisch. Vergleiche das berechnete Ergebnis mit der Tabellennote. Mit **Note übernehmen** bleibst du bei der Person. **Übernehmen und weiter** überträgt die Note und öffnet die nächste Arbeit. Kontrolliere beim Überschreiben die Vorschau.
 4. **Gutachten drucken** druckt den aktuellen Stand, auch als Entwurf. **Letzten bestätigten Stand drucken** verwendet die gespeicherte Rückmeldung der letzten Übernahme. Die Auswahl in der Kursübersicht gilt für Sammelübernahme und Sammeldruck. Ohne Markierung wird der ganze Kurs geprüft. Der Sammeldruck umfasst bestätigte, weiterhin passende Noten. Bei Namensgleichheit notiere die Zuordnung der Bogennummern vor dem Druck vertraulich. Sie gilt nur für diesen Ausdruck. Prüfe vor der Weitergabe Namen, aktuelle Kommentare und Seiten. PDF-Dateien liegen außerhalb des verschlüsselten Bestands.
 
-Mit **Schließen** kehrst du zur Notentabelle zurück. Im Reiter **Klausuren & Gutachten** kannst du den gleichen Bogen öffnen, Kurs und Leistung wechseln und den Schnellrechner verwenden.
+Mit **Schließen** oder **Escape** kehrst du zur Notentabelle zurück. **Escape** schließt zuerst die Sprachmatrix oder eine offene Rückfrage. Bleibt der Bogen geöffnet, prüfe die Meldung im Dialog. Korrigiere ungültige Punkte, bestätige die Einrichtung oder wähle bei einem Speicherfehler **Erneut versuchen**.
+
+Im Reiter **Klausuren & Gutachten** kannst du den gleichen Bogen öffnen, Kurs und Leistung wechseln und den Schnellrechner verwenden.
 
 Oben wählst du **Hinweise mit Puls**, **Nur Hinweise** oder **Hilfe aus**. Die Auswahl bleibt in diesem Browser gespeichert. Pflichtfelder und Fehler bleiben immer sichtbar.
 

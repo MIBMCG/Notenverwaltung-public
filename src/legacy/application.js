@@ -1858,19 +1858,19 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
           if (openingCorrection) return;
           const actions = correctionActions('gradesheet');
           const { correctionId: assessmentId, blockId } = trigger.dataset;
-          function currentTarget() {
-            if (pendingTableChanges || disposeCorrection || !actions.active() || gradesheetView !== 'entry' ||
+          function currentTarget(dialog = null) {
+            if (pendingTableChanges || !actions.active() || gradesheetView !== 'entry' ||
                 trigger.isConnected === false || currentCourseId !== courseId ||
-                trigger.dataset.correctionId !== assessmentId || root.querySelector('dialog')) return null;
+                trigger.dataset.correctionId !== assessmentId || root.querySelector('dialog') !== dialog) return null;
             const assessment = state.assessments.find(a => a.id === assessmentId && a.courseId === courseId);
             return assessment && canOpenCorrection(assessment) ? assessment : null;
           }
-          if (!currentTarget()) return;
+          if (disposeCorrection || !currentTarget()) return;
           openingCorrection = true;
           try {
             if (!await dashboardTransition.finishActiveEditors()) return;
             const assessment = currentTarget();
-            if (!assessment) return;
+            if (disposeCorrection || !assessment) return;
 
             const workspace = root.querySelector('.gradesheet-workspace');
             const scrollAreas = '.gradesheet-table-wrapper, .collapsible-content, .gradesheet-assessment-list, .app-main';
@@ -1884,16 +1884,28 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
             dialog.setAttribute('aria-labelledby', 'exam-dialog-title');
             root.appendChild(dialog);
             let disposeWorkspace;
-            disposeCorrection = () => {
+            function disposeDialog() {
+              disposeCorrection = null;
               disposeWorkspace?.();
               dialog.close?.();
               dialog.remove();
-            };
+            }
+            disposeCorrection = disposeDialog;
+            function restoreDialog() {
+              if (disposeCorrection !== disposeDialog || dialog.isConnected === false || dialog.parentNode !== root ||
+                  manualLock || sessionCoordinator.getStatus() !== 'held' || !actions.active()) return false;
+              if (!currentTarget(dialog)) {
+                back();
+                return false;
+              }
+              dialog.showModal();
+              return true;
+            }
             const navigate = next => {
               disposeWorkspace?.();
               dialog.replaceChildren();
               disposeWorkspace = renderExamWorkspace(dialog, { ...next, courseId, assessmentId }, {
-                ...actions, embedded: true, navigate, back
+                ...actions, embedded: true, navigate, back, restoreDialog
               });
               if (dialog.open) dialog.querySelector('h2').focus({ preventScroll: true });
             };

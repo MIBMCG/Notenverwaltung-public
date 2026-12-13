@@ -197,13 +197,19 @@ export function renderExamWorkspace(container,view,actions){
   const back=()=>guarded(()=>actions.back(course.id,assessment?.id));
   function cancel(event){
     if(event.target!==container) return;
-    event.preventDefault();
+    if(event.cancelable!==false) event.preventDefault();
     return back();
+  }
+  function onNativeClose(event){
+    // Repeated Escape can close the dialog despite cancel. Never start a second save.
+    if(event.target!==container || container.open || disposed) return;
+    if(actions.restoreDialog() && !busy) editor.focus();
   }
   if(actions.embedded){
     title.id='exam-dialog-title';
     button(header,'Schließen',back);
     container.addEventListener('cancel',cancel);
+    container.addEventListener('close',onNativeClose);
     container.addEventListener('keydown',cycleDialogFocus);
   }else{
     const reset={mode:'course',studentId:null,taskId:'',selected:null};
@@ -222,6 +228,7 @@ export function renderExamWorkspace(container,view,actions){
     unregister();
     if(actions.embedded){
       container.removeEventListener('cancel',cancel);
+      container.removeEventListener('close',onNativeClose);
       container.removeEventListener('keydown',cycleDialogFocus);
     }
     for(const dialog of root.querySelectorAll('dialog')) cancelDialogs.get(dialog)?.();

@@ -15,7 +15,7 @@ async function enter(input, value) {
   input.value = value;
   await input.dispatch('input');
 }
-async function fixture(schemaMode = 'grades', { withSecondCourse = false } = {}) {
+async function fixture(schemaMode = 'grades', { withSecondCourse = false, max = 2 } = {}) {
   const modules = loadModules();
   const ctx = buildCourseState(modules, { schemaMode });
   const { course, state } = ctx;
@@ -24,7 +24,7 @@ async function fixture(schemaMode = 'grades', { withSecondCourse = false } = {})
   const empty = addAssessment(modules, ctx, options);
   const exam = addAssessment(modules, ctx, options);
   exam.correction = createSheet({ ...suggestProfile(course), reviewed: true });
-  exam.correction.tasks.push({ id: 'a', title: 'Aufgabe', max: 2 });
+  exam.correction.tasks.push({ id: 'a', title: 'Aufgabe', max });
   let otherExam;
   if (withSecondCourse) {
     const otherCourse = modules.DomainModel.createCourse({ name: 'Anderer Kurs', classLabel: 'T2' });
@@ -212,6 +212,91 @@ test('Ungültige Tabelleneingabe blockiert das Öffnen, ungültige BE das Schlie
   assert.equal(app.root.querySelector('.exam-dialog'), null);
   assert.equal((await saved()).correction.rows[0].points.a, 0);
   assert.equal((await open()).querySelector('[data-task]').value, 0);
+});
+
+async function nativeEscape(dialog, beforeClose) {
+  // The DOM fixture does not perform Chrome's default action or post a close event.
+  await dialog.dispatch('cancel', { cancelable: true });
+  await dialog.dispatch('cancel', { cancelable: true });
+  const pending = dialog.dispatch('cancel', { cancelable: false });
+  dialog.open = false;
+  beforeClose?.();
+  await dialog.dispatch('close');
+  await pending;
+}
+
+test('R03 – nicht abbrechbarer Dialogschluss', async () => {
+  const { app, open } = await fixture('grades', { max: 10 });
+  const dialog = await open();
+  const input = dialog.querySelector('[data-task]');
+  await enter(input, '12');
+  await nativeEscape(dialog);
+  assert.equal(dialog.open, true);
+  assert.equal(input.value, '12');
+  assert.ok(app.root.querySelector('.exam-dialog') === dialog);
+  assert.ok(app.document.activeElement === input);
+  await enter(input, '0');
+  await click(dialog, 'Schließen');
+  assert.ok(!app.root.querySelector('.exam-dialog'));
+  const reopened = await open();
+  assert.equal(reopened.querySelector('[data-task]').value, 0);
+  await click(reopened, 'Schließen');
+  await click(app.root, 'Kurse');
+  await new Promise(setImmediate);
+  assert.ok(!app.root.querySelector('.gradesheet-workspace'));
+});
+
+test('R03 – gleichzeitige Sperre verhindert die Rückkehr des Gutachtens', async () => {
+  const { app, open } = await fixture('grades', { max: 10 });
+  const { root } = app;
+  const dialog = await open();
+  await enter(dialog.querySelector('[data-task]'), '12');
+  let locked;
+  await nativeEscape(dialog, () => { locked = app.Storage.lockSession(); });
+  await locked;
+  assert.equal(root.querySelector('.exam-dialog'), null);
+  assert.equal(dialog.open, false);
+  assert.doesNotMatch(root.textContent, /Testperson/);
+});
+
+test('R03 – nativer Dialogschluss während laufender Speicherung erhält den Entwurf', async () => {
+  const { app, open } = await fixture();
+  const dialog = await open();
+  const input = dialog.querySelector('[data-task]');
+  const pending = delayFirstSave(app);
+  await enter(input, '1');
+  const closing = click(dialog, 'Schließen');
+  await new Promise(setImmediate);
+  await nativeEscape(dialog);
+  assert.equal(dialog.open, true);
+  pending.fail();
+  await closing;
+  assert.match(dialog.textContent, /Speicher voll/);
+  assert.equal(input.value, '1');
+  await click(dialog, 'Schließen');
+  assert.ok(!app.root.querySelector('.exam-dialog'));
+});
+
+test('R03 – nach gelöschter Leistung reaktiviert ein natives close keinen veralteten Dialog', async () => {
+  const { app, open, exam } = await fixture();
+  const dialog = await open();
+  let published;
+  const save = app.Storage.saveState;
+  app.Storage.saveState = candidate => {
+    published = candidate;
+    return save.call(app.Storage, candidate);
+  };
+  await enter(dialog.querySelector('[data-task]'), '1');
+  await click(dialog, 'Einzelkorrektur');
+  app.Storage.saveState = save;
+  published.assessments = published.assessments.filter(a => a.id !== exam.id);
+  dialog.open = false;
+  await dialog.dispatch('close');
+  assert.equal(dialog.open, false);
+  assert.ok(!app.root.querySelector('.exam-dialog'), 'Der gelöschten Leistung bleibt kein unsichtbarer Editor zugeordnet');
+  await click(app.root, 'Kurse');
+  await new Promise(setImmediate);
+  assert.ok(!app.root.querySelector('.gradesheet-workspace'));
 });
 
 test('Escape schließt zuerst die Sprachmatrix, die Sitzungssperre entfernt auch offene Unterdialoge', async () => {

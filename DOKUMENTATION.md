@@ -573,7 +573,9 @@ frei. Eine speicherintensive Einbettung des gesamten Backups in eine
 
 Blau kennzeichnet Navigation und Einrichtung, Grün die Notenübernahme und Violett die Sprachmatrix und den Druck. Orange markiert offene Angaben. Rot steht für Fehler, Entfernen und Verwerfen. Die Farben der erreichten BE zeigen weiterhin die Leistung an. In Sek I mit Sprachanteil setzt bereits die Auswahl die Endnote im Bogen fest. Ändert sich die Bewertungsgrundlage, prüfe die Endnote erneut.
 
-Mit **Schließen** oder **Escape** kehrst du zur gefilterten Notentabelle zurück. Ein offener Unterdialog schließt zuerst. Bei einer offenen Einrichtung die Änderungen übernehmen oder verwerfen. Korrigiere ungültige Eingaben vor dem Schließen. Bei einem Speicherfehler bleibt der Entwurf sichtbar. Wähle **Erneut versuchen**. **Ungespeicherte Änderungen verwerfen** verwirft nach Bestätigung nur die noch ungespeicherten Bearbeitungen des Bogens.
+Mit **Schließen** oder **Escape** kehrst du zur gefilterten Notentabelle zurück. Ein offener Unterdialog schließt zuerst. Auch wenn du **Escape** mehrfach drückst, bleibt der Bogen während des Speicherns und bei offenen Eingaben sichtbar. Eine Sitzungssperre schließt den Dialog sofort.
+
+Übernimm eine geänderte Einrichtung oder verwirf sie. Korrigiere ungültige Eingaben vor dem Schließen. Bei einem Speicherfehler bleibt der Entwurf sichtbar. Wähle **Erneut versuchen**. **Ungespeicherte Änderungen verwerfen** verwirft nach Bestätigung nur die noch ungespeicherten Bearbeitungen des Bogens.
 
 **Bereits angelegte Bögen** bleiben im Reiter **Klausuren & Gutachten** auch nach einer Änderung der Kategorie erreichbar. Dort kannst du sie weiter bearbeiten. Für die Übernahme der Note muss die Leistung wieder einer aktiven schriftlichen Kategorie zugeordnet sein.
 

@@ -7241,13 +7241,18 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
     const back = () => guarded(() => actions.back(course.id, assessment?.id));
     function cancel(event) {
       if (event.target !== container) return;
-      event.preventDefault();
+      if (event.cancelable !== false) event.preventDefault();
       return back();
+    }
+    function onNativeClose(event) {
+      if (event.target !== container || container.open || disposed) return;
+      if (actions.restoreDialog() && !busy) editor.focus();
     }
     if (actions.embedded) {
       title.id = "exam-dialog-title";
       button(header, "Schließen", back);
       container.addEventListener("cancel", cancel);
+      container.addEventListener("close", onNativeClose);
       container.addEventListener("keydown", cycleDialogFocus);
     } else {
       const reset = { mode: "course", studentId: null, taskId: "", selected: null };
@@ -7279,6 +7284,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       unregister();
       if (actions.embedded) {
         container.removeEventListener("cancel", cancel);
+        container.removeEventListener("close", onNativeClose);
         container.removeEventListener("keydown", cycleDialogFocus);
       }
       for (const dialog of root.querySelectorAll("dialog")) cancelDialogs.get(dialog)?.();
@@ -19350,15 +19356,28 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
         if (openingCorrection) return;
         const actions = correctionActions("gradesheet");
         const { correctionId: assessmentId, blockId } = trigger.dataset;
-        function currentTarget() {
-          if (pendingTableChanges || disposeCorrection || !actions.active() || gradesheetView !== "entry" || trigger.isConnected === false || currentCourseId !== courseId || trigger.dataset.correctionId !== assessmentId || root.querySelector("dialog")) return null;
+        function currentTarget(dialog = null) {
+          if (pendingTableChanges || !actions.active() || gradesheetView !== "entry" || trigger.isConnected === false || currentCourseId !== courseId || trigger.dataset.correctionId !== assessmentId || root.querySelector("dialog") !== dialog) return null;
           const assessment = state.assessments.find((a) => a.id === assessmentId && a.courseId === courseId);
           return assessment && canOpenCorrection(assessment) ? assessment : null;
         }
-        if (!currentTarget()) return;
+        if (disposeCorrection || !currentTarget()) return;
         openingCorrection = true;
         try {
-          let back = function() {
+          let disposeDialog = function() {
+            disposeCorrection = null;
+            disposeWorkspace?.();
+            dialog.close?.();
+            dialog.remove();
+          }, restoreDialog = function() {
+            if (disposeCorrection !== disposeDialog || dialog.isConnected === false || dialog.parentNode !== root || manualLock || sessionCoordinator.getStatus() !== "held" || !actions.active()) return false;
+            if (!currentTarget(dialog)) {
+              back();
+              return false;
+            }
+            dialog.showModal();
+            return true;
+          }, back = function() {
             if (!resolveActiveCourseById(courseId)) {
               currentCourseId = null;
               focusTargetHeading = true;
@@ -19385,7 +19404,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
           };
           if (!await dashboardTransition.finishActiveEditors()) return;
           const assessment = currentTarget();
-          if (!assessment) return;
+          if (disposeCorrection || !assessment) return;
           const workspace = root.querySelector(".gradesheet-workspace");
           const scrollAreas = ".gradesheet-table-wrapper, .collapsible-content, .gradesheet-assessment-list, .app-main";
           const positions = Array.from(root.querySelectorAll(scrollAreas), (node) => [node.scrollLeft, node.scrollTop]);
@@ -19398,11 +19417,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
           dialog.setAttribute("aria-labelledby", "exam-dialog-title");
           root.appendChild(dialog);
           let disposeWorkspace;
-          disposeCorrection = () => {
-            disposeWorkspace?.();
-            dialog.close?.();
-            dialog.remove();
-          };
+          disposeCorrection = disposeDialog;
           const navigate = (next) => {
             disposeWorkspace?.();
             dialog.replaceChildren();
@@ -19410,7 +19425,8 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
               ...actions,
               embedded: true,
               navigate,
-              back
+              back,
+              restoreDialog
             });
             if (dialog.open) dialog.querySelector("h2").focus({ preventScroll: true });
           };
