@@ -88,8 +88,10 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
         const defaults = csvCourseDefaults.get(courseKey) || [];
         for (const index of [1, 2, 3, 8, 9, 10]) {
           if (!norm(parts[index])) continue;
+          // Match the subject like the explicit course ID check, keeping its original spelling.
+          const normalize = index === 2 ? normLower : norm;
           if (defaults[index] === undefined) defaults[index] = parts[index];
-          else if (norm(defaults[index]) !== norm(parts[index])) defaults[index] = null;
+          else if (normalize(defaults[index]) !== normalize(parts[index])) defaults[index] = null;
         }
         csvCourseDefaults.set(courseKey, defaults);
       }

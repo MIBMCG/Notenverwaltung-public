@@ -76,6 +76,41 @@ for (const [field, header, partial] of [
   });
 }
 
+test('R09 – Bio und BIO ergänzen ein leeres Fach derselben KursID in jeder Zeilenfolge', () => {
+  const { modules, orchestrator } = createSubject();
+  const base = modules.DomainModel.createEmptyState();
+  const blank = 'c1;Kurs A;;8a;s;Demo;Mia;';
+  const bio = 'c1;Kurs A;Bio;8a;t;Demo;Till;';
+  const upper = 'c1;Kurs A;BIO;8a;u;Demo;Lena;';
+  for (const [first, second, subject] of [[bio, upper, 'Bio'], [upper, bio, 'BIO']]) {
+    for (const rows of [[blank, first, second], [first, blank, second], [first, second, blank]]) {
+      const result = orchestrator.prepareCsvImport([HEADER_8, ...rows].join('\n'), base);
+      assert.deepEqual(clone(result.errors), []);
+      assert.equal(result.createdCourses, 1);
+      assert.equal(result.createdStudents, 3);
+      assert.equal(result.createdEnrollments, 3);
+      assert.equal(result.importCandidate.courses[0].subject, subject);
+    }
+  }
+});
+
+test('R09 – bei leerem Fach derselben KursID bleibt ein echter Fachkonflikt bis zum Zeilenausschluss fatal', () => {
+  const { modules, orchestrator } = createSubject();
+  const base = modules.DomainModel.createEmptyState();
+  const csv = [
+    HEADER_8,
+    'c1;Kurs A;;8a;s;Demo;Mia;',
+    'c1;Kurs A;Chemie;8a;t;Demo;Till;',
+    'c1;Kurs A;BIO;8a;u;Demo;Lena;'
+  ].join('\n');
+  const result = orchestrator.prepareCsvImport(csv, base);
+  assert.ok(result.errors.some(error => error.fatal && /Fach/.test(error.issues.join(' '))));
+  const skipped = orchestrator.prepareCsvImport(csv, base, { excludeStartLines: [3] });
+  assert.deepEqual(clone(skipped.errors), []);
+  assert.equal(skipped.createdEnrollments, 2);
+  assert.equal(skipped.importCandidate.courses[0].subject, 'BIO');
+});
+
 test('R09 – Widersprüchliche Fach- und Kontextfelder derselben KursID bleiben fatal', () => {
   const { modules, orchestrator } = createSubject();
   const first = 'c1;Bio;Bio;8a;t;Demo;Till;;Sek II;GK;Q3/Q4;Ja';

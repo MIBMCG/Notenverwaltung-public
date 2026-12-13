@@ -11507,8 +11507,9 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
           const defaults = csvCourseDefaults.get(courseKey) || [];
           for (const index of [1, 2, 3, 8, 9, 10]) {
             if (!norm(parts[index])) continue;
+            const normalize = index === 2 ? normLower : norm;
             if (defaults[index] === void 0) defaults[index] = parts[index];
-            else if (norm(defaults[index]) !== norm(parts[index])) defaults[index] = null;
+            else if (normalize(defaults[index]) !== normalize(parts[index])) defaults[index] = null;
           }
           csvCourseDefaults.set(courseKey, defaults);
         }
