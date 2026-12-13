@@ -61,6 +61,60 @@ test('Übernehmen und weiter wechselt erst nach erfolgreicher Speicherung',async
   assert.equal(w.visits[0].studentId,w.ids[1]);
 });
 
+for(const mode of ['course','individual']) test('Korrekturfortschritt aktualisiert sich aus der Eingabe · '+mode,async()=>{
+  const w=workspace(mode);w.accept();w.mount();
+  const progress=w.root.querySelector('.exam-progress');
+  assert.ok(progress,'Korrekturfortschritt fehlt');
+  assert.match(progress.textContent,/2 von 2 korrigiert · 2 Noten übernommen/);
+  if(mode==='course'){
+    const select=w.root._find(e=>e.type==='checkbox');
+    select.checked=true;await select.dispatch('change');
+    assert.match(progress.textContent,/2 von 2 korrigiert · 2 Noten übernommen/);
+  }
+  const point=w.root.querySelector('[data-task]');
+  point.validity={badInput:false};
+  point.value='';await point.dispatch('input');
+  assert.match(progress.textContent,/1 von 2 korrigiert · 1 Noten übernommen/);
+  point.value='0';await point.dispatch('input');
+  assert.match(progress.textContent,/2 von 2 korrigiert · 1 Noten übernommen/);
+});
+
+test('Nächste offene Arbeit überspringt vollständige und ausgeschlossene Personen und kehrt zum Anfang zurück',async()=>{
+  const w=workspace('individual',false,4);
+  w.rows[0].points.a=null;
+  w.rows[2].points.a=null;
+  w.exam.scores[w.ids[2]]={status:'missing'};
+  w.mount({studentId:w.ids[3]});
+  await w.click('Nächste offene Arbeit');
+  const person=()=>w.root._find(e=>e.tagName==='SELECT' && e.parentNode.textContent.startsWith('Person'));
+  assert.equal(person().value,w.ids[0]);
+  assert.ok(w.root.querySelector('.exam-next-open').disabled);
+});
+
+test('Ungültige Eingaben blockieren den Sprung zur offenen Arbeit',async()=>{
+  const w=workspace();w.rows[1].points.a=null;w.mount();
+  const jump=w.root.querySelector('.exam-next-open');
+  assert.ok(jump);
+  assert.equal(jump.disabled,false);
+  const point=w.root.querySelector('[data-task]');
+  point.validity={badInput:false};
+  point.value='3';await point.dispatch('input');
+  assert.equal(jump.disabled,true);
+  await w.click('Nächste offene Arbeit');
+  assert.equal(w.root.querySelector('[data-task]'),point);
+  point.value='2';await point.dispatch('input');
+  assert.equal(jump.disabled,false);
+});
+
+test('Einzelkorrektur zeigt das berechnete Ergebnis neben der wirksamen Tabellennote',()=>{
+  const w=workspace();w.accept();
+  w.exam.scores[w.ids[0]]={valueRaw:'3',valueNumeric:3,status:'valid'};
+  w.mount();
+  assert.match(w.root.querySelector('.exam-grade-calculated').textContent,/Berechnetes Ergebnis\s*1\+/);
+  assert.match(w.root.querySelector('.exam-grade-table').textContent,/In der Notentabelle\s*3/);
+  assert.match(w.root.textContent,/Tabellennote abweichend/);
+});
+
 test('Geändertes Feedback aktualisiert den bestätigten Stand direkt',async()=>{
   const w=workspace();w.accept();w.rows[0].comment='Neu';w.mount();
   await w.click('Note übernehmen');
@@ -227,14 +281,18 @@ for(const mode of ['course','individual']) test('Ungültige BE verbergen das Erg
   let editor;w.actions.register=e=>{editor=e;return ()=>{};};
   w.mount();
   const input=w.root.querySelector('[data-task]'),area=input.closest('tr')||w.root;
+  const resultPattern=/Ergebnis\s*1\+/;
   input.validity={badInput:false};
   input.value='3';await input.dispatch('input');
-  assert.doesNotMatch(area.textContent,/Ergebnis 1\+|Übernommen/);
+  assert.doesNotMatch(area.textContent,resultPattern);
+  assert.doesNotMatch(area.textContent,/Übernommen/);
+  if(mode==='individual') assert.equal(area.querySelector('.exam-grade-table').querySelector('dd').textContent,'1+');
   assert.equal(await editor.finish(),false);
   input.value='0';await input.dispatch('input');
   assert.match(area.textContent,/0 \/ 2 BE/);
   input.value='2';await input.dispatch('input');
-  assert.match(area.textContent,/Ergebnis 1\+.*Übernommen/);
+  assert.match(area.textContent,resultPattern);
+  assert.match(area.textContent,/Übernommen/);
   assert.equal(await editor.finish(),true);
 });
 

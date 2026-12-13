@@ -4,8 +4,9 @@ import { LANGUAGE_MATRIX } from '../domain/exam-language.js';
 import { previewTransfer, applyTransfer, isWrittenTarget, isAssessmentNotScheduledForStudent } from '../domain/exam-transfer.js';
 import { resolveQualificationPhase } from '../domain/courses.js';
 import { getSettingsForCourse } from '../domain/course-settings.js';
-import { generateId, SCHEMA_MODES } from '../domain/state.js';
+import { generateId, SCHEMA_MODES, SCORE_STATUS } from '../domain/state.js';
 import { createExamEditor } from './exam-editor.js';
+import { examProgress, nextOpen } from './exam-progress.js';
 import { reportPage, printDocument } from './exam-report.js';
 
 const clone=value=>JSON.parse(JSON.stringify(value));
@@ -216,14 +217,37 @@ export function renderExamWorkspace(container,view,actions){
     return dispose;
   }
   const participants=new Set((course.enrollments||[]).filter(e=>!e.withdrawn).map(e=>e.studentId));
-  const people=state.students.filter(s=>participants.has(s.id)||initial?.rows.some(r=>r.studentId===s.id))
+  const indexRows=()=>new Map((sheet?.rows||[]).map(r=>[r.studentId,r]));
+  let rowsById=indexRows();
+  const people=state.students.filter(s=>participants.has(s.id)||rowsById.has(s.id))
     .sort((a,b)=>name(a).localeCompare(name(b),'de'));
   const labels=personLabels(people);
   const displayName=s=>labels.get(s.id);
   const suggestion=()=>suggestProfile(course,phase);
-  const rowFor=id=>sheet.rows.find(r=>r.studentId===id)||createRow(id);
+  const rowFor=id=>rowsById.get(id)||createRow(id);
   const context=s=>({course,assessment:{...assessment,correction:sheet},student:s,settings});
   const invalidFields=new Map();
+  function progressIndicator(parent){
+    const display=el('div',parent,null,'exam-progress');
+    const track=el('div',display,null,'exam-progress-track');
+    track.setAttribute('aria-hidden','true');
+    const acceptedBar=el('span',track,null,'exam-progress-accepted');
+    const completeBar=el('span',track,null,'exam-progress-complete');
+    const caption=el('span',display,null,'exam-progress-text');
+    caption.setAttribute('aria-live','polite');
+    caption.setAttribute('aria-atomic','true');
+    const width=(count,total)=>(total?100*count/total:0)+'%';
+    return ()=>{
+      const {total,complete,accepted,openIds}=examProgress({course,assessment,settings,people,sheet,invalidIds:invalidFields.values()});
+      const text=complete+' von '+total+' korrigiert · '+accepted+' Noten übernommen';
+      if(caption.textContent!==text){
+        acceptedBar.style.width=width(accepted,total);
+        completeBar.style.width=width(complete-accepted,total);
+        caption.textContent=text;
+      }
+      return openIds;
+    };
+  }
   function edit(next,confirmedLoss=false){
     const checked=changeSheet(sheet||createSheet(next.profile),next,confirmedLoss);
     if(checked.errors.length){
@@ -231,13 +255,14 @@ export function renderExamWorkspace(container,view,actions){
       return false;
     }
     sheet=checked.sheet;
+    rowsById=indexRows();
     editor.update(sheet);
     if(invalidFields.size) editor.block('Bitte die markierten Eingaben korrigieren.');
     return true;
   }
   function updateRow(id,changes){
     const row={...rowFor(id),...changes};
-    const rows=sheet.rows.some(r=>r.studentId===id)?sheet.rows.map(r=>r.studentId===id?row:r):[...sheet.rows,row];
+    const rows=rowsById.has(id)?sheet.rows.map(r=>r.studentId===id?row:r):[...sheet.rows,row];
     return edit({...sheet,rows});
   }
   function redraw(changes={}){
@@ -264,11 +289,16 @@ export function renderExamWorkspace(container,view,actions){
     if(archived){el('p',body,'Archiv · Schreibgeschützt');return archiveList();}
     if(view.mode==='setup') return setup();
     if(!sheet.tasks.length){
+      progressIndicator(body)();
       tabs.querySelector('button').classList.add('primary');
       el('p',body,'Lege unter „Einrichten“ zunächst Aufgaben und erreichbare BE fest.');
       return archiveList();
     }
-    if(!people.length){el('p',body,'In diesem Kurs sind noch keine Personen eingetragen.');return;}
+    if(!people.length){
+      progressIndicator(body)();
+      el('p',body,'In diesem Kurs sind noch keine Personen eingetragen.');
+      return;
+    }
     el('small',body,'Eingaben werden automatisch im Bogen gespeichert. Erst die Übernahme trägt die Note in die Notentabelle ein.');
     if(!p.reviewed && p.kind!=='berlin'){
       tabs.querySelector('button').classList.add('primary');
@@ -409,23 +439,41 @@ export function renderExamWorkspace(container,view,actions){
       v=>{updateRow(s.id,{language:v===''?null:upper?Number(v):v});input.classList.toggle('exam-required',v==='');refresh();});
     input.classList.toggle('exam-required',rowFor(s.id).language==null);
   }
-  function summary(parent,s){
+  function summary(parent,s,separateGrades=false){
+    let calculated,tableGrade;
+    const mark=value=>show(value)+(upper && value!=null?' NP':'');
+    if(separateGrades){
+      const grades=el('dl',parent,null,'exam-grade-comparison');
+      const draft=el('div',grades,null,'exam-grade-calculated');
+      el('dt',draft,'Berechnetes Ergebnis');
+      calculated=el('dd',draft);
+      const table=el('div',grades,null,'exam-grade-table');
+      el('dt',table,'In der Notentabelle');
+      tableGrade=el('dd',table);
+    }
     const line=el('div',parent,null,'exam-summary');
     const statusText=el('small',parent);
     return ()=>{
+      const current=assessment.scores?.[s.id];
+      if(tableGrade){
+        const validGrade=current?.status===SCORE_STATUS.VALID && String(current.valueRaw??'').trim();
+        tableGrade.textContent=mark(validGrade?current.valueRaw:null);
+      }
       if([...invalidFields.values()].includes(s.id)){
+        if(calculated) calculated.textContent=mark(null);
         line.textContent='Ergebnis offen · BE prüfen';
         statusText.textContent='';
         return {r:{final:null,raw:null},pending:false,accepted:false};
       }
       const row=rowFor(s.id),r=evaluate(sheet,row,settings),diff=compareRow(context(s),row);
-      const current=assessment.scores?.[s.id];
       const excluded=!participants.has(s.id)?'Abgemeldet':
         isAssessmentNotScheduledForStudent(course,assessment,s.id,settings)?'Nicht vorgesehen':
-        current?.status==='missing'?'Fehlt':current?.status==='excused'?'Entschuldigt':'';
+        current?.status===SCORE_STATUS.MISSING?'Fehlt':current?.status===SCORE_STATUS.EXCUSED?'Entschuldigt':'';
+      if(calculated) calculated.textContent=mark(r.final);
       line.textContent=show(r.total)+' / '+show(r.max)+' BE'+(r.open.length?' · vorläufig':'')+
         ' · Fach '+show(r.subject)+(r.raw!=null?' · gewichtet '+show(r.raw):'')+
-        (r.capped?' · auf 1 NP begrenzt':'')+' · Ergebnis '+show(r.final)+' · Tabelle '+show(current?.valueRaw);
+        (r.capped?' · auf 1 NP begrenzt':'')+
+        (separateGrades?'':' · Ergebnis '+show(r.final)+' · Tabelle '+show(current?.valueRaw));
       statusText.textContent=(excluded && excluded+' · keine Übernahme') || r.errors.join(' ') || (diff.cellChanged?'Tabellennote abweichend':diff.gradeChanged?'Korrektur geändert':
         diff.accepted?'Übernommen'+(diff.feedbackChanged?' · Feedback geändert':''):r.final==null?'Noch offen':'Bereit zur Übernahme');
       const activeCategory=settings.categories.some(c=>c.id===assessment.categoryId && c.active!==false);
@@ -449,6 +497,7 @@ export function renderExamWorkspace(container,view,actions){
   }
   function grid(){
     const controls=bar(body);
+    const refreshProgress=progressIndicator(controls);
     select(controls,'Aufgabenansicht',[['','Alle Aufgaben'],...sheet.tasks.map(t=>[t.id,t.title])],view.taskId,
       (id,input)=>switchView({taskId:id}).then(ok=>{if(!ok) input.value=view.taskId||'';}));
     const selected=new Set(view.selected);
@@ -482,18 +531,20 @@ export function renderExamWorkspace(container,view,actions){
         highlight();
       });
       const open=button(person,displayName(s),()=>switchView({mode:'individual',studentId:s.id}));
-      for(const task of tasks) point(el('td',tr),s,task,()=>refresh());
-      if(sheet.profile.languageWeight) language(el('td',tr),s,()=>refresh());
+      const changed=()=>{refresh();highlight();refreshProgress();};
+      for(const task of tasks) point(el('td',tr),s,task,changed);
+      if(sheet.profile.languageWeight) language(el('td',tr),s,changed);
       const summarize=summary(el('td',tr),s);
       function refresh(){
         const info=summarize();
         if(info.pending) ready.add(s.id);else ready.delete(s.id);
         if(info.accepted) accepted.add(s.id);else accepted.delete(s.id);
         open.classList.toggle('primary',!!info.needsDecision);
-        highlight();
       }
       refresh();
     }
+    highlight();
+    refreshProgress();
     table.addEventListener('keydown',event=>{
       const task=event.target.dataset.task;
       if(event.key!=='Enter'||!task) return;
@@ -509,6 +560,7 @@ export function renderExamWorkspace(container,view,actions){
     button(nav,'Zurück',()=>switchView({studentId:people[i-1].id})).disabled=i===0;
     select(nav,'Person',people.map(x=>[x.id,displayName(x)]),s.id,(id,input)=>switchView({studentId:id}).then(ok=>{if(!ok) input.value=s.id;}));
     button(nav,'Weiter',()=>switchView({studentId:people[i+1].id})).disabled=i===people.length-1;
+    const refreshProgress=progressIndicator(nav);
     const layout=el('div',body,null,'exam-individual');
     const inputs=el('section',layout);
     el('h4',inputs,sheet.profile.languageWeight?'Aufgaben und Sprache':'Aufgaben');
@@ -526,7 +578,7 @@ export function renderExamWorkspace(container,view,actions){
     }
     const result=el('section',layout);
     el('h4',result,'Bewertung und Gutachten');
-    const summarize=summary(result,s);
+    const summarize=summary(result,s,true);
     let choice=null;
     if(!upper && sheet.profile.languageWeight){
       choice=select(result,'Endnote festsetzen',[['','Bitte wählen'],...selectableFinalLabels(settings).map(x=>[x,x])],'',value=>{
@@ -537,6 +589,8 @@ export function renderExamWorkspace(container,view,actions){
     }
     field(result,'Individuelle Rückmeldung für das Gutachten',rowFor(s.id).comment,v=>{updateRow(s.id,{comment:v});refresh();},'textarea');
     const controls=bar(result);
+    let openId;
+    const jump=button(controls,'Nächste offene Arbeit',()=>openId && switchView({studentId:openId}),'exam-next-open');
     const accept=button(controls,'Note übernehmen',()=>transfer([s.id]));
     const next=people[i+1] && button(controls,'Übernehmen und weiter',()=>transfer([s.id],people[i+1].id));
     const printOne=button(controls,'Gutachten drucken',()=>print([s],'single'));
@@ -544,6 +598,8 @@ export function renderExamWorkspace(container,view,actions){
     function refresh(){
       const info=summarize();
       const valid=!invalidFields.size;
+      openId=nextOpen(people,refreshProgress(),s.id);
+      jump.disabled=!valid || openId===null;
       if(choice){
         choice.value=info.r.final??'';
         choice.disabled=!valid || info.r.raw==null;
