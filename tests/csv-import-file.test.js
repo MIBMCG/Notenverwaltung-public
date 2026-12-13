@@ -3,6 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadDashboardUi, findByText, findByAttribute } = require('./harness/dashboard-app');
 const { loadEsmGraph } = require('./harness/load-esm-graph');
+const { loadModules } = require('./harness/load');
+const { buildCourseState, addAssessment, setScore } = require('./harness/fixtures');
 const fs = require('node:fs');
 const path = require('node:path');
 const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', `acceptance-csv-${name}.csv`), 'utf8');
@@ -22,8 +24,8 @@ test('file import keeps namesakes with distinct CSV IDs enrolled separately', as
   assert.notEqual(state.courses[0].enrollments[0].studentId, state.courses[1].enrollments[0].studentId);
 });
 
-async function harness() {
-  const app = await loadDashboardUi();
+async function harness(state) {
+  const app = await loadDashboardUi({ state });
   const csvBlobs = [];
   const revokedUrls = [];
   app.sandbox.Blob = Blob;
@@ -102,6 +104,60 @@ async function harness() {
   };
 }
 
+test('R04 – bestehendes Q4-Kennzeichen ändert die Wertung erst nach Bestätigung und bleibt nach Neustart erhalten', async () => {
+  const modules = loadModules();
+  const ctx = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
+  const { course, students: [student], categoryIds, state } = ctx;
+  course.importKey = 'bio';
+  course.upperSecContext = { courseType: 'basic', qualificationYear: 'q3-q4' };
+  student.importKey = 's1';
+  modules.DomainModel.setWrittenExamSubjectQ4(state, course.id, student.id, true);
+  const term = '2026-H2';
+  const score = (categoryId, raw) => {
+    const assessment = addAssessment(modules, ctx, { categoryId, term, date: '2027-03-01' });
+    setScore(modules, assessment, student.id, raw);
+    return assessment.id;
+  };
+  score(categoryIds.oral, '14');
+  const writtenId = score(categoryIds.written, '2');
+  const grade = data => modules.GradingLogic.computeOverallGrade(data.courses[0], student.id, data, term);
+  assert.equal(grade(state), 8);
+  const h = await harness(state);
+  const file = flag => ({ name: 'q4.csv', text: [
+    'KursID;Kurs;Fach;Klasse;SchuelerID;Nachname;Vorname;Geburtstag;Schema;Kursart;Qualifikationsabschnitt;3. Pruefungsfach schriftlich;Stammklasse;CSV-Schutz',
+    `bio;Synthetischer Kurs;Testfach;T1;s1;Testperson1;Vorname1;2010-01-01;Sek II;GK;Q3/Q4;${flag};T1;nv1:0`,
+    'bio;Synthetischer Kurs;Testfach;T1;s2;Beispiel;Ben;2010-01-01;Sek II;GK;Q3/Q4;Nein;T1;nv1:0'
+  ].join('\n') });
+  await h.select(file('Nein'));
+  assert.equal(h.saves(), 0, 'ohne Bestätigung darf auch die Neuanmeldung nicht gespeichert werden');
+  const preview = h.app.document.body.children.at(-1).textContent;
+  for (const text of ['Synthetischer Kurs', 'Testperson1', 'Vorname1', 'Ja → Nein', 'schriftlich']) {
+    assert.ok(preview.includes(text), text);
+  }
+  await h.button('Abbrechen').dispatch('click');
+  assert.equal(JSON.stringify(await h.state()), h.snapshot);
+  const afterCancel = grade(await h.state());
+  assert.equal(afterCancel, 8);
+  await h.select(file('Nein'));
+  await h.button('Änderungen übernehmen').dispatch('click');
+  assert.equal(h.saves(), 1);
+  assert.match(h.alerts.at(-1), /Geänderte Q4-Kennzeichen: 1/);
+  const { storage, password, lockManager } = h.app;
+  await h.app.Storage.lockSession();
+  const reader = loadModules({ storage, password, lockManager });
+  await reader.sessionCoordinator.acquire();
+  const reloaded = await reader.Storage.loadState();
+  await reader.Storage.lockSession();
+  const after = grade(reloaded);
+  assert.ok(Math.abs(after - 14) < 1e-10);
+  assert.equal(reloaded.assessments.find(item => item.id === writtenId).scores[student.id].valueRaw, '2');
+  const reverse = await harness(reloaded);
+  await reverse.select(file('Ja'));
+  assert.equal(reverse.saves(), 0);
+  await reverse.button('Änderungen übernehmen').dispatch('click');
+  assert.equal(grade(await reverse.state()), 8);
+});
+
 test('B1: a transferred CSV and the original roster update the same people in another installation', async () => {
   const roster = { name: 'stammliste.csv', text: [
     'KursID;Kurs;Fach;Klasse;SchuelerID;Nachname;Vorname;Geburtstag',
@@ -121,6 +177,37 @@ test('B1: a transferred CSV and the original roster update the same people in an
   const after = await target.state();
   assert.equal(after.students.length, before.students.length);
   assert.deepEqual(after.courses.map(course => course.enrollments), before.courses.map(course => course.enrollments));
+});
+
+test('R07 – CSV von A nach B, Sicherung zurück nach A', async () => {
+  const modules = loadModules();
+  const ctx = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
+  ctx.course.upperSecContext = { courseType: 'basic', qualificationYear: 'q3-q4' };
+  const a = await harness(ctx.state);
+  findByAttribute(a.app.root, 'id', 'transfer-course-select').value = '__all__';
+  await a.button('CSV für Import exportieren').dispatch('click');
+  const file = { name: 'transfer.csv', text: await a.csvBlobs[0].text() };
+  const b = await harness();
+  await b.select(file);
+  const backup = await b.state();
+  assert.equal(backup.courses[0].importKey, ctx.course.id);
+  assert.notEqual(backup.courses[0].id, ctx.course.id);
+  const exam = backup.assessments[0];
+  setScore(modules, exam, backup.courses[0].enrollments[0].studentId, '13');
+  const { state, summary } = modules.ImportMerge.mergeImportedStateIntoCurrent(await a.state(), backup);
+  assert.equal(summary.coursesAdded, 0);
+  assert.equal(state.courses.length, 1);
+  const imported = state.assessments.find(item => item.id === exam.id);
+  assert.equal(imported.courseId, ctx.course.id);
+  assert.equal(imported.scores[ctx.students[0].id].valueRaw, '13');
+
+  const replay = await harness(state);
+  await replay.select(file);
+  assert.equal(replay.saves(), 1, replay.alerts.join('\n'));
+  const after = await replay.state();
+  assert.equal(after.courses.length, 1);
+  assert.equal(after.courses[0].enrollments.length, 1);
+  assert.equal(after.courses[0].enrollments[0].studentId, ctx.students[0].id);
 });
 
 test('B3: reimported CSV course cannot overwrite an archive identity by archiving, rollover or restoration', async () => {

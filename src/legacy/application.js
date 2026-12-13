@@ -1,13 +1,14 @@
 import { bindAssessmentColumnDrag } from '../ui/assessment-column-drag.js';
 import { orderAssessmentColumns, moveAssessmentColumn, replaceVisibleSlots } from '../domain/assessment-column-order.js';
-import { renderExamWorkspace } from '../ui/exam-workspace.js';
+import { personLabels, renderExamWorkspace } from '../ui/exam-workspace.js';
 import { isWrittenTarget } from '../domain/exam-transfer.js';
 import { createDomainModel } from '../domain/domain-model.js';
 import { createGradingLogic } from '../domain/grading-logic.js';
 import { createInitialState } from '../domain/initial-state.js';
 import { createInitialAssessmentsForCourse } from '../domain/initial-assessments.js';
 import { getSettingsForCourse } from '../domain/course-settings.js';
-import { parseAssessmentDateValue, resolveAssessmentTermFromDateValue } from '../domain/terms.js';
+import { isCanonicalTerm } from '../domain/assessments.js';
+import { describePeriodChange, parseAssessmentDateValue, resolveAssessmentTermFromDateValue } from '../domain/terms.js';
 import {
   parseCalendarDate,
   calendarDateToLocalDate,
@@ -40,7 +41,7 @@ import {
   createUniqueWorksheetNames,
   createExcelWorkbookBlob
 } from '../transfer/excel-export.js';
-import { prepareSingleArchiveImport, repairLegacyWeightReferences, supplementMissingImportPeriods, validateImportedState, validateRawTermResults, validateRawUpperSecContexts } from '../transfer/import-validation.js';
+import { assertImportPreserved, prepareSingleArchiveImport, repairLegacyWeightReferences, supplementMissingImportPeriods, validateImportedState, validateRawTermResults, validateRawUpperSecContexts } from '../transfer/import-validation.js';
 import { createImportMerge } from '../transfer/import-merge.js';
 import { createDashboardTransition } from '../ui/dashboard-transition.js';
 import { createPersistenceBoundary } from '../ui/persistence-boundary.js';
@@ -50,6 +51,7 @@ import { createCourseSymbolPicker } from '../ui/course-symbol-picker.js';
 import { createCourseColorPicker } from '../ui/course-color-picker.js';
 import { createStateCommitter } from '../ui/state-commit.js';
 import { createRecoveryUi } from '../ui/recovery-dialog.js';
+import { mountTermRepair } from '../ui/term-repair.js';
 
 const DISPLAY_LOCALE = 'de-DE';
 const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -64,9 +66,9 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
     // Sichtbare Programmversion. Unabhängig von state.version, das nur das Datenformat bezeichnet.
     const APP_RELEASE = Object.freeze({
-  version: "1.8.0",
-  dateIso: "2026-12-10",
-  dateLabel: "10.12.2026"
+  version: "1.8.1",
+  dateIso: "2026-12-13",
+  dateLabel: "13.12.2026"
     });
 
     // ------------------------------------------------------
@@ -503,7 +505,9 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
           const retryEpoch = _startupEpoch + 1;
           try { await init(rootElementId); }
           catch (error) {
-            if (_startupEpoch === retryEpoch + 1) _renderSessionBlock(root, sessionCoordinator.getStatus(), rootElementId);
+            if (_startupEpoch !== retryEpoch + 1) return;
+            if (error?.termRepairSource) renderStartupFailure(rootElementId, error.message, null, null, error.termRepairSource);
+            else _renderSessionBlock(root, sessionCoordinator.getStatus(), rootElementId);
           }
         });
         const cancel = document.createElement('button');
@@ -686,6 +690,25 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
           return { ok: false, message: `${label}: H1 Ende und H2 Start müssen im gewählten Schuljahr liegen.` };
         }
         return { ok: true };
+      }
+
+      function restoreWithPeriods(candidate, courseId) {
+        const course = DomainModel.findCourseById(candidate, courseId);
+        // restoreCourse clears the archive fields needed to label the original semester.
+        const archived = { ...course };
+        const previousSettings = GradingLogic.getSettingsForCourse(archived, candidate);
+        if (!DomainModel.restoreCourse(candidate, courseId)) throw new Error('Der Archivkurs ist nicht mehr verfügbar.');
+        const changes = [];
+        for (const assessment of DomainModel.listAssessmentsForCourse(candidate, courseId)) {
+          if (assessment.termAssignment !== 'auto') continue;
+          const date = parseAssessmentDateValue(assessment.date);
+          if (!date) continue;
+          const to = GradingLogic.resolveAssessmentTermFromDateValue(date, course, candidate.settings);
+          if (to === assessment.term) continue;
+          changes.push(describePeriodChange(assessment, course, to, previousSettings, candidate.settings, archived));
+          assessment.term = to;
+        }
+        return changes;
       }
 
       async function confirmPeriodChanges(changes, introduction) {
@@ -1205,29 +1228,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
       }
 
       function isAssessmentNotScheduledForStudent(course, assessment, studentId, settings) {
-        if (!course || !assessment || !studentId || !assessment.term) return false;
-        const context = GradingLogic.resolveUpperSecGradingContext(
-          course,
-          studentId,
-          assessment.term,
-          settings
-        );
-        if (context.status !== 'general-only') return false;
-        const activeCategoryIds = new Set(
-          (Array.isArray(settings && settings.categories) ? settings.categories : [])
-            .filter(category => category && category.active)
-            .map(category => category.id)
-        );
-        if (!activeCategoryIds.has(assessment.categoryId)) return false;
-        const effectiveCategoryIds = new Set(
-          GradingLogic.resolveEffectiveCategoryWeights(
-            course,
-            studentId,
-            assessment.term,
-            settings
-          ).map(item => item.categoryId)
-        );
-        return !effectiveCategoryIds.has(assessment.categoryId);
+        return GradingLogic.isAssessmentNotScheduledForStudent(course, assessment, studentId, settings);
       }
 
       function formatReportScorePresentation(course, assessment, studentId, settings, audience = 'student') {
@@ -1734,7 +1735,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
             appearanceControlElements.note.textContent = systemReducedMotion && systemReducedMotion.matches
               ? 'Die Systemeinstellung reduziert Bewegung; Effekte bleiben ausgeschaltet.'
               : currentAppearance.family === 'classic'
-                ? 'Klassisch bleibt ruhig. Die gewählte Bewegungsstufe gilt für Modern und Aurora.'
+                ? 'Klassisch bleibt ruhig. Die Bedienhilfe für Gutachten kann Aktionen zweimal farbig hervorheben, wenn Bewegung erlaubt ist.'
                 : currentAppearance.motion === 'off'
                   ? 'Ohne Bewegung: Alle Inhalte und Kursinformationen bleiben erreichbar.'
                   : 'Effekte laufen nur kurz nach einer direkten Interaktion.';
@@ -1820,14 +1821,121 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
         let activeGradesheetEditorUnregisters = [];
         let correctionView = null;
         let disposeCorrection = null;
-        function canOpenCorrection(assessment) {
-          const course = state.courses.find(c => c.id === assessment.courseId);
-          return !!course && !course.archivedAt && isWrittenTarget(course, assessment, state.settings);
+        let openingCorrection = false;
+        let pendingTableChanges = 0;
+        function syncCorrectionActions() {
+          for (const button of root.querySelectorAll('[data-correction-id], [data-correction-tab]')) {
+            button.disabled = pendingTableChanges > 0;
+          }
         }
-        function openCorrection(assessmentId) {
-          const assessment = state.assessments.find(a => a.id === assessmentId);
-          if (!assessment || !canOpenCorrection(assessment)) return;
-          return requestGradesheetNavigation('exam', null, { courseId: assessment.courseId, assessmentId, mode: 'course' });
+
+        function canOpenCorrection(assessment) {
+          const course = resolveActiveCourseById(assessment.courseId);
+          return !!course && isWrittenTarget(course, assessment, GradingLogic.getSettingsForCourse(course, state));
+        }
+
+        function correctionActions(section) {
+          return {
+            read: () => state,
+            active: () => dashboardIsAllowed() && currentSection === section && !root.hidden && !pendingGradesheetNavigation,
+            register: editor => dashboardTransition.register(editor),
+            commit: change => commitStateChange(change, { render: false }),
+            print: html => {
+              const report = openReportWindow();
+              if (!report) throw new Error('Bitte das Druckfenster im Browser zulassen.');
+              report.document.open();
+              report.document.write(html);
+              report.document.close();
+              printWhenAssetsReady(report);
+            }
+          };
+        }
+
+        async function openCorrection(trigger, courseId) {
+          if (openingCorrection) return;
+          const actions = correctionActions('gradesheet');
+          const { correctionId: assessmentId, blockId } = trigger.dataset;
+          function currentTarget(dialog = null) {
+            if (pendingTableChanges || !actions.active() || gradesheetView !== 'entry' ||
+                trigger.isConnected === false || currentCourseId !== courseId ||
+                trigger.dataset.correctionId !== assessmentId || root.querySelector('dialog') !== dialog) return null;
+            const assessment = state.assessments.find(a => a.id === assessmentId && a.courseId === courseId);
+            return assessment && canOpenCorrection(assessment) ? assessment : null;
+          }
+          if (disposeCorrection || !currentTarget()) return;
+          openingCorrection = true;
+          try {
+            if (!await dashboardTransition.finishActiveEditors()) return;
+            const assessment = currentTarget();
+            if (disposeCorrection || !assessment) return;
+
+            const workspace = root.querySelector('.gradesheet-workspace');
+            const scrollAreas = '.gradesheet-table-wrapper, .collapsible-content, .gradesheet-assessment-list, .app-main';
+            const positions = Array.from(root.querySelectorAll(scrollAreas), node => [node.scrollLeft, node.scrollTop]);
+            const page = [window.scrollX, window.scrollY];
+            const details = Array.from(workspace.querySelectorAll('details'), node => node.open);
+            const expandedByTerm = new Map();
+            for (const header of workspace.querySelectorAll('.collapsible-header')) {
+              const term = header.getAttribute('aria-controls')?.match(/^gradesheet-term-(.+)$/)?.[1];
+              if (term) expandedByTerm.set(term, header.getAttribute('aria-expanded') === 'true');
+            }
+            const draft = new Map(Array.from(workspace.querySelectorAll('[data-lock-draft]'), field => [field.id, draftValue(field)]));
+            const search = workspace.querySelector('.gradesheet-student-search').value;
+            const dialog = document.createElement('dialog');
+            dialog.className = 'exam-dialog';
+            dialog.setAttribute('aria-labelledby', 'exam-dialog-title');
+            root.appendChild(dialog);
+            let disposeWorkspace;
+            function disposeDialog() {
+              disposeCorrection = null;
+              disposeWorkspace?.();
+              dialog.close?.();
+              dialog.remove();
+            }
+            disposeCorrection = disposeDialog;
+            function restoreDialog() {
+              if (disposeCorrection !== disposeDialog || dialog.isConnected === false || dialog.parentNode !== root ||
+                  manualLock || sessionCoordinator.getStatus() !== 'held' || !actions.active()) return false;
+              if (!currentTarget(dialog)) {
+                back();
+                return false;
+              }
+              dialog.showModal();
+              return true;
+            }
+            const navigate = next => {
+              disposeWorkspace?.();
+              dialog.replaceChildren();
+              disposeWorkspace = renderExamWorkspace(dialog, { ...next, courseId, assessmentId }, {
+                ...actions, embedded: true, navigate, back, restoreDialog
+              });
+              if (dialog.open) dialog.querySelector('h2').focus({ preventScroll: true });
+            };
+            function back() {
+              if (!resolveActiveCourseById(courseId)) {
+                currentCourseId = null;
+                focusTargetHeading = true;
+                render();
+                return;
+              }
+              returningHeader = { blockId, search, draft, expandedByTerm };
+              try { render(); } finally { returningHeader = null; }
+              if (!actions.active()) return;
+              const restored = root.querySelector('.gradesheet-workspace');
+              restored.querySelectorAll('details').forEach((node, i) => { node.open = details[i]; });
+              const button = Array.from(restored.querySelectorAll('[data-correction-id]')).find(node =>
+                node.dataset.correctionId === assessmentId && node.dataset.blockId === blockId);
+              (button || restored.querySelector('.gradesheet-student-search'))?.focus({ preventScroll: true });
+              root.querySelectorAll(scrollAreas).forEach((node, i) => {
+                if (positions[i]) [node.scrollLeft, node.scrollTop] = positions[i];
+              });
+              window.scrollTo?.(...page);
+            }
+            navigate({ mode: assessment.correction ? 'course' : 'setup' });
+            dialog.showModal();
+          } finally {
+            openingCorrection = false;
+          }
         }
         let focusTargetHeading = false;
         let navigationMenuOpen = false;
@@ -1979,7 +2087,11 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
           onReady: function () {
             if (!dashboardIsAllowed()) return;
             const navigation = pendingGradesheetNavigation;
-            if (navigation?.correction) correctionView = navigation.correction;
+            // Während des Editorabschlusses kann eine weitere Tabellenänderung beginnen.
+            if (navigation?.sectionId === 'exam' && pendingTableChanges) {
+              pendingGradesheetNavigation = null;
+              return;
+            }
             if (navigation && Object.prototype.hasOwnProperty.call(navigation, 'courseId')) {
               currentCourseId = navigation.courseId;
             }
@@ -2448,12 +2560,16 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
           return requestGradesheetNavigation('stats', reference);
         }
 
-        function requestGradesheetNavigation(sectionId, statistics = null, correction = null) {
+        function requestGradesheetNavigation(sectionId, statistics = null) {
+          if (sectionId === 'exam' && pendingTableChanges) return Promise.resolve(false);
+          if (disposeCorrection && (currentSection === 'gradesheet' || root.querySelector('.exam-workspace')?.inert)) {
+            return Promise.resolve(false);
+          }
           if (currentSection !== 'gradesheet' && currentSection !== 'exam') {
             setSection(sectionId);
             return;
           }
-          const navigation = { sectionId, statistics, correction };
+          const navigation = { sectionId, statistics };
           pendingGradesheetNavigation = navigation;
           return dashboardTransition.request().then(function (completed) {
             if (!completed && pendingGradesheetNavigation === navigation) pendingGradesheetNavigation = null;
@@ -2471,6 +2587,12 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
           if (currentSection !== 'gradesheet') {
             currentCourseId = nextCourseId;
             gradesheetView = 'entry';
+            if (currentSection === 'exam') {
+              // Keep the correction editor mounted while changing the global course.
+              const select = document.getElementById('current-course-select');
+              if (select) select.value = nextCourseId || '';
+              return Promise.resolve(true);
+            }
             if (currentSection === 'courses') {
               courseEditorOpenForId = null;
               courseEditorActiveTab = 'general';
@@ -3037,7 +3159,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
               { id: "import", label: "Import / Export", icon: 'transfer' }
             ],
             [
-              { id: "exam", label: "Klausurnotenrechner", icon: 'calculator' }
+              { id: "exam", label: "Klausuren & Gutachten", icon: 'calculator' }
             ]
           ];
 
@@ -3045,6 +3167,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
           function makeBtn(entry) {
             const btn = document.createElement('button');
             btn.type = 'button';
+            if (entry.id === 'exam') btn.setAttribute('data-correction-tab', '');
             btn.appendChild(createUiIcon(entry.icon));
             const label = document.createElement('span');
             label.textContent = entry.label;
@@ -5197,18 +5320,28 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
               const restoreBtn = document.createElement("button");
               restoreBtn.type = "button"; restoreBtn.textContent = "Wiederherstellen";
               restoreBtn.addEventListener("click", async function () {
-                if (!window.confirm("Diesen Kurs wieder als aktiven Kurs freigeben? Der bisherige Archivstand bleibt unveränderlich im Archivverlauf erhalten; der aktive Kurs verwendet anschließend die aktuellen Einstellungen.")) return;
                 const courseId = archived.id;
+                const previewEpoch = uiStateEpoch;
                 try {
+                  const base = JSON.stringify(state);
+                  const changes = restoreWithPeriods(JSON.parse(base), courseId);
+                  const introduction = 'Diesen Kurs wieder aktivieren? Der bisherige Archivstand bleibt im Archivverlauf erhalten. Für den aktiven Kurs gelten die aktuellen Einstellungen.';
+                  const accepted = changes.length
+                    ? await confirmPeriodChanges(changes, introduction + '\n\nDiese Leistungen wechseln den Zeitraum. Die Durchschnitte können sich ändern.')
+                    : window.confirm(introduction);
+                  if (!accepted || uiStateEpoch !== previewEpoch) return;
                   await commitStateChange(function (candidate) {
-                    const current = DomainModel.findCourseById(candidate, courseId);
-                    if (!current || !current.archivedAt) throw new Error('Der Archivkurs ist nicht mehr verfügbar.');
-                    DomainModel.restoreCourse(candidate, courseId);
+                    const sameState = JSON.stringify(candidate) === base;
+                    const current = restoreWithPeriods(candidate, courseId);
+                    if (!sameState || JSON.stringify(current) !== JSON.stringify(changes)) {
+                      throw new Error('Der Bestand hat sich geändert. Bitte die Wiederherstellung erneut prüfen.');
+                    }
                   }, { render: false });
+                  if (uiStateEpoch !== previewEpoch) return;
                   currentCourseId = courseId;
                   render();
                 } catch (error) {
-                  if (!isStateCommitAborted(error)) window.alert('Der Kurs konnte nicht wiederhergestellt werden: ' + error.message);
+                  if (uiStateEpoch === previewEpoch && !isStateCommitAborted(error)) window.alert('Der Kurs konnte nicht wiederhergestellt werden: ' + error.message);
                 }
               });
 
@@ -5673,8 +5806,12 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
             : 'Halbjahresnote';
         }
 
-        function listReportedTermsForStudent(course, studentId, assessmentTerms) {
+        function listReportedTermsForStudent(course, studentId, assessmentTerms, currentTerm = null) {
           const terms = new Set((assessmentTerms || []).filter(term => /^\d{4}-H[12]$/.test(String(term || ''))));
+          if (course && !course.archivedAt && GradingLogic.isSchoolYearResultTerm(course, currentTerm) &&
+              GradingLogic.resolveAssessmentTermsForResult(course, currentTerm).some(term => terms.has(term))) {
+            terms.add(currentTerm);
+          }
           for (const result of ((course && course.termResults) || [])) {
             if (result.studentId === studentId && /^\d{4}-H[12]$/.test(String(result.term || ''))) {
               terms.add(result.term);
@@ -5717,7 +5854,15 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
             return GradingLogic.getSettingsForCourse(course, state);
           }
 
-          // Hilfsfunktion: Halbjahr einer Leistung über term/Datum ermitteln
+          function collectStudentReportTerms(course, studentId, assessments, currentTerm = deriveTermFromDateValue(new Date(), course)) {
+            const assessmentTerms = [];
+            for (const asm of assessments) {
+              if (asm.courseId !== course.id || !asm.scores || !asm.scores[studentId]) continue;
+              assessmentTerms.push(getAssessmentTerm(asm, course, deriveTermFromDateValue));
+            }
+            return listReportedTermsForStudent(course, studentId, assessmentTerms, currentTerm);
+          }
+
           // ------------------------------------------------------
           // Abschnitt: PDF-Hilfsfunktionen (Term/Ø-Berechnung)
           // ------------------------------------------------------
@@ -5766,21 +5911,15 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
               const allAssessments = state.assessments || [];
               if (!selectedTerm) {
                 const termAssessmentsMap = new Map();
-                for (const asm of filterPdfOverallAssessments(allAssessments, course)) {
+                const courseAssessments = filterPdfOverallAssessments(allAssessments, course);
+                for (const asm of courseAssessments) {
                   const termValue = getAssessmentTerm(asm, course, deriveTermFromDateValue) || 'no-term';
                   if (!termAssessmentsMap.has(termValue)) termAssessmentsMap.set(termValue, []);
                   termAssessmentsMap.get(termValue).push(asm);
                 }
 
-                if (course.schemaMode === DomainModel.SCHEMA_MODES.UPPERSEC) {
-                  const reportedTerms = listReportedTermsForStudent(
-                    course,
-                    student.id,
-                    Array.from(termAssessmentsMap.keys())
-                  ).filter(term => !selectedTerm || term === selectedTerm);
-                  for (const term of reportedTerms) {
-                    if (!termAssessmentsMap.has(term)) termAssessmentsMap.set(term, []);
-                  }
+                for (const term of collectStudentReportTerms(course, student.id, courseAssessments, currentTermForCourse)) {
+                  if (!termAssessmentsMap.has(term)) termAssessmentsMap.set(term, []);
                 }
 
                 const assessmentsByTerm = [];
@@ -6496,17 +6635,7 @@ ${buildPrintHeaderCss()}
             for (const student of filteredStudents) {
               const courses = getCoursesForMassPrint(student.id, courseFilterId);
               for (const course of courses) {
-                const allAssessments = state.assessments || [];
-                const assessmentTerms = [];
-                for (const asm of allAssessments) {
-                  if (asm.courseId !== course.id) continue;
-                  if (!asm.scores || !asm.scores[student.id]) continue;
-                  const term = asm.term || (asm.date ? deriveTermFromDateValue(new Date(asm.date), course) : null);
-                  if (term && term.match(/^\d{4}-H[12]$/)) {
-                    assessmentTerms.push(term);
-                  }
-                }
-                for (const term of listReportedTermsForStudent(course, student.id, assessmentTerms)) {
+                for (const term of collectStudentReportTerms(course, student.id, state.assessments || [])) {
                   allTermsSet.add(term);
                   if (!termCourses.has(term)) termCourses.set(term, new Map());
                   termCourses.get(term).set(course.id, course);
@@ -6583,15 +6712,9 @@ ${buildPrintHeaderCss()}
                   if (termValue === reportTerm) termAssessmentsMap.get(reportTerm).push(asm);
                 }
 
-                if (course.schemaMode === DomainModel.SCHEMA_MODES.UPPERSEC) {
-                  const reportedTerms = listReportedTermsForStudent(
-                    course,
-                    student.id,
-                    Array.from(termAssessmentsMap.keys())
-                  ).filter(term => !selectedTerm || term === selectedTerm);
-                  for (const term of reportedTerms) {
-                    if (!termAssessmentsMap.has(term)) termAssessmentsMap.set(term, []);
-                  }
+                for (const term of collectStudentReportTerms(course, student.id, resultAssessments, currentTermForCourse)) {
+                  if (selectedTerm && term !== selectedTerm) continue;
+                  if (!termAssessmentsMap.has(term)) termAssessmentsMap.set(term, []);
                 }
 
                 // Verarbeite Leistungen pro Halbjahr
@@ -7152,15 +7275,7 @@ ${buildPrintHeaderCss()}
               const detailTermsSet = new Set();
               const detailTermCourses = new Map();
               const collectTermsForCourse = (course) => {
-                const allAssessments = state.assessments || [];
-                const assessmentTerms = [];
-                for (const asm of allAssessments) {
-                  if (asm.courseId !== course.id) continue;
-                  if (!asm.scores || !asm.scores[student.id]) continue;
-                  const term = asm.term || (asm.date ? deriveTermFromDateValue(new Date(asm.date), course) : null);
-                  if (term && term.match(/^\d{4}-H[12]$/)) assessmentTerms.push(term);
-                }
-                for (const term of listReportedTermsForStudent(course, student.id, assessmentTerms)) {
+                for (const term of collectStudentReportTerms(course, student.id, state.assessments || [])) {
                   detailTermsSet.add(term);
                   if (!detailTermCourses.has(term)) detailTermCourses.set(term, new Map());
                   detailTermCourses.get(term).set(course.id, course);
@@ -7313,13 +7428,9 @@ ${buildPrintHeaderCss()}
                     courseBox.appendChild(asmTableScroll);
                   }
 
-                  const assessmentTerms = allAssessments
-                    .filter(asm => asm.scores && asm.scores[student.id])
-                    .map(asm => asm.term || (asm.date ? deriveTermFromDateValue(new Date(asm.date), course) : null));
-                  const reportedTerms = listReportedTermsForStudent(course, student.id, assessmentTerms)
-                    .filter(term => !selectedDetailTerm || term === selectedDetailTerm);
-
                   if (course.schemaMode === DomainModel.SCHEMA_MODES.UPPERSEC) {
+                    const reportedTerms = collectStudentReportTerms(course, student.id, allAssessments)
+                      .filter(term => !selectedDetailTerm || term === selectedDetailTerm);
                     for (const term of reportedTerms) {
                       const presentation = buildUpperSecContextPresentation(course, student.id, term, state);
                       const resultDiv = document.createElement('div');
@@ -7751,6 +7862,18 @@ ${buildPrintHeaderCss()}
           const gradesheetEditors = [];
           const renderedStudentRows = [];
           let gradesheetStatusControlSequence = 0;
+
+          // Auch nach einem Kurswechsel kann eine ältere Änderung die Tabelle neu aufbauen.
+          async function withTableChange(work) {
+            pendingTableChanges++;
+            try {
+              syncCorrectionActions();
+              return await work();
+            } finally {
+              pendingTableChanges--;
+              syncCorrectionActions();
+            }
+          }
 
           function registerGradesheetEditor(editor) {
             gradesheetEditors.push(editor);
@@ -8501,12 +8624,12 @@ ${buildPrintHeaderCss()}
             );
             if (!ok) return false;
             try {
-              return await persistAssessmentDeletionWithRollback(assessmentId, function (change) {
+              return await withTableChange(() => persistAssessmentDeletionWithRollback(assessmentId, function (change) {
                 return commitStateChange(function (candidate) {
                   requireManagedAssessment(candidate, assessmentId);
                   change(candidate);
                 });
-              });
+              }));
             } catch (error) {
               console.error("Leistung konnte nicht gelöscht werden:", error);
               window.alert(
@@ -8519,9 +8642,97 @@ ${buildPrintHeaderCss()}
           // Zwischenspeicher für erlaubte Halbjahre in Add/Edit-Dialogen (wird nach Term-Ermittlung befüllt)
           let allowedTerms = [];
 
-          function editAssessment(assessment, triggerButton) {
-            assessment = DomainModel.findAssessmentById(state, assessment.id);
-            if (!isAssessmentInManagementScope(assessment)) return;
+          function resolveCandidateAssessmentTerm(input, choices, candidateCourse, candidate, existing = null) {
+            const date = input.date ? parseHalfYearDateValue(input.date) : null;
+            const dateTerm = date ? resolveGradesheetTermFromDateValue(date, candidateCourse, candidate) : null;
+            if (input.incompleteDate || (input.date && !isCanonicalTerm(dateTerm))) {
+              throw Object.assign(new Error('Bitte das Datum prüfen. Das Schuljahr muss mit einer vierstelligen Jahreszahl beginnen. Alternativ das Datum ganz leeren.'), {
+                assessmentField: 'date'
+              });
+            }
+            let term = input.selectedTerm;
+            if (input.automaticAssignment) {
+              // Ohne neues Datum bleibt die gespeicherte Zuordnung auch nach Stichtagsänderungen erhalten.
+              const keepExisting = existing && (!input.date ||
+                (existing.termAssignment === 'auto' && existing.date === input.date && existing.term));
+              term = keepExisting ? existing.term :
+                dateTerm || resolveGradesheetTermFromDateValue(new Date(), candidateCourse, candidate);
+            }
+            if (!isCanonicalTerm(term) || (!input.automaticAssignment && !choices.includes(term))) {
+              throw Object.assign(new Error('Bitte ein gültiges Halbjahr auswählen.'), { assessmentField: 'term' });
+            }
+            return term;
+          }
+
+          function isManagedTerm(term, currentTerm) {
+            return !!term && !!currentTerm && (term === currentTerm || term === computeNextTerm(currentTerm));
+          }
+
+          // Zustimmung gilt nur für das geprüfte Ziel und den aktuellen Bearbeitungszeitraum.
+          function reviewAssessmentPeriod(input, choices, original = null, correctionOnly = false) {
+            function resolve(candidateCourse, candidate, assessment) {
+              if (currentCourseId !== course.id || candidateCourse.id !== course.id ||
+                  (assessment && assessment.courseId !== course.id)) {
+                throw new Error('Der ausgewählte Kurs hat sich geändert. Bitte die Notentabelle erneut öffnen.');
+              }
+              const term = resolveCandidateAssessmentTerm(input, choices, candidateCourse, candidate, assessment);
+              const currentTerm = resolveGradesheetTermFromDateValue(new Date(), candidateCourse, candidate);
+              if (correctionOnly) {
+                if (isAssessmentInManagementScope(assessment, candidate) || assessment.term !== original.term ||
+                    assessment.date !== original.date || assessment.termAssignment !== original.termAssignment) {
+                  throw new Error('Die Zuordnung hat sich geändert. Bitte die Leistung erneut auswählen.');
+                }
+                if (!isManagedTerm(term, currentTerm)) {
+                  throw Object.assign(new Error('Bitte ein Datum im aktuellen oder nächsten Halbjahr eingeben oder das Halbjahr manuell wählen.'), {
+                    assessmentField: input.automaticAssignment ? 'date' : 'term'
+                  });
+                }
+              }
+              return { term, currentTerm };
+            }
+            const preview = resolve(requireActiveCourse(state, course.id), state, original);
+            if (!isManagedTerm(preview.term, preview.currentTerm)) {
+              const label = formatTermLabel(preview.term);
+              if (!window.confirm('Die Leistung „' + input.title + '“ dem Halbjahr ' + label + ' zuordnen?\n\n' +
+                  'Dieses Halbjahr liegt außerhalb des aktuellen und nächsten Halbjahrs. Die Leistung lässt sich dort nicht regulär bearbeiten oder löschen. ' +
+                  'Unter „Leistungen verwalten → Zeitraum korrigieren“ kannst du die Leistung zurückholen.')) return null;
+            }
+            return function (candidateCourse, candidate, assessment = null) {
+              const actual = resolve(candidateCourse, candidate, assessment);
+              if (actual.term !== preview.term || actual.currentTerm !== preview.currentTerm) {
+                throw new Error('Das Halbjahr hat sich geändert. Bitte die Zuordnung erneut prüfen.');
+              }
+              return actual.term;
+            };
+          }
+
+          function bindAssessmentFeedback(dateInput, termSelect, status) {
+            status.id = dateInput.id + '-status';
+            const fields = { date: dateInput, term: termSelect };
+            for (const field of Object.values(fields)) {
+              field.setAttribute('aria-describedby', status.id);
+              field.addEventListener('input', clearFieldError);
+              field.addEventListener('change', clearFieldError);
+            }
+            let invalidField = null;
+            function clearFieldError(event) {
+              if (!invalidField || invalidField !== event.target) return;
+              invalidField.setAttribute('aria-invalid', 'false');
+              status.textContent = '';
+              invalidField = null;
+            }
+            return function (error) {
+              if (invalidField) invalidField.setAttribute('aria-invalid', 'false');
+              invalidField = fields[error?.assessmentField];
+              status.textContent = error ? 'Die Leistung wurde nicht gespeichert. Bitte prüfen und erneut versuchen. ' + error.message : '';
+              if (invalidField) {
+                invalidField.setAttribute('aria-invalid', 'true');
+                invalidField.focus();
+              }
+            };
+          }
+
+          function createAssessmentDialog(heading) {
             const dialog = document.createElement('dialog');
             dialog.className = 'gradesheet-assessment-dialog';
             dialog.setAttribute('data-session-sensitive-overlay', 'true');
@@ -8529,9 +8740,16 @@ ${buildPrintHeaderCss()}
 
             const title = document.createElement("h3");
             title.id = 'gradesheet-assessment-dialog-title';
-            title.textContent = "Leistung bearbeiten";
+            title.textContent = heading;
             title.style.marginTop = "0";
             dialog.appendChild(title);
+            return dialog;
+          }
+
+          function editAssessment(assessment, triggerButton) {
+            assessment = DomainModel.findAssessmentById(state, assessment.id);
+            if (!isAssessmentInManagementScope(assessment)) return;
+            const dialog = createAssessmentDialog('Leistung bearbeiten');
 
             // Kategorie
             const catLabel = document.createElement("label");
@@ -8627,41 +8845,6 @@ ${buildPrintHeaderCss()}
             titleInput.style.marginTop = "0.3rem";
             dialog.appendChild(titleInput);
 
-            // Datum
-            const dateLabel = document.createElement("label");
-            dateLabel.textContent = "Datum:";
-            dateLabel.style.display = "block";
-            dateLabel.style.marginTop = "0.8rem";
-            dateLabel.style.fontWeight = "600";
-            dialog.appendChild(dateLabel);
-
-            const dateInput = document.createElement("input");
-            dateInput.id = 'gradesheet-edit-date';
-            dateLabel.htmlFor = dateInput.id;
-            dateInput.type = "date";
-            dateInput.value = assessment.date || "";
-            dateInput.style.marginTop = "0.3rem";
-            dialog.appendChild(dateInput);
-
-            const termLabel = document.createElement("label");
-            termLabel.textContent = "Halbjahr:";
-            termLabel.style.display = "block";
-            termLabel.style.marginTop = "0.8rem";
-            termLabel.style.fontWeight = "600";
-            dialog.appendChild(termLabel);
-
-            const termSelect = document.createElement('select');
-            termSelect.id = 'gradesheet-edit-term';
-            termLabel.htmlFor = termSelect.id;
-            termSelect.style.width = '100%';
-            termSelect.style.boxSizing = 'border-box';
-            termSelect.style.marginTop = '0.3rem';
-
-            const automaticTermOption = document.createElement('option');
-            automaticTermOption.value = 'auto';
-            automaticTermOption.textContent = 'Automatisch nach Datum';
-            termSelect.appendChild(automaticTermOption);
-
             const allowed = (allowedTerms && allowedTerms.length ? allowedTerms.slice() : []);
             if (allowed.length === 0) {
               const fallbackTerm = deriveTermFromDateValue(new Date(), course);
@@ -8678,18 +8861,14 @@ ${buildPrintHeaderCss()}
             if (currentTermLocal) allPossibleTerms.add(currentTermLocal);
             if (nextTermLocal) allPossibleTerms.add(nextTermLocal);
 
-            const termsArray = Array.from(allPossibleTerms).sort((a, b) => {
+            const termsArray = Array.from(allPossibleTerms).filter(isCanonicalTerm).sort((a, b) => {
               const aNum = parseInt(a.split('-')[0]) * 10 + (a.endsWith('H1') ? 1 : 2);
               const bNum = parseInt(b.split('-')[0]) * 10 + (b.endsWith('H1') ? 1 : 2);
               return aNum - bNum;
             });
 
-            for (const t of termsArray) {
-              const opt = document.createElement('option');
-              const label = formatTermLabel(t, course.schemaMode, currentTermLocal).replace(/^\d{4}-/, '') + (t === currentTermLocal ? ' (aktuell)' : (t === prevTermLocal ? ' (vorher)' : (t === nextTermLocal ? ' (nächstes)' : '')));
-              opt.value = t; opt.textContent = label;
-              termSelect.appendChild(opt);
-            }
+            const { dateInput, termSelect } = appendAssessmentPeriodFields(dialog, 'gradesheet-edit', termsArray);
+            dateInput.value = assessment.date || '';
 
             // Vorauswahl: automatische Ableitung oder vorhandenes manuelles Halbjahr.
             const existingTerm = assessment.term || null;
@@ -8702,8 +8881,6 @@ ${buildPrintHeaderCss()}
             } else {
               termSelect.value = 'auto';
             }
-
-            dialog.appendChild(termSelect);
 
             // Gewicht
             const weightLabel = document.createElement("label");
@@ -8753,19 +8930,8 @@ ${buildPrintHeaderCss()}
             visibleHint.style.color = "var(--text-muted, #777)";
             dialog.appendChild(visibleHint);
 
-            // Buttons
-            const btnRow = document.createElement("div");
-            btnRow.className = 'gradesheet-assessment-dialog-actions';
-
-            const saveBtn = document.createElement("button");
-            saveBtn.textContent = "Speichern";
-            saveBtn.type = "button";
-            const saveStatus = document.createElement('div');
-            saveStatus.setAttribute('role', 'alert');
-            saveStatus.className = 'text-muted';
-            saveStatus.style.marginTop = '0.6rem';
-            saveBtn.addEventListener("click", async function() {
-              if (saveBtn.disabled) return;
+            trackDraftFields([titleInput, dateInput, catSelect, subcatSelect, termSelect, weightInput, visibleCheckbox]);
+            showAssessmentDialog(dialog, triggerButton, titleInput, dateInput, termSelect, async () => {
               const newTitle = titleInput.value.trim();
               if (!newTitle) {
                 window.alert("Bitte eine Bezeichnung eingeben.");
@@ -8784,13 +8950,8 @@ ${buildPrintHeaderCss()}
                 }
               }
 
-              // Term-Auswahl validieren (kein Freitext)
               const selTerm = termSelect.value ? String(termSelect.value).trim() : '';
               const automaticAssignment = selTerm === 'auto';
-              if (!automaticAssignment && (!selTerm || termsArray.indexOf(selTerm) === -1)) {
-                window.alert('Bitte eine gültige Vorauswahl wählen.');
-                return;
-              }
               const newWeight = parseFloat(weightInput.value.replace(",", "."));
               if (!Number.isFinite(newWeight) || newWeight < 0) {
                 window.alert("Das Gewicht muss eine Zahl größer oder gleich 0 sein.");
@@ -8803,58 +8964,102 @@ ${buildPrintHeaderCss()}
                 subcategoryId: newSubcatId,
                 title: newTitle,
                 date: dateInput.value || null,
+                incompleteDate: dateInput.validity?.badInput,
                 selectedTerm: selTerm,
                 automaticAssignment: automaticAssignment,
                 weight: newWeight,
                 visible: visibleCheckbox.checked
               };
+              const checkedTerm = reviewAssessmentPeriod(input, termsArray, requireManagedAssessment(state, assessmentId));
+              if (!checkedTerm) return;
+              await commitStateChange(function (candidate) {
+                const candidateAssessment = requireManagedAssessment(candidate, assessmentId);
+                const candidateCourse = requireActiveCourse(candidate, candidateAssessment.courseId);
+                const candidateCategory = (candidate.settings.categories || []).find(function (item) {
+                  return item.id === input.categoryId && item.active;
+                });
+                if (!candidateCategory) throw new Error('Die ausgewählte Kategorie ist nicht mehr verfügbar.');
+                if (candidateCategory.subcategories && candidateCategory.subcategories.length > 0 &&
+                    !candidateCategory.subcategories.some(function (item) { return item.id === input.subcategoryId; })) {
+                  throw new Error('Die ausgewählte Unterkategorie ist nicht mehr verfügbar.');
+                }
+                const candidateTerm = checkedTerm(candidateCourse, candidate, candidateAssessment);
+                candidateAssessment.categoryId = input.categoryId;
+                candidateAssessment.subcategoryId = input.subcategoryId;
+                candidateAssessment.title = input.title;
+                candidateAssessment.date = input.date;
+                candidateAssessment.term = candidateTerm;
+                candidateAssessment.termAssignment = input.automaticAssignment ? 'auto' : 'manual';
+                candidateAssessment.weight = input.weight;
+                candidateAssessment.visible = input.visible;
+              }, { render: false });
+              return assessmentId;
+            });
+          }
+
+          function appendAssessmentPeriodFields(dialog, prefix, choices) {
+            function appendField(field, id, labelText) {
+              const label = document.createElement('label');
+              label.textContent = labelText;
+              label.style.display = 'block';
+              label.style.marginTop = '0.8rem';
+              label.style.fontWeight = '600';
+              field.id = prefix + '-' + id;
+              label.htmlFor = field.id;
+              field.style.marginTop = '0.3rem';
+              dialog.appendChild(label);
+              dialog.appendChild(field);
+            }
+            const dateInput = document.createElement('input');
+            dateInput.type = 'date';
+            appendField(dateInput, 'date', 'Datum:');
+            const termSelect = document.createElement('select');
+            termSelect.style.width = '100%';
+            termSelect.style.boxSizing = 'border-box';
+            appendField(termSelect, 'term', 'Halbjahr:');
+            for (const term of ['auto', ...choices]) {
+              const option = document.createElement('option');
+              option.value = term;
+              const suffix = term === currentTermLocal ? ' (aktuell)' :
+                term === prevTermLocal ? ' (vorher)' : term === nextTermLocal ? ' (nächstes)' : '';
+              option.textContent = term === 'auto' ? 'Automatisch nach Datum' : formatTermLabel(term) + suffix;
+              termSelect.appendChild(option);
+            }
+            return { dateInput, termSelect };
+          }
+
+          function showAssessmentDialog(dialog, triggerButton, initialFocus, dateInput, termSelect, save, assessmentSelect = null) {
+            const btnRow = document.createElement("div");
+            btnRow.className = 'gradesheet-assessment-dialog-actions';
+            const saveStatus = document.createElement('div');
+            saveStatus.setAttribute('role', 'alert');
+            saveStatus.className = 'text-muted';
+            saveStatus.style.marginTop = '0.6rem';
+            const showSaveError = bindAssessmentFeedback(dateInput, termSelect, saveStatus);
+            assessmentSelect?.addEventListener('change', () => showSaveError());
+            const saveBtn = actionButton('Speichern', () => withTableChange(async () => {
+              if (saveBtn.disabled) return;
               saveBtn.disabled = true;
               cancelBtn.disabled = true;
-              saveStatus.textContent = '';
+              showSaveError();
               try {
-                await commitStateChange(function (candidate) {
-                  const candidateAssessment = requireManagedAssessment(candidate, assessmentId);
-                  const candidateCourse = requireActiveCourse(candidate, candidateAssessment.courseId);
-                  const candidateCategory = (candidate.settings.categories || []).find(function (item) {
-                    return item.id === input.categoryId && item.active;
-                  });
-                  if (!candidateCategory) throw new Error('Die ausgewählte Kategorie ist nicht mehr verfügbar.');
-                  if (candidateCategory.subcategories && candidateCategory.subcategories.length > 0 &&
-                      !candidateCategory.subcategories.some(function (item) { return item.id === input.subcategoryId; })) {
-                    throw new Error('Die ausgewählte Unterkategorie ist nicht mehr verfügbar.');
-                  }
-                  let candidateTerm = input.selectedTerm;
-                  if (input.automaticAssignment) {
-                    const changed = candidateAssessment.termAssignment !== 'auto' ||
-                      candidateAssessment.date !== input.date || !candidateAssessment.term;
-                    candidateTerm = input.date && changed
-                      ? GradingLogic.resolveAssessmentTermFromDateValue(parseHalfYearDateValue(input.date), candidateCourse, candidate.settings)
-                      : candidateAssessment.term;
-                  }
-                  if (!candidateTerm) throw new Error('Das Halbjahr konnte nicht bestimmt werden.');
-                  candidateAssessment.categoryId = input.categoryId;
-                  candidateAssessment.subcategoryId = input.subcategoryId;
-                  candidateAssessment.title = input.title;
-                  candidateAssessment.date = input.date;
-                  candidateAssessment.term = candidateTerm;
-                  candidateAssessment.termAssignment = input.automaticAssignment ? 'auto' : 'manual';
-                  candidateAssessment.weight = input.weight;
-                  candidateAssessment.visible = input.visible;
-                }, { render: false });
+                const assessmentId = await save();
+                if (!assessmentId || !dialog.parentNode) return;
                 render();
                 const replacement = Array.from(document.querySelectorAll('.gradesheet-assessment-action'))
                   .find(button => button.dataset.editAssessmentId === assessmentId);
                 const management = replacement?.closest('details') ||
                   document.querySelector('.gradesheet-assessment-management');
-                if (replacement && management) management.open = true;
-                closeDialog(replacement || management?.querySelector('summary'));
+                if (management) management.open = true;
+                closeDialog(replacement || management?.querySelectorAll('.gradesheet-correct-period')[0] ||
+                  management?.querySelectorAll('summary')[0]);
               } catch (error) {
-                saveStatus.textContent = 'Die Leistung wurde nicht gespeichert. Bitte prüfen und erneut versuchen. ' + error.message;
+                showSaveError(error);
               } finally {
                 saveBtn.disabled = false;
                 cancelBtn.disabled = false;
               }
-            });
+            }));
 
             const cancelBtn = document.createElement("button");
             cancelBtn.textContent = "Abbrechen";
@@ -8874,11 +9079,66 @@ ${buildPrintHeaderCss()}
             btnRow.appendChild(saveBtn);
             dialog.appendChild(btnRow);
             dialog.appendChild(saveStatus);
-            trackDraftFields([titleInput, dateInput, catSelect, subcatSelect, termSelect, weightInput, visibleCheckbox]);
 
             document.body.appendChild(dialog);
             dialog.showModal();
-            titleInput.focus();
+            initialFocus.focus();
+          }
+
+          function correctAssessmentPeriod(triggerButton) {
+            const active = DomainModel.findCourseById(state, course.id);
+            if (currentCourseId !== course.id || !active || active.archivedAt) return;
+            const outside = DomainModel.listAssessmentsForCourse(state, course.id)
+              .filter(item => !isAssessmentInManagementScope(item));
+            if (!outside.length) return;
+            const dialog = createAssessmentDialog('Zeitraum korrigieren');
+            const hint = document.createElement('p');
+            hint.textContent = 'Korrigiere das Datum oder wähle das aktuelle oder nächste Halbjahr. Noten und Gutachten bleiben erhalten.';
+            dialog.appendChild(hint);
+            const label = document.createElement('label');
+            label.textContent = 'Leistung außerhalb des Bearbeitungszeitraums';
+            const select = document.createElement('select');
+            select.id = 'gradesheet-period-assessment';
+            label.htmlFor = select.id;
+            select.style.width = '100%';
+            for (const item of outside) {
+              const option = document.createElement('option');
+              option.value = item.id;
+              option.textContent = [item.title || 'Leistung', item.date, formatTermLabel(getTermValue(item, null))]
+                .filter(Boolean).join(' · ');
+              select.appendChild(option);
+            }
+            dialog.appendChild(label);
+            dialog.appendChild(select);
+            const choices = [currentTermLocal, nextTermLocal].filter(isCanonicalTerm);
+            const { dateInput, termSelect } = appendAssessmentPeriodFields(dialog, 'gradesheet-period', choices);
+            const selected = () => outside.find(item => item.id === select.value);
+            function loadPeriod() {
+              dateInput.value = selected()?.date || '';
+              termSelect.value = 'auto';
+              trackDraftFields([dateInput, termSelect]);
+            }
+            select.addEventListener('change', loadPeriod);
+            loadPeriod();
+            showAssessmentDialog(dialog, triggerButton, outside.length > 1 ? select : dateInput, dateInput, termSelect, async () => {
+              const original = selected();
+              if (!original) throw new Error('Bitte eine Leistung auswählen.');
+              const input = {
+                date: dateInput.value || null,
+                incompleteDate: dateInput.validity?.badInput,
+                selectedTerm: termSelect.value,
+                automaticAssignment: termSelect.value === 'auto'
+              };
+              const checkedTerm = reviewAssessmentPeriod(input, choices, original, true);
+              await commitStateChange(function (candidate) {
+                const item = requireAssessment(candidate, original.id);
+                const candidateCourse = requireActiveCourse(candidate, course.id);
+                item.term = checkedTerm(candidateCourse, candidate, item);
+                item.date = input.date;
+                item.termAssignment = input.automaticAssignment ? 'auto' : 'manual';
+              }, { render: false });
+              return original.id;
+            }, select);
           }
 
           // Kein Kurs gewählt?
@@ -9000,7 +9260,7 @@ ${buildPrintHeaderCss()}
             if (!candidateCourse || candidateCourse.archivedAt) return false;
             const currentTerm = resolveGradesheetTermFromDateValue(new Date(), candidateCourse, candidateState);
             const assessmentTerm = getTermValue(assessment, null, candidateCourse, candidateState);
-            return !!currentTerm && (assessmentTerm === currentTerm || assessmentTerm === computeNextTerm(currentTerm));
+            return isManagedTerm(assessmentTerm, currentTerm);
           }
 
           function requireManagedAssessment(candidate, assessmentId) {
@@ -9028,11 +9288,10 @@ ${buildPrintHeaderCss()}
 
           function buildAllowedTerms(curr, prev, next, assessmentsList) {
             const set = new Set();
-            const add = (t) => { if (t) set.add(t); };
+            const add = (t) => { if (isCanonicalTerm(t)) set.add(t); };
             add(curr); add(prev); add(next);
             (assessmentsList || []).forEach(a => {
-              const t = getTermValue(a, null);
-              if (t) set.add(t);
+              add(getTermValue(a, null));
             });
             if (set.size === 0) {
               add(deriveTermFromDateValue(new Date(), course));
@@ -9215,9 +9474,12 @@ ${buildPrintHeaderCss()}
             });
           }
 
-          async function saveOrder(nextMode, move = null) {
+          function saveOrder(nextMode, move = null) {
             orderSelect.value = mode;
             if (savingOrder || (!move && nextMode === mode)) return;
+            return withTableChange(() => applyOrder(nextMode, move));
+          }
+          async function applyOrder(nextMode, move) {
             savingOrder = true;
             const previousFocus = document.activeElement;
             try {
@@ -9623,12 +9885,12 @@ ${buildPrintHeaderCss()}
           subcatSelect.appendChild(subcatPlaceholder);
 
           // Event listener um Unterkategorie-Dropdown zu aktualisieren
-          catSelect.addEventListener("change", function() {
+          function updateSubcategories() {
             while (subcatSelect.children.length > 1) {
               subcatSelect.removeChild(subcatSelect.lastChild);
             }
 
-            const selectedCatId = this.value;
+            const selectedCatId = catSelect.value;
             if (!selectedCatId) {
               subcategoryField.style.display = "none";
               return;
@@ -9651,7 +9913,8 @@ ${buildPrintHeaderCss()}
               subcategoryField.style.display = "none";
               subcatSelect.value = "";
             }
-          });
+          }
+          catSelect.addEventListener('change', updateSubcategories);
 
           const titleInput = document.createElement("input");
           titleInput.type = "text";
@@ -9676,7 +9939,7 @@ ${buildPrintHeaderCss()}
           const termOpts = (allowedTerms && allowedTerms.length ? allowedTerms.slice() : []);
           if (termOpts.length === 0) {
             const fallbackTerm = deriveTermFromDateValue(new Date(), course);
-            if (fallbackTerm) termOpts.push(fallbackTerm);
+            if (isCanonicalTerm(fallbackTerm)) termOpts.push(fallbackTerm);
           }
 
           function updateTermOptions() {
@@ -9685,7 +9948,7 @@ ${buildPrintHeaderCss()}
             if (dateInput.value) {
               const calculatedDate = parseHalfYearDateValue(dateInput.value);
               const calculatedTerm = calculatedDate ? deriveTermFromDateValue(calculatedDate, course) : null;
-              if (calculatedTerm) {
+              if (isCanonicalTerm(calculatedTerm)) {
                 // Füge den berechneten Term zu den Optionen hinzu, falls nicht vorhanden
                 if (!termOpts.includes(calculatedTerm)) {
                   termOpts.push(calculatedTerm);
@@ -9763,8 +10026,9 @@ ${buildPrintHeaderCss()}
           const addStatus = document.createElement('div');
           addStatus.setAttribute('role', 'alert');
           addStatus.className = 'text-muted';
+          const showAddError = bindAssessmentFeedback(dateInput, termSelect, addStatus);
 
-          addBtn.addEventListener("click", async function () {
+          addBtn.addEventListener("click", () => withTableChange(async () => {
             if (addBtn.disabled) return;
             const catId = catSelect.value;
             const subcatId = subcatSelect.value || null;
@@ -9799,37 +10063,23 @@ ${buildPrintHeaderCss()}
               return;
             }
 
-            if (!selTerm) {
-              window.alert('Bitte ein Halbjahr auswählen.');
-              return;
-            }
-            if (!automaticAssignment && termOpts.indexOf(selTerm) === -1) {
-              window.alert('Bitte eine gültige Halbjahresauswahl verwenden.');
-              return;
-            }
-            const assignmentDate = dateInput.value ? parseHalfYearDateValue(dateInput.value) : new Date();
-            const resolvedTerm = automaticAssignment
-              ? deriveTermFromDateValue(assignmentDate, course)
-              : selTerm;
-            if (!resolvedTerm) {
-              window.alert('Das Halbjahr konnte nicht automatisch bestimmt werden.');
-              return;
-            }
-
             const courseId = course.id;
             const input = {
               categoryId: catId,
               subcategoryId: subcatId,
               title: label,
               date: dateInput.value || null,
+              incompleteDate: dateInput.validity?.badInput,
               selectedTerm: selTerm,
               automaticAssignment: automaticAssignment,
               weight: weightVal,
               visible: visibleCheckbox.checked
             };
             addBtn.disabled = true;
-            addStatus.textContent = '';
+            showAddError();
             try {
+              const checkedTerm = reviewAssessmentPeriod(input, termOpts);
+              if (!checkedTerm) return;
               await commitStateChange(function (candidate) {
                 const candidateCourse = requireActiveCourse(candidate, courseId);
                 const candidateCategory = (candidate.settings.categories || []).find(function (item) {
@@ -9840,11 +10090,7 @@ ${buildPrintHeaderCss()}
                     !candidateCategory.subcategories.some(function (item) { return item.id === input.subcategoryId; })) {
                   throw new Error('Die ausgewählte Unterkategorie ist nicht mehr verfügbar.');
                 }
-                const candidateDate = input.date ? parseHalfYearDateValue(input.date) : new Date();
-                const candidateTerm = input.automaticAssignment
-                  ? GradingLogic.resolveAssessmentTermFromDateValue(candidateDate, candidateCourse, candidate.settings)
-                  : input.selectedTerm;
-                if (!candidateTerm) throw new Error('Das Halbjahr konnte nicht bestimmt werden.');
+                const candidateTerm = checkedTerm(candidateCourse, candidate);
                 const created = DomainModel.createAssessment({
                   courseId: candidateCourse.id,
                   categoryId: input.categoryId,
@@ -9868,11 +10114,11 @@ ${buildPrintHeaderCss()}
               if (dateInput.value) updateTermOptions();
               render();
             } catch (error) {
-              addStatus.textContent = 'Die Leistung wurde nicht gespeichert. Bitte prüfen und erneut versuchen. ' + error.message;
+              showAddError(error);
             } finally {
               addBtn.disabled = false;
             }
-          });
+          }));
 
           const categoryField = document.createElement('div');
           categoryField.className = 'gradesheet-create-field';
@@ -9927,6 +10173,14 @@ ${buildPrintHeaderCss()}
 
           newAsmBox.appendChild(formRow);
           trackDraftFields([titleInput, dateInput, catSelect, subcatSelect, termSelect, weightInput, visibleCheckbox]);
+          if (restore?.draft) {
+            for (const field of [titleInput, dateInput, catSelect, weightInput]) field.value = restore.draft.get(field.id);
+            updateSubcategories();
+            updateTermOptions();
+            subcatSelect.value = restore.draft.get(subcatSelect.id);
+            termSelect.value = restore.draft.get(termSelect.id);
+            visibleCheckbox.checked = restore.draft.get(visibleCheckbox.id);
+          }
           assessmentManagement.appendChild(newAsmBox);
 
           if (directAssessmentCreateButton) {
@@ -9970,6 +10224,17 @@ ${buildPrintHeaderCss()}
               assessmentList.appendChild(assessmentRow);
             }
             assessmentManagement.appendChild(assessmentList);
+          }
+          if (!course.archivedAt && managedAssessments.length < assessmentsAll.length) {
+            const periodGroup = document.createElement('div');
+            periodGroup.className = 'gradesheet-assessment-list';
+            const heading = document.createElement('h3');
+            heading.textContent = 'Leistungen aus anderen Halbjahren (' + (assessmentsAll.length - managedAssessments.length) + ')';
+            periodGroup.appendChild(heading);
+            const correct = actionButton('Zeitraum korrigieren', () => correctAssessmentPeriod(correct));
+            correct.className = 'gradesheet-correct-period';
+            periodGroup.appendChild(correct);
+            assessmentManagement.appendChild(periodGroup);
           }
           gradesheetHeader.appendChild(assessmentManagement);
 
@@ -10206,9 +10471,12 @@ ${buildPrintHeaderCss()}
 
           function appendCorrectionAction(parent, assessment) {
             if (typeof canOpenCorrection !== 'function' || !canOpenCorrection(assessment)) return;
-            const button = actionButton('Korrigieren', () => openCorrection(assessment.id));
+            const button = actionButton('Gutachten', () => openCorrection(button, assessment.courseId));
             button.className = 'gradesheet-assessment-action';
-            button.setAttribute('aria-label', (assessment.title || 'Leistung') + ' korrigieren');
+            button.dataset.correctionId = assessment.id;
+            button.dataset.blockId = parent.dataset.blockId || 'management';
+            button.setAttribute('aria-label', 'Gutachten für ' + (assessment.title || 'Leistung'));
+            button.setAttribute('aria-haspopup', 'dialog');
             parent.appendChild(button);
           }
 
@@ -10389,7 +10657,7 @@ ${buildPrintHeaderCss()}
             const collapsedFlag = persistCollapse
               ? (isPrev ? !!course._prevCollapsed : !!course._currCollapsed)
               : false;
-            const isOpen = !collapsedFlag || restore?.blockId === termKeyRaw;
+            const isOpen = restore?.blockId === termKeyRaw || (restore?.expandedByTerm?.get(termKeyRaw) ?? !collapsedFlag);
             header.className = 'collapsible-header' + (isOpen ? '' : ' collapsed');
             header.setAttribute('aria-expanded', String(isOpen));
 
@@ -14875,11 +15143,13 @@ ${buildPrintHeaderCss()}
             parsedState = archiveImport.state;
             validateRawTermResults(parsedState);
             validateRawUpperSecContexts(parsedState);
-            validateImportedState(parsedState);
             function prepareIncomingState(currentState) {
               const raw = JSON.parse(JSON.stringify(parsedState));
               supplementMissingImportPeriods(raw, currentState);
-              return DomainModel.ensureStateShape(raw);
+              validateImportedState(raw);
+              const migrated = DomainModel.ensureStateShape(raw);
+              assertImportPreserved(parsedState, migrated);
+              return migrated;
             }
             const incoming = prepareIncomingState(state);
             validateImportedState(incoming);
@@ -15147,12 +15417,12 @@ ${buildPrintHeaderCss()}
               legacyFormulaHint.style.display = prepared.legacyFormulaProtectionHint ? "block" : "none";
             }
             let {
-              importCandidate,
               transferHeader,
               errors,
               createdCourses,
               createdStudents,
               createdEnrollments,
+              writtenExamChanges,
               skippedStartLines,
               legacyFormulaProtectionHint
             } = prepared;
@@ -15162,11 +15432,12 @@ ${buildPrintHeaderCss()}
               let summary = "CSV-Import abgeschlossen:\n" +
                 "Neue Kurse: " + createdCourses + "\n" +
                 "Neue Schüler:innen: " + createdStudents + "\n" +
-                "Anmeldungen (Kurszuordnungen): " + createdEnrollments;
+                "Anmeldungen (Kurszuordnungen): " + createdEnrollments + "\n" +
+                "Geänderte Q4-Kennzeichen: " + writtenExamChanges.length;
               if (transferHeader.columnCount === 8) {
                 summary += "\nHinweis: Keine Sek-II-Angaben übertragen; bei vorhandenen Zielkursen wurde der bestehende Kurskontext beibehalten, neue Kurse wurden als Sek I angelegt.";
               }
-              if (outcome === 'skipped') {
+              if (outcome === 'skipped' || (outcome === 'success' && skippedStartLines.length > 0)) {
                 summary += "\nHinweis: Fehlerhafte Zeilen wurden übersprungen (" + skippedStartLines.length + ").";
               } else if (outcome === 'accepted') {
                 summary += "\nWarnung: Fehlerhafte Zeilen wurden übernommen (" + errors.length + ").";
@@ -15187,33 +15458,39 @@ ${buildPrintHeaderCss()}
               return error;
             }
 
-            async function commitCsvOutcome(outcome, expectedEpoch = previewEpoch) {
+            const replayExcludedStartLines = [...new Set(excludeStartLines.concat(
+              prepared.errors.filter(issue => !isFatalCsvImportIssue(issue)).map(issue => issue.line)
+            ))];
+            function previewBaseChanged() {
+              return state !== previewStateReference || JSON.stringify(state) !== previewStateContent;
+            }
+            function replayWithoutWarnings(base) {
+              const replay = CsvImportOrchestrator.prepareCsvImport(csvText, base, { excludeStartLines: replayExcludedStartLines });
+              if (replay.errorMessage || replay.errors.length > 0) throw createCsvRefreshError(replayExcludedStartLines);
+              return replay;
+            }
+
+            async function commitCsvOutcome(outcome, expectedEpoch = previewEpoch, confirmedChanges = []) {
               if (uiStateEpoch !== expectedEpoch) throw createStateCommitAbortedError();
               let actualPrepared = null;
               const noValidRows = { code: 'CSV_NO_VALID_ROWS' };
               try {
                 await commitStateChange(function (currentCandidate) {
                   if (uiStateEpoch !== expectedEpoch) throw createStateCommitAbortedError();
-                  if ((requireFreshDecision || prepared.errors.length > 0) &&
-                      (state !== previewStateReference || JSON.stringify(state) !== previewStateContent)) {
-                    throw createCsvRefreshError(excludeStartLines);
+                  const refreshLines = outcome === 'skipped' && confirmedChanges.length ? replayExcludedStartLines : excludeStartLines;
+                  if ((requireFreshDecision || prepared.errors.length || confirmedChanges.length) && previewBaseChanged()) {
+                    throw createCsvRefreshError(refreshLines);
                   }
                   const currentPreview = CsvImportOrchestrator.prepareCsvImport(csvText, currentCandidate, { excludeStartLines });
                   if (currentPreview.errorMessage ||
                       JSON.stringify(currentPreview.errors) !== JSON.stringify(prepared.errors)) {
-                    throw createCsvRefreshError(excludeStartLines);
+                    throw createCsvRefreshError(refreshLines);
                   }
                   if (currentPreview.errors.some(isFatalCsvImportIssue)) throw createCsvRefreshError(excludeStartLines);
                   if (outcome === 'success' && currentPreview.errors.length > 0) throw createCsvRefreshError(excludeStartLines);
-                  const replayExcludedStartLines = outcome === 'skipped'
-                    ? [...new Set(excludeStartLines.concat(prepared.errors.filter(issue => !isFatalCsvImportIssue(issue)).map(issue => issue.line)))]
-                    : excludeStartLines;
-                  actualPrepared = outcome === 'skipped'
-                    ? CsvImportOrchestrator.prepareCsvImport(csvText, currentCandidate, { excludeStartLines: replayExcludedStartLines })
-                    : currentPreview;
-                  if (actualPrepared.errorMessage || actualPrepared.errors.some(isFatalCsvImportIssue) ||
-                      (outcome === 'skipped' && actualPrepared.errors.length > 0)) {
-                    throw createCsvRefreshError(replayExcludedStartLines);
+                  actualPrepared = outcome === 'skipped' ? replayWithoutWarnings(currentCandidate) : currentPreview;
+                  if (JSON.stringify(actualPrepared.writtenExamChanges) !== JSON.stringify(confirmedChanges)) {
+                    throw createCsvRefreshError(outcome === 'skipped' ? replayExcludedStartLines : excludeStartLines);
                   }
                   if (outcome === 'skipped' && actualPrepared.appliedStartLines.length === 0) throw noValidRows;
                   const actualCandidate = DomainModel.ensureStateShape(JSON.parse(JSON.stringify(actualPrepared.importCandidate)));
@@ -15229,11 +15506,112 @@ ${buildPrintHeaderCss()}
               createdCourses = actualPrepared.createdCourses;
               createdStudents = actualPrepared.createdStudents;
               createdEnrollments = actualPrepared.createdEnrollments;
+              writtenExamChanges = actualPrepared.writtenExamChanges;
               skippedStartLines = actualPrepared.skippedStartLines;
               legacyFormulaProtectionHint = actualPrepared.legacyFormulaProtectionHint;
               currentCourseId = DomainModel.listActiveCourses(state)[0]?.id || null;
               render();
               return { noValidRows: false };
+            }
+
+            // Die Warnentscheidung bestimmt, welche Zeilen überhaupt zur Q4-Vorschau gehören.
+            function showCsvConfirmationIfNeeded(outcome) {
+              if (outcome !== 'success' && previewBaseChanged()) throw createCsvRefreshError(excludeStartLines);
+              const preview = outcome === 'skipped' ? replayWithoutWarnings(state) : prepared;
+              const changes = preview.writtenExamChanges;
+              if (!changes.length && !(requireFreshDecision && outcome === 'success')) return false;
+
+              const dialog = document.createElement('dialog');
+              dialog.className = 'gradesheet-preview';
+              dialog.style.width = 'min(38rem, calc(100% - 1rem))';
+              const title = document.createElement('h3');
+              title.id = 'csv-confirmation-title';
+              title.textContent = changes.length
+                ? 'CSV-Import · 3. Prüfungsfach in Q4 schriftlich?'
+                : 'CSV-Vorschau nach Neuberechnung';
+              dialog.setAttribute?.('aria-labelledby', title.id);
+              dialog.appendChild(title);
+              const info = document.createElement('p');
+              info.textContent = changes.length
+                ? 'Prüfe die Änderungen vor dem Import. Ob vorgesehene Klausuren in die Note einfließen, hängt von den aktiven Kategorien und der Kursgewichtung ab. Vorhandene Noten bleiben gespeichert. Abbrechen verwirft den gesamten Import.'
+                : 'Diese Datei wurde nach der letzten Entscheidung neu berechnet und enthält jetzt keine Warnungen. Prüfe die neue Vorschau und bestätige den Import erneut.';
+              dialog.appendChild(info);
+              if (changes.length) {
+                const list = document.createElement('ul');
+                list.style.maxHeight = '40vh';
+                list.style.overflow = 'auto';
+                list.tabIndex = 0;
+                const labelsByCourse = new Map();
+                const people = new Map(preview.importCandidate.students.map(person => [person.id, person]));
+                for (const change of changes) {
+                  const course = DomainModel.findCourseById(preview.importCandidate, change.courseId);
+                  if (!labelsByCourse.has(course.id)) {
+                    labelsByCourse.set(course.id, personLabels(course.enrollments.map(entry => people.get(entry.studentId))));
+                  }
+                  const label = labelsByCourse.get(course.id).get(change.studentId);
+                  const item = document.createElement('li');
+                  item.textContent = label + ' · ' + course.name +
+                    (course.classLabel ? ' (' + course.classLabel + ')' : '') +
+                    (change.to ? ' · Nein → Ja. Schriftliche Leistungen sind in Q4 vorgesehen.'
+                      : ' · Ja → Nein. Schriftliche Leistungen sind in Q4 nicht vorgesehen.');
+                  list.appendChild(item);
+                }
+                dialog.appendChild(list);
+              }
+              const counts = document.createElement('p');
+              counts.textContent = 'Neue Kurse: ' + preview.createdCourses + ', neue Schüler:innen: ' + preview.createdStudents +
+                ', Anmeldungen: ' + preview.createdEnrollments + '.';
+              dialog.appendChild(counts);
+              const applyButton = document.createElement('button');
+              applyButton.type = 'button';
+              applyButton.textContent = changes.length ? 'Änderungen übernehmen' : 'CSV-Vorschau übernehmen';
+              const cancelButton = document.createElement('button');
+              cancelButton.type = 'button';
+              cancelButton.textContent = changes.length ? 'Abbrechen' : 'Schließen';
+              let settled = false;
+              function closePreview() {
+                if (settled) return;
+                settled = true;
+                if (dialog.open) dialog.close?.();
+                document.body.removeChild(dialog);
+              }
+              dialog.__closeForSessionLock = closePreview;
+              applyButton.addEventListener('click', async function () {
+                if (settled || applyButton.disabled) return;
+                applyButton.disabled = true;
+                cancelButton.disabled = true;
+                try {
+                  await commitCsvOutcome(outcome, previewEpoch, changes);
+                  closePreview();
+                  if (uiStateEpoch === previewEpoch) window.alert(formatCsvImportSummary(outcome));
+                } catch (error) {
+                  if (isStateCommitAborted(error) || uiStateEpoch !== previewEpoch) {
+                    closePreview();
+                    return;
+                  }
+                  if (error && error.code === 'CSV_PREVIEW_STALE') {
+                    closePreview();
+                    importCsvText(csvText, { requireFreshDecision: true, excludeStartLines: error.excludeStartLines });
+                    return;
+                  }
+                  applyButton.disabled = false;
+                  cancelButton.disabled = false;
+                  window.alert('CSV-Import konnte nicht gespeichert werden. Der bisherige Datenbestand bleibt erhalten. ' + error.message);
+                }
+              });
+              function cancelPreview() {
+                if (settled || cancelButton.disabled) return;
+                closePreview();
+                if (uiStateEpoch === previewEpoch) window.alert('Import abgebrochen. Keine Änderungen wurden übernommen.');
+              }
+              cancelButton.addEventListener('click', cancelPreview);
+              dialog.addEventListener('cancel', event => { event.preventDefault(); cancelPreview(); });
+              dialog.appendChild(cancelButton);
+              dialog.appendChild(applyButton);
+              document.body.appendChild(dialog);
+              if (dialog.showModal) dialog.showModal();
+              else dialog.open = true;
+              return true;
             }
 
             // Prüfen auf fatale Fehler (z. B. zu wenige Spalten oder ungültiges Geburtsdatum)
@@ -15461,6 +15839,10 @@ ${buildPrintHeaderCss()}
                     return;
                   }
                   try {
+                    if (showCsvConfirmationIfNeeded('skipped')) {
+                      settleStaleDecision();
+                      return;
+                    }
                     const result = await commitCsvOutcome('skipped', decisionEpoch);
                     decisionState = 'settled';
                     try { document.body.removeChild(overlay); } catch (e) {}
@@ -15470,7 +15852,7 @@ ${buildPrintHeaderCss()}
                         : formatCsvImportSummary('skipped'));
                     } catch (e) {}
                   } catch (ex) {
-                    if (ex && ex.code === 'CSV_PREVIEW_STALE') {
+                    if (uiStateEpoch === decisionEpoch && ex && ex.code === 'CSV_PREVIEW_STALE') {
                       settleStaleDecision();
                       importCsvText(csvText, { requireFreshDecision: true, excludeStartLines: ex.excludeStartLines });
                       return;
@@ -15495,12 +15877,16 @@ ${buildPrintHeaderCss()}
                     return;
                   }
                   try {
+                    if (showCsvConfirmationIfNeeded('accepted')) {
+                      settleStaleDecision();
+                      return;
+                    }
                     await commitCsvOutcome('accepted', decisionEpoch);
                     decisionState = 'settled';
                     try { document.body.removeChild(overlay); } catch (e) {}
                     try { window.alert(formatCsvImportSummary('accepted')); } catch (e) {}
                   } catch (ex) {
-                    if (ex && ex.code === 'CSV_PREVIEW_STALE') {
+                    if (uiStateEpoch === decisionEpoch && ex && ex.code === 'CSV_PREVIEW_STALE') {
                       settleStaleDecision();
                       importCsvText(csvText, { requireFreshDecision: true, excludeStartLines: ex.excludeStartLines });
                       return;
@@ -15622,79 +16008,13 @@ ${buildPrintHeaderCss()}
                 try { window.alert('CSV-Import abgebrochen: Der Fehlerdialog konnte nicht angezeigt werden.'); } catch (e) {}
                 console.warn('CSV-Import-Fehlerdialog konnte nicht angezeigt werden. Anzahl:', errors.length);
               }
-            } else if (requireFreshDecision) {
-              const overlay = document.createElement('div');
-              overlay.style.position = 'fixed';
-              overlay.style.inset = '0';
-              overlay.style.background = 'rgba(0,0,0,0.45)';
-              overlay.style.display = 'flex';
-              overlay.style.alignItems = 'center';
-              overlay.style.justifyContent = 'center';
-              overlay.style.zIndex = '100200';
-              const dialog = document.createElement('div');
-              dialog.style.background = 'var(--bg-card, #fff)';
-              dialog.style.padding = '1rem';
-              dialog.style.borderRadius = '8px';
-              dialog.style.maxWidth = '92%';
-              const title = document.createElement('h3');
-              title.textContent = 'CSV-Vorschau nach Neuberechnung';
-              dialog.appendChild(title);
-              const info = document.createElement('p');
-              info.textContent = 'Diese Datei wurde nach der letzten Entscheidung neu berechnet und enthält jetzt keine Warnungen. Prüfe die neue Vorschau und bestätige den Import erneut.';
-              dialog.appendChild(info);
-              const counts = document.createElement('p');
-              counts.textContent = 'Neue Kurse: ' + createdCourses + ', neue Schüler:innen: ' + createdStudents +
-                ', Anmeldungen: ' + createdEnrollments + '.';
-              dialog.appendChild(counts);
-              const applyButton = document.createElement('button');
-              applyButton.type = 'button';
-              applyButton.textContent = 'CSV-Vorschau übernehmen';
-              const cancelButton = document.createElement('button');
-              cancelButton.type = 'button';
-              cancelButton.textContent = 'Schließen';
-              let settled = false;
-              applyButton.addEventListener('click', async function () {
-                if (settled) return;
-                applyButton.disabled = true;
-                cancelButton.disabled = true;
-                try {
-                  await commitCsvOutcome('success', previewEpoch);
-                  settled = true;
-                  try { document.body.removeChild(overlay); } catch (e) {}
-                  window.alert(formatCsvImportSummary('success'));
-                } catch (error) {
-                  if (error && error.code === 'CSV_PREVIEW_STALE') {
-                    settled = true;
-                    try { document.body.removeChild(overlay); } catch (e) {}
-                    importCsvText(csvText, { requireFreshDecision: true, excludeStartLines: error.excludeStartLines });
-                    return;
-                  }
-                  if (isStateCommitAborted(error) || uiStateEpoch !== previewEpoch) {
-                    settled = true;
-                    try { document.body.removeChild(overlay); } catch (e) {}
-                    return;
-                  }
-                  applyButton.disabled = false;
-                  cancelButton.disabled = false;
-                  window.alert('CSV-Import konnte nicht gespeichert werden. Der bisherige Datenbestand bleibt erhalten. ' + error.message);
-                }
-              });
-              cancelButton.addEventListener('click', function () {
-                if (settled) return;
-                settled = true;
-                try { document.body.removeChild(overlay); } catch (e) {}
-                window.alert('Import abgebrochen. Keine Änderungen wurden übernommen.');
-              });
-              dialog.appendChild(applyButton);
-              dialog.appendChild(cancelButton);
-              overlay.appendChild(dialog);
-              document.body.appendChild(overlay);
-            } else {
+            } else if (!showCsvConfirmationIfNeeded('success')) {
               // Keine Fehler: sofort speichern und rendern
               return commitCsvOutcome('success').then(function () {
                 try { window.alert(formatCsvImportSummary('success')); } catch (e) {}
                 return true;
               }).catch(function (err) {
+                if (uiStateEpoch !== previewEpoch) return false;
                 if (err && err.code === 'CSV_PREVIEW_STALE') {
                   importCsvText(csvText, { requireFreshDecision: true, excludeStartLines: err.excludeStartLines });
                   return true;
@@ -17002,10 +17322,7 @@ ${buildPrintHeaderCss()}
             case "exam":
               if (!correctionView) correctionView = { courseId: currentCourseId, mode: 'course' };
               disposeCorrection = renderExamWorkspace(main, correctionView, {
-                read: () => state,
-                active: () => dashboardIsAllowed() && currentSection === 'exam' && !root.hidden,
-                register: editor => dashboardTransition.register(editor),
-                commit: change => commitStateChange(change, { render: false }),
+                ...correctionActions('exam'),
                 navigate: next => { correctionView = next; render(); },
                 back: (courseId, assessmentId) => {
                   currentCourseId = courseId;
@@ -17013,14 +17330,6 @@ ${buildPrintHeaderCss()}
                   const header = Array.from(root.querySelectorAll('[data-assessment-id]'))
                     .find(node => node.getAttribute('data-assessment-id') === assessmentId);
                   header?.querySelector('button')?.focus();
-                },
-                print: html => {
-                  const report = openReportWindow();
-                  if (!report) throw new Error('Bitte das Druckfenster im Browser zulassen.');
-                  report.document.open();
-                  report.document.write(html);
-                  report.document.close();
-                  printWhenAssetsReady(report);
                 }
               });
               renderExamSection(main);
@@ -17032,6 +17341,7 @@ ${buildPrintHeaderCss()}
           frame.appendChild(sidebar);
           frame.appendChild(main);
           root.appendChild(frame);
+          if (pendingTableChanges) syncCorrectionActions();
           if (captureBusy) freezeCaptureControls();
           if (focusTargetHeading) {
             const heading = main.querySelector('h2');
@@ -17975,7 +18285,7 @@ ${buildPrintHeaderCss()}
     })();
 
 
-    function renderStartupFailure(rootElementId, safeMessage, encryptedBackup = null, portableBackup = null) {
+    function renderStartupFailure(rootElementId, safeMessage, encryptedBackup = null, portableBackup = null, termRepairSource = null) {
       let root = document.getElementById(rootElementId);
       if (!root) {
         try {
@@ -18014,10 +18324,13 @@ ${buildPrintHeaderCss()}
         }
         if (portableBackup) addBackupDownload(portableBackup, 'Backup für den Import sichern', 'notenverwaltung_backup.enc.json');
         if (encryptedBackup) addBackupDownload(encryptedBackup, 'Verschlüsselten Originalbestand sichern', 'notenverwaltung_original.enc.json');
+        const cancelRepair = termRepairSource && mountTermRepair(panel, termRepairSource, Storage);
         const retryButton = document.createElement('button');
         retryButton.type = 'button';
         retryButton.textContent = 'Erneut versuchen';
         retryButton.addEventListener('click', function () {
+          if (retryButton.disabled) return;
+          if (cancelRepair) cancelRepair();
           retryButton.disabled = true;
           retryButton.textContent = 'Start wird erneut versucht …';
           return startApplication(rootElementId);
@@ -18054,7 +18367,7 @@ ${buildPrintHeaderCss()}
         } else if (err && err.code === 'CRYPTO_OPERATION_FAILED') {
           safeMessage = 'Die kryptografische Verarbeitung ist technisch fehlgeschlagen. Bitte den Browser neu starten oder einen unterstützten Browser verwenden. Die Originaldaten wurden nicht verändert.';
         }
-        renderStartupFailure(rootElementId, safeMessage);
+        renderStartupFailure(rootElementId, safeMessage, null, null, err?.termRepairSource);
       }
     }
 

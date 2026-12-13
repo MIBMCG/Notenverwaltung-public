@@ -29,7 +29,7 @@ function thresholdInput(app, accessibleName) {
 }
 
 async function openExam(app) {
-  const navigationButton = findButton(app.root, 'Klausurnotenrechner');
+  const navigationButton = findButton(app.root, 'Klausuren & Gutachten');
   assert.ok(navigationButton, 'der Rechner muss auch ohne vorhandenen Kurs erreichbar sein');
   await navigationButton.dispatch('click');
 }

@@ -4,6 +4,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { unzipSync, strFromU8 } = require('fflate');
 const { bundleEsmGraph, loadEsmGraph } = require('./harness/load-esm-graph.js');
+const { loadModules, loadExcelExporter } = require('./harness/load.js');
+const { buildQ4GradeCase } = require('./harness/fixtures.js');
+const { readXlsxWorkbook } = require('./harness/read-xlsx.js');
 
 function loadExcelExportModule() {
   return loadEsmGraph('src/transfer/excel-export.js', {
@@ -23,6 +26,25 @@ async function unzipWorkbook(blob) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   return { bytes, files: unzipSync(bytes) };
 }
+
+test('R08 – Q4 ohne Klausur: Excel bewahrt den Altwert nur im internen Hinweis und respektiert die Archivrolle', async () => {
+  const modules = loadModules();
+  for (const change of [{ active: false }, {}, { name: 'Schriftliche Arbeiten' }]) {
+    const { state, course, category, categoryIds } = buildQ4GradeCase(modules, change);
+    modules.DomainModel.archiveCourse(state, course.id, 'manual', {});
+    state.settings.categoryRoles.upperSecWrittenCategoryId = categoryIds.oral;
+    let blob;
+    const exportExcel = loadExcelExporter(modules, state, content => { blob = content; });
+    await exportExcel([course]);
+    const { rows } = (await readXlsxWorkbook(blob)).sheets[0];
+    const headers = rows.find(row => row?.includes('Rechenwert gesamt'));
+    const values = rows.find(row => row?.[0] === 'Testperson1, Vorname1');
+    assert.equal(values[headers.findIndex(label => label?.startsWith('Klausur'))], 'nicht vorgesehen (Altwert: 2)');
+    assert.equal(values[headers.indexOf('Ø ' + category.name)], '');
+    assert.equal(values[headers.indexOf('Ø Mündlich')], 13);
+    assert.equal(values[headers.indexOf('Rechenwert gesamt')], 13);
+  }
+});
 
 test('Excel adapter emits a genuine formula-safe XLSX Blob from typed cells', async () => {
   const excel = loadExcelExportModule();
@@ -54,7 +76,6 @@ test('Excel adapter emits a genuine formula-safe XLSX Blob from typed cells', as
 
 test('XLSX stores every spreadsheet prefix and script-shaped user text as literal string cells', async () => {
   const excel = loadExcelExportModule();
-  const { readXlsxWorkbook } = require('./harness/read-xlsx');
   const values = [
     '=1+1', '+2', '-3', '@SUM(1,2)',
     '<img src=x onerror="alert(1)">', '</script> "Zitat"'

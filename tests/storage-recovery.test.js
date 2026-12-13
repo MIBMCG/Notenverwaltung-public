@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { openStorageSession } = require('./harness/storage-session');
 const { localStorageStub } = require('./harness/load');
+const { buildCourseState, addAssessment } = require('./harness/fixtures');
 const OLD = 'Synthetic-old-password-2026', NEW = 'Synthetic-new-password-2026';
 const PAYLOAD = 'notenverwaltung_v1_state_enc', SALT = 'notenverwaltung_v1_salt', JOURNAL = 'notenverwaltung_v1_credential_journal', MIGRATION = 'notenverwaltung_v2_migration_backup';
 const snapshot = s => Object.fromEntries(s._keys().sort().map(k => [k, s.getItem(k)]));
@@ -88,6 +89,24 @@ test('startup recovery accepts only a current authentic commit receipt', async (
 function restore(bytes) { const s=localStorageStub(); for(const [k,v] of Object.entries(bytes)) s.setItem(k,v); return s; }
 function observe(storage, callback) { for(const method of ['setItem','removeItem']) {const original=storage[method].bind(storage);storage[method]=(...args)=>{original(...args);callback(snapshot(storage),args[0]);};} }
 async function rawEnvelope(app,json,password=OLD) { const vm=require('node:vm'); const {bundleEsmGraph}=require('./harness/load-esm-graph'); vm.runInContext(bundleEsmGraph('src/infrastructure/recovery-envelope.js',{globalName:'__recovery_test'}),app.sandbox); return app.sandbox.__recovery_test.createEnvelope(json,password); }
+
+test('R01 – Das lokale V2-Original bleibt lesbar, der Import mit nicht ableitbarem Semester stoppt', async () => {
+  const app = await openStorageSession({ password: OLD });
+  const ctx = buildCourseState(app, { schemaMode: 'uppersec' });
+  addAssessment(app, ctx, { categoryId: ctx.categoryIds.oral, date: '0207-03-11' });
+  const { envelopeText, recoveryCode } = await rawEnvelope(app, JSON.stringify(ctx.state));
+  app.storage.setItem(PAYLOAD, envelopeText);
+  app.storage.setItem(SALT, 'v2-envelope');
+  app.storage.setItem('notenverwaltung_v1_encrypted', '1');
+  const before = snapshot(app.storage);
+  assert.equal((await app.Storage.loadState()).assessments[0].date, '0207-03-11');
+  assert.equal((await app.Storage.loadCurrentSessionState()).assessments[0].date, '0207-03-11');
+  await assert.rejects(app.Storage.importStateEncryptedFromText(envelopeText, OLD), { code: 'STATE_CONTENT_INVALID' });
+  await assert.rejects(app.Storage.openRecoverySource({ source: 'backup', text: envelopeText, code: recoveryCode }),
+    { code: 'STATE_CONTENT_INVALID' });
+  assert.deepEqual(snapshot(app.storage), before);
+  await app.Storage.lockSession();
+});
 
 for(const bad of ['null','{}','[]']) test(`authenticated ${bad} is rejected before domain repair`,async()=>{
  const app=await openStorageSession();const envelope=await rawEnvelope(app,bad); const before=snapshot(app.storage);

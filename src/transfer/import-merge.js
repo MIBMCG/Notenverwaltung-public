@@ -290,7 +290,8 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
         if (course.importKey && norm(course.importKey) !== norm(target.importKey || '')) {
           summary.archiveConflicts++;
         }
-      } else if (!target.importKey && course.importKey && (!importKeyOwner || importKeyOwner === target)) {
+      } else if (!target.importKey && course.importKey && course.importKey !== target.id &&
+          (!importKeyOwner || importKeyOwner === target)) {
         target.importKey = course.importKey;
         coursesByImportKey.set(incomingImportKey, target);
       }

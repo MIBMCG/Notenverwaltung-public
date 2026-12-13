@@ -455,6 +455,51 @@ test('H10: the central identity check accepts each empty identity field in both 
   }
 });
 
+test('R09 – namenlose Zeile mit bekannter ID', async () => {
+  const header = 'KursID;Kurs;Fach;Klasse;SchuelerID;Nachname;Vorname;Geburtstag';
+  const bio = 'c1;Bio;Bio;8a;s;;;';
+  const mathe = 'c2;Mathe;Mathe;8a;s;Demo;Mia;';
+  for (const rows of [[bio, mathe], [mathe, bio]]) {
+    for (const [label, expected] of [
+      ['Trotz Fehler übernehmen (mit Warnung)', ['Bio', 'Mathe']],
+      ['Fehlerhafte Zeilen überspringen', ['Mathe']],
+      ['Schließen', []]
+    ]) {
+      const modules = loadModules();
+      const document = createCsvDocumentStub();
+      modules.sandbox.document = document;
+      const saved = [];
+      modules.Storage.saveState = async candidate => saved.push(candidate);
+      const importer = loadCsvImporter(modules, modules.DomainModel.createEmptyState());
+      const before = JSON.stringify(importer.getState());
+      importer.importCsvText([header, ...rows].join('\n'));
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(saved.length, 0);
+      const warning = collectCsvElementText(document.body);
+      assert.match(warning, /Fehlzeilen \(1\)/);
+      assert.ok(warning.includes(`Zeile ${rows.indexOf(bio) + 2}:`));
+      assert.match(warning, /Vorname oder Nachname fehlt/);
+      const button = findCsvElement(document.body, element => element.tagName === 'BUTTON' && element.textContent === label);
+      assert.ok(button, label);
+      await button.click();
+      if (!expected.length) {
+        assert.equal(saved.length, 0);
+        assert.equal(JSON.stringify(importer.getState()), before);
+        continue;
+      }
+      assert.equal(saved.length, 1);
+      const { courses, students } = saved[0];
+      assert.equal(students.length, 1);
+      assert.equal(students[0].firstName, 'Mia');
+      assert.equal(students[0].lastName, 'Demo');
+      assert.deepEqual(Array.from(courses, course => course.name).sort(), expected);
+      for (const course of courses) {
+        assert.deepEqual(Array.from(course.enrollments, enrollment => enrollment.studentId), [students[0].id]);
+      }
+    }
+  }
+});
+
 test('H10/R08: real import accepts an empty last or first name with both course enrollments in either row order', async () => {
   const header = 'KursID;Kurs;Fach;Klasse;SchuelerID;Nachname;Vorname;Geburtstag';
   const fieldCases = [

@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadEsmGraph } = require('./harness/load-esm-graph.js');
 const { loadModules } = require('./harness/load.js');
-const { buildCourseState, addAssessment } = require('./harness/fixtures.js');
+const { buildCourseState, addAssessment, setScore, buildHistoricalArchive } = require('./harness/fixtures.js');
 
 function loadValidators() {
   return loadEsmGraph('src/transfer/import-validation.js').exports;
@@ -19,6 +19,144 @@ function assertRejectedWithoutMutation(validator, candidate, expected) {
   assert.throws(() => validator(candidate), expected);
   assert.equal(JSON.stringify(candidate), JSON.stringify(before));
 }
+
+test('R01 – Ein vorhandenes Datum ohne darstellbares Schuljahr darf beim Import kein Ersatzsemester erhalten', () => {
+  const modules = loadModules();
+  const { validateImportedState } = loadValidators();
+  const ctx = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
+  const { state, course, categoryIds, students } = ctx;
+  const recent = addAssessment(modules, ctx, { categoryId: categoryIds.oral, term: '2026-H2' });
+  const legacy = addAssessment(modules, ctx, { categoryId: categoryIds.oral });
+  setScore(modules, recent, students[0].id, '14');
+  setScore(modules, legacy, students[0].id, '2');
+  for (const date of ['0207-03-11', '1000-03-11', '2027-02-29']) {
+    legacy.date = date;
+    assertRejectedWithoutMutation(validateImportedState, state, /Leistungsdatum.*Schuljahr/);
+    assert.throws(() => modules.ImportMerge.mergeImportedStateIntoCurrent(modules.DomainModel.createEmptyState(), state),
+      /Leistungsdatum.*Schuljahr/);
+  }
+  course.termCutoffs = { h2StartMonth: 3, h2StartDay: 15 };
+  for (const [date, expected] of [[null, '2026-H2'], ['', '2026-H2'], ['1000-09-11', '1000-H1'],
+    ['2027-03-11', '2026-H1'], ['2027-03-15', '2026-H2']]) {
+    legacy.date = date;
+    assert.equal(validateImportedState(state), true);
+    assert.equal(modules.DomainModel.ensureStateShape(cloned(state)).assessments[1].term, expected);
+  }
+});
+
+test('R13 – unbekanntes Kursschema', () => {
+  const modules = loadModules();
+  const { validateImportedState } = loadValidators();
+  const ctx = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
+  const { state: raw, course, students, categoryIds } = ctx;
+  const term = '2026-H2';
+  for (const value of ['15', '1']) {
+    const item = addAssessment(modules, ctx, { categoryId: categoryIds.oral, term, weight: 1 });
+    setScore(modules, item, students[0].id, value);
+  }
+  assert.equal(course.upperSecContext, null);
+  assert.equal(validateImportedState(raw), true);
+  const migrated = modules.DomainModel.ensureStateShape(cloned(raw));
+  const overall = modules.GradingLogic.computeOverallGrade(migrated.courses[0], students[0].id, migrated, term);
+  assert.equal(overall, 8);
+
+  course.schemaMode = 'sekII';
+  assert.throws(() => validateImportedState(raw), /Schema/i);
+  for (const invalid of ['sekII', ' uppersec', '', null, false, 1, {}, ['grades']]) {
+    course.schemaMode = invalid;
+    assertRejectedWithoutMutation(validateImportedState, raw, /Synthetischer Kurs/);
+  }
+  delete course.schemaMode;
+  assertRejectedWithoutMutation(validateImportedState, raw, /Schema/i);
+
+  const archived = buildHistoricalArchive(modules);
+  archived.courses[0].schemaMode = 'sekII';
+  assertRejectedWithoutMutation(validateImportedState, archived, /Synthetischer Kurs.*Schema/i);
+});
+
+test('R13 – Notenkurs und ältere Archivstände ohne eigenes Schema behalten die Auswertung', () => {
+  const modules = loadModules();
+  const { validateImportedState } = loadValidators();
+  const ctx = buildCourseState(modules, { schemaMode: 'grades', studentCount: 1 });
+  const { state, course, students, categoryIds } = ctx;
+  const term = '2026-H1';
+  const item = addAssessment(modules, ctx, { categoryId: categoryIds.oral, term });
+  setScore(modules, item, students[0].id, '2');
+  const checkGrade = () => {
+    assert.equal(validateImportedState(state), true);
+    const copy = modules.DomainModel.ensureStateShape(cloned(state));
+    assert.equal(modules.GradingLogic.computeOverallGrade(copy.courses[0], students[0].id, copy, term), 2);
+    return copy.courses[0];
+  };
+  checkGrade();
+  modules.DomainModel.archiveCourse(state, course.id);
+  course.archiveSnapshot.schemaMode = 'sekII';
+  assertRejectedWithoutMutation(validateImportedState, state, /Archiv-Snapshot.*Schema/i);
+  delete course.archiveSnapshot.schemaMode;
+  checkGrade();
+  modules.DomainModel.restoreCourse(state, course.id);
+  course.archiveHistory[0].schemaMode = 'uppersec';
+  assert.equal(checkGrade().archiveHistory[0].schemaMode, 'uppersec');
+  course.archiveHistory[0].schemaMode = 'sekII';
+  assertRejectedWithoutMutation(validateImportedState, state, /Archivverlauf.*Schema/i);
+  delete course.archiveHistory[0].schemaMode;
+  assert.equal(checkGrade().archiveHistory[0].schemaMode, 'grades');
+  course.archiveHistory[0].snapshot.schemaMode = 'sekII';
+  assertRejectedWithoutMutation(validateImportedState, state, /Archivverlauf.*Schema/i);
+});
+
+test('R06 – historische Kennungen im Archiv', () => {
+  const modules = loadModules();
+  const { validateImportedState } = loadValidators();
+  const raw = buildHistoricalArchive(modules);
+  const before = raw.assessments.find(a => a.correction).correction.rows[0];
+  assert.equal(before.lastAccepted.comment, 'Sicher gelöst');
+  assert.ok(raw.assessments.every(a => !raw.settings.categories.some(c => c.id === a.categoryId)));
+  assert.equal(validateImportedState(raw), true);
+  const result = modules.DomainModel.ensureStateShape(cloned(raw));
+  assert.equal(result.assessments.length, 2);
+  const after = result.assessments.find(a => a.correction).correction.rows[0];
+  assert.deepEqual(after.lastAccepted, before.lastAccepted);
+  const course = raw.courses[0];
+  for (const marker of [Date.parse(course.archivedAt), 0, true, false, {}, [], '', ' ', 'kein Datum', '2027-02-29', null, undefined]) {
+    course.archivedAt = marker;
+    assert.throws(() => validateImportedState(raw), /Archiv/);
+  }
+  for (const marker of ['2027-04-06', '2027-04-06T12:00:00+02:00']) {
+    course.archivedAt = marker;
+    assert.equal(validateImportedState(raw), true);
+  }
+  assert.equal(modules.DomainModel.restoreCourse(raw, course.id), true);
+  assert.equal(course.archiveHistory.length, 1);
+  assert.equal(validateImportedState(raw), true);
+  const active = buildCourseState(modules).state;
+  assert.equal(validateImportedState(active), true);
+  delete active.courses[0].archivedAt;
+  assert.equal(validateImportedState(active), true);
+  active.courses[0].archiveSnapshot = course.archiveHistory[0].snapshot;
+  assert.throws(() => validateImportedState(active), /Archiv/);
+});
+
+test('R06 – die Verlustkontrolle vergleicht Leistungs-IDs, Kurs und vollständige Korrektur vor der Zielzuordnung', () => {
+  const modules = loadModules();
+  const { assertImportPreserved } = loadValidators();
+  const raw = buildHistoricalArchive(modules);
+  const migrated = modules.DomainModel.ensureStateShape(cloned(raw));
+  migrated.assessments.reverse();
+  assertImportPreserved(raw, migrated);
+  for (const change of [
+    state => state.assessments.pop(),
+    (state, exam) => { exam.id = 'ersetzt'; },
+    (state, exam) => { exam.courseId = 'anderer-kurs'; },
+    (state, exam) => { delete exam.correction; },
+    (state, exam) => { exam.correction.rows[0].comment = ''; },
+    (state, exam) => { exam.correction.rows[0].lastAccepted.comment = ''; }
+  ]) {
+    const changed = cloned(migrated);
+    change(changed, changed.assessments.find(a => a.correction));
+    assert.throws(() => assertImportPreserved(raw, changed), /Leistung|Korrektur/);
+  }
+});
 
 test('B3: raw import and merge use the effective year of each external course key', () => {
   const m = loadModules();

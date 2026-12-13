@@ -3,12 +3,13 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadEsmGraph } = require('./harness/load-esm-graph.js');
 const { loadLegacyGrading } = require('./harness/load-legacy-grading.js');
-const { buildCourseState, addAssessment, setScore } = require('./harness/fixtures.js');
+const { buildCourseState, addAssessment, setScore, buildQ4GradeCase } = require('./harness/fixtures.js');
+const { loadModules } = require('./harness/load.js');
 
 const EXPORT_NAMES = [
   'computeCategoryAverage', 'computeCourseStatistics', 'computeOverallGrade',
   'computeWeightedOverallForAssessments', 'getNumericScoreForEntry', 'getUpperSecGradeLabel',
-  'isValidRawForCourse', 'parseGradeLabel', 'parseGradeMappingInput', 'parseUpperSecPoints',
+  'isAssessmentNotScheduledForStudent', 'isValidRawForCourse', 'parseGradeLabel', 'parseGradeMappingInput', 'parseUpperSecPoints',
   'resolveEffectiveCategoryWeights', 'resolveUpperSecAssessmentWarning',
   'resolveUpperSecGradingContext', 'usesSubcategoryWeights', 'validatePercentageThresholds'
 ];
@@ -303,6 +304,75 @@ test('upper-secondary contexts preserve Q1-Q4 rules for GK, LK, OTHER and Q4 peo
   assert.equal(grading.resolveUpperSecGradingContext(q4, 'written-person', '2025-H2', settings).isWeightingDeviation, true);
   settings.weightTemplates[0].items[0].weightPercent = 60;
   assert.equal(grading.resolveUpperSecGradingContext(q4, 'written-person', '2025-H2', settings).status, 'not-applicable');
+});
+
+test('R08 – Q4 ohne Klausur: Altwerte bleiben aus Kategorie- und Gesamtdurchschnitt heraus', () => {
+  const { grading } = loadPair();
+  const modules = loadModules();
+  for (const change of [{ active: false }, {}, { name: 'Schriftliche Arbeiten' }]) {
+    const { course, studentId, state, written, category, term } = buildQ4GradeCase(modules, change);
+    const { settings, assessments } = state;
+    const average = () => grading.computeCategoryAverage(assessments, course, studentId, category.id, settings);
+    const writtenAverage = average();
+    const overall = grading.computeOverallGrade(course, studentId, state, term);
+    assert.equal(writtenAverage, null);
+    assert.equal(overall, 13);
+    assert.equal(grading.computeWeightedOverallForAssessments(assessments, course, studentId, settings), 13);
+    assert.equal(grading.isAssessmentNotScheduledForStudent(course, written, studentId, settings), true);
+    assert.equal(written.scores[studentId].valueRaw, '2');
+
+    modules.DomainModel.setWrittenExamSubjectQ4(state, course.id, studentId, true);
+    assert.equal(grading.isAssessmentNotScheduledForStudent(course, written, studentId, settings), false);
+    assert.equal(average(), 2);
+    setScore(modules, written, studentId, '0');
+    assert.equal(average(), 0);
+    if (category.active) assert.equal(grading.computeOverallGrade(course, studentId, state, term), 6.5);
+  }
+});
+
+test('R08 – Ein expliziter Auswertungszeitraum bestimmt die persönliche Klausurzulassung', () => {
+  const { grading } = loadPair();
+  const modules = loadModules();
+  const { course, studentId, state, written, category, term } = buildQ4GradeCase(modules);
+  const overall = period => grading.computeWeightedOverallForAssessments(
+    state.assessments, course, studentId, state.settings, period
+  );
+  assert.equal(overall('2025-H1'), 7.5);
+  assert.equal(overall(), 13);
+  written.term = '2025-H1';
+  assert.equal(overall(term), 13);
+  assert.equal(overall(), 7.5);
+  assert.equal(grading.computeCategoryAverage(state.assessments, course, studentId, category.id, state.settings), 2);
+});
+
+test('R08 – Q4 ohne Klausur: Untergewichte gelten je vorgesehener Leistung, unabhängig von der Kursgewichtung', () => {
+  const { grading } = loadPair();
+  const modules = loadModules();
+  const ctx = buildQ4GradeCase(modules);
+  const { course, studentId, state, written, category, term } = ctx;
+  const { settings, assessments } = state;
+  const excluded = item => grading.isAssessmentNotScheduledForStudent(course, item, studentId, settings);
+  const average = () => grading.computeCategoryAverage(assessments, course, studentId, category.id, settings);
+  category.subcategories = [{ id: 'a', weightPercent: 75 }, { id: 'b', weightPercent: 25 }];
+  for (const [subcategoryId, raw] of [['a', '12'], ['b', '4']]) {
+    const q3 = addAssessment(modules, ctx, { categoryId: category.id, subcategoryId, term: '2025-H1' });
+    setScore(modules, q3, studentId, raw);
+    assert.equal(excluded(q3), false);
+  }
+  assert.equal(average(), 10, 'ausgeschlossene Leistung ohne Unterkategorie darf keine flache Mittelung erzwingen');
+  written.subcategoryId = 'a';
+  assert.equal(average(), 10, 'auch die Unterkategorie erfasst nur vorgesehene Leistungen');
+  const other = addAssessment(modules, ctx, { categoryId: ctx.categoryIds.other, term });
+  course.weightTemplateId = 'oral-only';
+  settings.weightTemplates.push({ id: 'oral-only', items: [{ categoryId: ctx.categoryIds.oral, weightPercent: 100 }] });
+  assert.equal(excluded(other), false);
+  settings.categories.find(item => item.id === other.categoryId).active = false;
+  assert.equal(excluded(other), false);
+  assert.equal(excluded(written), true);
+  assert.equal(excluded({ ...written, term: null, date: '2026-03-15' }), true);
+  assert.equal(excluded({ ...written, term: '2025-H1', date: '2026-03-15' }), false);
+  course.upperSecContext.courseType = 'advanced';
+  assert.equal(excluded(written), false);
 });
 
 // Break caught: the warning recognizes a persisted numeric zero but does not

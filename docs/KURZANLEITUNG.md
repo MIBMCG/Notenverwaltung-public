@@ -1,10 +1,10 @@
-# Notenverwaltung 1.8.0 – Kurzanleitung
+# Notenverwaltung 1.8.1 – Kurzanleitung
 
 Diese Anleitung beschreibt den vorgesehenen Alltag mit der lokalen
 `Notenverwaltung.html`. Die Anwendung benötigt keine Installation und keinen
 Internetanschluss.
 
-Version 1.8.0 vom 10.12.2026 richtet sich vor allem an Desktop-PCs und Laptops.
+Version 1.8.1 vom 13.12.2026 richtet sich vor allem an Desktop-PCs und Laptops.
 Die Nachrüstung eines Codes und eine Wiederherstellung wurden vom Nutzer
 erfolgreich ausprobiert; Browser, Betriebssystem und Wiederherstellungsvariante
 sind dabei nicht benannt. Eine vollständige Browser- oder Geräteabnahme liegt
@@ -214,6 +214,18 @@ lokalen Einstellungen dieser Stufe soweit vorhanden ergänzt.
 **Zusammenführen** behält die lokal eingestellten globalen Zeiträume und Bezeichnungen bei. Prüfe die
 Zeiträume und Bezeichnungen nach der Wiederherstellung.
 
+## Ein falsches Jahr verhindert den Start
+
+Bei älteren Beständen ohne Wiederherstellungscode kann ein Tippfehler wie **11.03.0207** ein ungültiges Halbjahr erzeugt haben. Wenn der Start nach der Passworteingabe **Verschlüsselten Originalbestand sichern** anbietet, geh so vor.
+
+1. Sichere `notenverwaltung_original.enc.json` und bewahre die Datei unverändert auf. Der Browserbestand bleibt gesperrt.
+2. Wähle genau die eben gesicherte Datei, gib dein bisheriges Passwort erneut ein und klicke auf **Originalkopie prüfen**.
+3. Wähle für jede betroffene Leistung das richtige Datum anhand deiner Unterlagen. Prüfe jeweils altes und neues Datum sowie Halbjahr. Bei Unsicherheit wähle **Reparatur abbrechen**.
+4. Wähle **Reparierte Kopie herunterladen**. Bewahre `notenverwaltung_repariert.enc.json` getrennt vom Original auf. Beide Dateien verwenden das bisherige Passwort.
+5. Richte die Anwendung in einem **separaten, leeren Browserprofil** ein. Öffne dort **Import / Export → Backup wiederherstellen** und wähle die reparierte Datei ohne Merge-Modus. Prüfe nach einem Neustart mit dem Passwort des Zielprofils insbesondere die betroffenen Leistungen, Noten, Festsetzungen, Gutachten und Archive.
+
+Die Reparatur ist auf automatisch zugeordnete Leistungen aktiver Kurse begrenzt. Falls keine sichere Kopie erstellt werden kann, bewahre den Browserbestand und die Originaldatei auf. Die Anwendung ersetzt den Browserbestand bei der Reparatur nie.
+
 ## Welches Austauschformat ist richtig?
 
 | Format | Zweck | Wieder in die Anwendung einlesen? | Schutz |
@@ -227,6 +239,23 @@ Namen und andere Texte werden als Text gespeichert. Die Datei ist als Leseansich
 die Notenverwaltung verwende CSV; für eine vollständige Sicherung ausschließlich
 das verschlüsselte Backup. CSV- und Excel-Dateien können personenbezogene Daten
 im Klartext enthalten und müssen entsprechend geschützt werden.
+
+Fehlen in einer CSV-Zeile mit Schülerkennung die Namen, prüfe die angezeigte
+Zeilennummer. Ist die Kennung bereits gespeichert oder durch andere Zeilen
+eindeutig zugeordnet, kannst du die Kursanmeldung mit **Trotz Fehler übernehmen
+(mit Warnung)** bestätigen. **Fehlerhafte Zeilen überspringen** lässt die betroffenen
+Zeilen aus. Kann die Anwendung die Kennung nicht zuordnen, ergänze die Namen
+in der Datei und starte den Import erneut. Fehlende Kursangaben ergänzt die Anwendung aus den ausgewählten Zeilen derselben Kurskennung, sofern sie dort eindeutig sind.
+
+Ändert ein CSV-Import das schriftliche 3. Prüfungsfach einer bereits
+eingeschriebenen Person, prüfe in der Vorschau den Namen, den Kurs und den
+Wechsel. Bei gleichen Namen im Kurs prüfe auch die Kennung. Bei **Ja → Nein** sind schriftliche Leistungen in Q4 nicht mehr vorgesehen,
+bei **Nein → Ja** sind sie wieder vorgesehen. Für die Wertung gelten die aktiven Kategorien und die Kursgewichtung. Die Noten bleiben gespeichert.
+Bei **Nein** zeigt die Tabelle für die Klausur „nicht vorgesehen“ und für
+den schriftlichen Q4-Durchschnitt einen Strich. Ein vorhandener Altwert
+bleibt als interner Hinweis sichtbar. Im Schülerbericht erscheint er nicht.
+**Änderungen übernehmen** speichert den gesamten ausgewählten Import.
+**Abbrechen** verwirft ihn einschließlich neuer Anmeldungen.
 
 ## Auf ein anderes Gerät umziehen
 
@@ -246,14 +275,28 @@ im Klartext enthalten und müssen entsprechend geschützt werden.
 Das Kopieren der HTML-Datei, Git oder eine Ordnersynchronisierung übertragen die
 Browserdaten nicht. Für den Datenumzug ist die verschlüsselte Backup-Datei nötig.
 
+## Jahresnote in Sek I drucken
+
+Öffne unter **Stammdaten** die **Details** einer Person oder **Berichte für angezeigte Personen**. Wähle im zweiten Halbjahr **H2** für die Jahresgesamtnote. Bei einem aktiven Kurs reicht dafür schon eine Note aus H1 desselben Schuljahrs. Mit **Alle Halbjahre** siehst du im Ausdruck auch die freigegebenen Einzelnoten aus H1.
+
 ## Notentabelle und Klausurkorrektur
+
+Wenn beim Anlegen oder Bearbeiten einer Leistung ein Hinweis zum Schuljahr erscheint, prüfe die Jahreszahl im Feld **Datum**. Das gilt auch bei manueller Halbjahreswahl. Korrigiere das Datum oder leere das Feld vollständig. Dein Entwurf bleibt dafür geöffnet. Bei automatischer Zuordnung ohne Datum gilt für eine neue Leistung das aktuelle Halbjahr, für eine bestehende das zuletzt gespeicherte.
+
+Liegt das Ziel außerhalb des aktuellen und nächsten Halbjahrs, prüfe die Rückfrage. Mit **Abbrechen** kannst du den Entwurf korrigieren. Hast du ein falsches Halbjahr bereits bestätigt, öffne im aktiven Kurs **Leistungen verwalten → Zeitraum korrigieren**. Wähle die Leistung, berichtige das Datum oder wähle das aktuelle oder nächste Halbjahr und klicke auf **Speichern**. Noten und Gutachten bleiben erhalten.
 
 Klicke auf den Titel einer Leistung, um die Verteilung und offene Bewertungen zu sehen. Bei manueller Sortierung kannst du eine Spalte am Kopf verschieben. Ein leeres Notenfeld bleibt offen. Gültige 0 Punkte zählen mit.
 
-1. Wähle bei einer schriftlichen Leistung **Korrigieren**. Erfasse Aufgaben und erreichbare Punkte. Prüfe den Schlüssel und den Anteil der Sprache.
-2. Trage die Punkte in der Kursübersicht oder in der Einzelkorrektur ein. Prüfe die Sprachnote und entscheide, welche Sprachtexte mitgedruckt werden dürfen.
-3. Der Bogen speichert den Entwurf. Mit **Übernehmen und weiter** überträgst du eine vollständige Note und wechselst zur nächsten Person. Kontrolliere beim Überschreiben die Vorschau.
-4. Markiere für einen Teildruck die gewünschten Personen. Ohne Markierung berücksichtigt der Sammeldruck den gesamten Kurs. Bei Namensgleichheit notiere die Zuordnung der Bogennummern vor dem Druck vertraulich. Sie gilt nur für diesen Ausdruck. Prüfe vor der Weitergabe Namen, aktuelle Kommentare und Seiten. PDF-Dateien liegen außerhalb des verschlüsselten Bestands.
+1. Wähle bei einer schriftlichen Leistung **Gutachten** am Spaltenkopf oder in der Leistungsliste. Ist die Schaltfläche oder der Reiter **Klausuren & Gutachten** gerade deaktiviert, warte, bis die Tabelle die Änderung an den Leistungen oder der Spaltenfolge abgeschlossen hat. Unter **Einrichten** erfasst du Aufgaben und erreichbare Punkte. Prüfe Schlüssel und Sprachanteil und bestätige die Einrichtung.
+2. Trage die Punkte in der **Kursübersicht** ein. Ein Klick auf den Namen öffnet die **Einzelkorrektur**. Prüfe die Sprachnote und entscheide, welche Sprachtexte mitgedruckt werden dürfen. **Nächste offene Arbeit** führt zur nächsten unvollständigen Korrektur.
+3. Der Bogen speichert den Entwurf automatisch. Vergleiche das berechnete Ergebnis mit der Tabellennote. Mit **Note übernehmen** bleibst du bei der Person. **Übernehmen und weiter** überträgt die Note und öffnet die nächste Arbeit. Kontrolliere beim Überschreiben die Vorschau.
+4. **Gutachten drucken** druckt den aktuellen Stand, auch als Entwurf. **Letzten bestätigten Stand drucken** verwendet die gespeicherte Rückmeldung der letzten Übernahme. Die Auswahl in der Kursübersicht gilt für Sammelübernahme und Sammeldruck. Ohne Markierung wird der ganze Kurs geprüft. Der Sammeldruck umfasst bestätigte, weiterhin passende Noten. Bei Namensgleichheit notiere die Zuordnung der Bogennummern vor dem Druck vertraulich. Sie gilt nur für diesen Ausdruck. Prüfe vor der Weitergabe Namen, aktuelle Kommentare und Seiten. PDF-Dateien liegen außerhalb des verschlüsselten Bestands.
+
+Mit **Schließen** oder **Escape** kehrst du zur Notentabelle zurück. **Escape** schließt zuerst die Sprachmatrix oder eine offene Rückfrage. Bleibt der Bogen geöffnet, prüfe die Meldung im Dialog. Korrigiere ungültige Punkte, bestätige die Einrichtung oder wähle bei einem Speicherfehler **Erneut versuchen**.
+
+Im Reiter **Klausuren & Gutachten** kannst du den gleichen Bogen öffnen, Kurs und Leistung wechseln und den Schnellrechner verwenden. Entfernst du im Dialog die Aufgabe, nach der du im Reiter gefiltert hast, siehst du dort automatisch wieder **Alle Aufgaben**. Die ausgewählten Personen bleiben markiert.
+
+Oben wählst du **Hinweise mit Puls**, **Nur Hinweise** oder **Hilfe aus**. Die Auswahl bleibt in diesem Browser gespeichert. Pflichtfelder und Fehler bleiben immer sichtbar.
 
 In neuen Beständen beginnt das zweite Halbjahr der Oberstufe am 1. Januar. Prüfe bei bestehenden Beständen unter **Einstellungen → Schuljahr und Zeiträume** die Stichtage. Beim Zusammenführen zweier Sicherungen können unterschiedliche Stichtage oder Gewichte die Auswertung verändern. Brich bei Unklarheiten ab und bewahre beide Originale auf.
 
@@ -271,6 +314,17 @@ lokale Auswahl. Eine CSV-Datei überträgt keine Symbolwahl.
 
 In der Sek-I-Notenansicht werden zugeordnete Schüler:innen bereits angezeigt,
 wenn noch keine Leistung angelegt ist. Die Namenssuche funktioniert auch dort.
+
+## Archivierten Kurs wiederherstellen
+
+Wähle unter **Kurse → Archivierte Kurse** beim gewünschten Kurs **Wiederherstellen**.
+Falls sich die Zuordnung einer Leistung ändert, zeigt die Vorschau den bisherigen
+und den neuen Zeitraum. Beginnt Q4 jetzt im Januar, kann etwa die Klausur vom
+15. Januar aus Q3 nach Q4 wechseln. Eigene Kursstichtage gelten weiterhin.
+Manuell zugeordnete Leistungen und Leistungen ohne Datum bleiben im bisherigen Zeitraum.
+
+Bei Abbruch bleibt der Kurs archiviert. Prüfe nach der Übernahme die Rechenwerte
+beider Zeiträume. Festgesetzte Punktzahlen und bestätigte Gutachten bleiben erhalten.
 
 ## Hinweis zum aktuellen Prüfstand
 

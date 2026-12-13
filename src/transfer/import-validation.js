@@ -1,8 +1,12 @@
 import { columnModes } from '../domain/assessment-column-order.js';
+import { sameExamData } from '../domain/exam-marking.js';
 import { validateRawCorrections } from '../domain/exam-sheet.js';
 import { SCHEMA_MODES, UPPERSEC_COURSE_TYPES, QUALIFICATION_YEARS } from '../domain/state.js';
 import { normalizeAssessmentTerm } from '../domain/assessments.js';
+import { getSettingsForCourse } from '../domain/course-settings.js';
+import { parseAssessmentDateValue, resolveAssessmentTermFromDateValue } from '../domain/terms.js';
 import { courseImportScope, courseYearScope } from '../domain/courses.js';
+import { parseCalendarDate, parseInstant } from '../formatting/date-time.js';
 import { validateCsvStudentIdentity } from './csv-import-rules.js';
 
 // On the import copy, complete only period groups absent from legacy backups.
@@ -25,7 +29,7 @@ export function supplementMissingImportPeriods(raw, currentState) {
 // file. Keep full-backup validation strict when no archive file was selected.
 export function prepareSingleArchiveImport(state, legacyArchiveFile) {
   const course = state?.courses?.length === 1 && state.courses[0];
-  if (!course?.archivedAt || !course.archiveSnapshot) return { state };
+  if (typeof course?.archivedAt !== 'string' || !course.archivedAt || !course.archiveSnapshot) return { state };
   const predecessor = legacyArchiveFile && course.carriedForwardFromCourseId || state.archiveExport?.predecessorId;
   if (typeof predecessor !== 'string' || !predecessor.trim() || predecessor === course.id ||
       (course.carriedForwardFromCourseId != null && (!legacyArchiveFile || course.carriedForwardFromCourseId !== predecessor))) return { state };
@@ -43,7 +47,7 @@ export function repairLegacyWeightReferences(candidate) {
   let templateCount = 0;
   let subcategoryCount = 0;
   for (const course of candidate.courses) {
-    if (!course || course.archivedAt) continue;
+    if (!course || course.archivedAt != null) continue;
     activeIds.add(course.id);
     if (typeof course.weightTemplateId === 'string' && course.weightTemplateId.trim() &&
         !templates.some(template => template?.id === course.weightTemplateId)) {
@@ -66,9 +70,25 @@ export function repairLegacyWeightReferences(candidate) {
   return notices.length ? '\n' + notices.join('\n') : '';
 }
 
-export function validateImportedState(candidate) {
-  const correctionErrors = validateRawCorrections(candidate);
-  if (correctionErrors.length) throw new Error(correctionErrors.join(' '));
+// Compare the source with the migrated copy before a merge can remap IDs.
+// Legacy period defaults are allowed to change independently of corrections.
+export function assertImportPreserved(before, after) {
+  const migrated = new Map(after.assessments.map(assessment => [assessment.id, assessment]));
+  if (migrated.size !== before.assessments.length || migrated.size !== after.assessments.length) {
+    throw new Error('Bei der Übernahme würden Leistungen verloren gehen oder hinzukommen.');
+  }
+  for (const assessment of before.assessments) {
+    const target = migrated.get(assessment.id);
+    if (!target || target.courseId !== assessment.courseId) {
+      throw new Error('Bei der Übernahme würde sich die Kennung oder Kurszuordnung einer Leistung ändern.');
+    }
+    if (!sameExamData(assessment.correction, target.correction)) {
+      throw new Error('Bei der Übernahme würden sich Korrekturdaten oder bestätigte Gutachten ändern.');
+    }
+  }
+}
+
+export function validateImportedState(candidate, { localRead = false } = {}) {
   if (!candidate || typeof candidate !== 'object') throw new Error('Die Datei enthält keinen gültigen Datenbestand.');
   if (!Array.isArray(candidate.students) || !Array.isArray(candidate.courses) || !Array.isArray(candidate.assessments) || !candidate.settings || typeof candidate.settings !== 'object') {
     throw new Error('Erforderliche Bereiche students, courses, assessments oder settings fehlen.');
@@ -87,8 +107,25 @@ export function validateImportedState(candidate) {
   const studentIds = requireUniqueIds(candidate.students, 'Schüler');
   const courseIds = requireUniqueIds(candidate.courses, 'Kurse');
   requireUniqueIds(candidate.assessments, 'Leistungen');
+  const schemaModes = Object.values(SCHEMA_MODES);
+  const validateSchema = (course, mode, label) => {
+    if (schemaModes.includes(mode)) return;
+    const name = (typeof course.name === 'string' && course.name.trim()) || course.id;
+    const reason = mode == null || mode === '' ? 'fehlt das Notenschema' : 'ist das Notenschema unbekannt';
+    throw new Error('Im ' + label + ' „' + name + '“ ' + reason + '.');
+  };
   const owners = new Map(candidate.assessments.map(a => [a.id, a.courseId]));
   for (const course of candidate.courses) {
+    validateSchema(course, course.schemaMode, 'Kurs');
+    const { archivedAt } = course;
+    if (archivedAt != null && (typeof archivedAt !== 'string' ||
+        (!parseCalendarDate(archivedAt) && !parseInstant(archivedAt)))) {
+      throw new Error('Ein Kurs enthält ein ungültiges Archivdatum.');
+    }
+    if (archivedAt == null && (course.archiveSnapshot != null || course.archiveRestoreReferences != null ||
+        course.archiveReason || course.archiveNote || course.archiveRetentionUntil)) {
+      throw new Error('Ein Kurs enthält Archivdaten ohne Archivdatum.');
+    }
     if (course.assessmentColumnOrder === undefined) continue;
     const order = course.assessmentColumnOrder;
     const ids = order?.manualIds === undefined ? [] : order.manualIds;
@@ -97,6 +134,9 @@ export function validateImportedState(candidate) {
       throw new Error('Ungültige Spaltenreihenfolge im Kurs.');
     }
   }
+  // Correction profiles depend on the course schema. Report an invalid schema first.
+  const correctionErrors = validateRawCorrections(candidate);
+  if (correctionErrors.length) throw new Error(correctionErrors.join(' '));
   if (!Array.isArray(candidate.settings.categories) || !Array.isArray(candidate.settings.weightTemplates)) {
     throw new Error('Kategorien oder Gewichtungsvorlagen fehlen.');
   }
@@ -131,11 +171,13 @@ export function validateImportedState(candidate) {
       }
     }
   };
-  const validateArchiveSnapshot = (snapshot, label, referencedTemplateId) => {
+  const validateArchiveSnapshot = (snapshot, course, label, referencedTemplateId) => {
     const prefix = label + ': ';
     if (!snapshot || typeof snapshot !== 'object' || !snapshot.gradeMapping || typeof snapshot.gradeMapping !== 'object' || !Array.isArray(snapshot.categories) || !snapshot.halfYearNames || typeof snapshot.halfYearNames !== 'object' || !snapshot.halfYearSettings || typeof snapshot.halfYearSettings !== 'object') {
       throw new Error(prefix + 'Der Bewertungs-Snapshot ist unvollständig.');
     }
+    // Older snapshots inherit the schema from the history entry or its course.
+    if (snapshot.schemaMode != null) validateSchema(course, snapshot.schemaMode, label + ' des Kurses');
     const snapshotCategoryIds = new Set();
     const snapshotSubcategoryIds = new Set();
     for (const category of snapshot.categories) {
@@ -205,7 +247,7 @@ export function validateImportedState(candidate) {
       if (!snapshot || typeof snapshot !== 'object' || !snapshot.gradeMapping || typeof snapshot.gradeMapping !== 'object' || !Array.isArray(snapshot.categories) || !snapshot.halfYearNames || typeof snapshot.halfYearNames !== 'object' || !snapshot.halfYearSettings || typeof snapshot.halfYearSettings !== 'object') {
         throw new Error('Ein archivierter Kurs besitzt keinen vollständigen Bewertungs-Snapshot.');
       }
-      validateArchiveSnapshot(snapshot, 'Archiv-Snapshot', course.weightTemplateId);
+      validateArchiveSnapshot(snapshot, course, 'Archiv-Snapshot', course.weightTemplateId);
       const references = course.archiveRestoreReferences;
       if (references != null) {
         validateRestoreMappings(references.categories, snapshot.categories);
@@ -223,12 +265,11 @@ export function validateImportedState(candidate) {
     }
     for (const historyEntry of course.archiveHistory || []) {
       if (!historyEntry || typeof historyEntry !== 'object' || typeof historyEntry.archivedAt !== 'string' || !historyEntry.archivedAt.trim() ||
-          (historyEntry.schemaMode !== undefined && historyEntry.schemaMode !== null &&
-            !Object.values(SCHEMA_MODES).includes(historyEntry.schemaMode)) ||
           !historyEntry.snapshot || typeof historyEntry.snapshot !== 'object') {
         throw new Error('Archivverlauf: Ein ungueltiger Eintrag wurde gefunden.');
       }
-      validateArchiveSnapshot(historyEntry.snapshot, 'Archivverlauf');
+      if (historyEntry.schemaMode != null) validateSchema(course, historyEntry.schemaMode, 'Archivverlauf des Kurses');
+      validateArchiveSnapshot(historyEntry.snapshot, course, 'Archivverlauf');
     }
   }
   for (const assessment of candidate.assessments) {
@@ -243,6 +284,12 @@ export function validateImportedState(candidate) {
     }
     if (!courseIds.has(assessment.courseId)) throw new Error('Eine Leistung verweist auf einen unbekannten Kurs.');
     const parentCourse = candidate.courses.find(c => c.id === assessment.courseId);
+    if (!localRead && missingTerm && assessment.date != null && String(assessment.date).trim() !== '') {
+      const date = parseAssessmentDateValue(assessment.date);
+      if (!date || !resolveAssessmentTermFromDateValue(date, parentCourse, getSettingsForCourse(parentCourse, candidate))) {
+        throw new Error('Das Leistungsdatum ergibt kein darstellbares Schuljahr. Bitte Datum und Stichtage prüfen.');
+      }
+    }
     const assessmentCategories = parentCourse && parentCourse.archivedAt ? parentCourse.archiveSnapshot.categories : candidate.settings.categories;
     const assessmentCategory = assessmentCategories.find(category => category.id === assessment.categoryId);
     if (!assessmentCategory) throw new Error('Eine Leistung verweist auf eine unbekannte Kategorie.');
@@ -303,39 +350,44 @@ export function validateMergeIdentityPreflight(base, incoming) {
     studentTargetIds.set(student.id, target ? target.id : student.id);
   }
 
-  const norm = value => String(value || '').trim().toLowerCase();
-  const scopedImportKey = (state, course) => course && course.importKey
-    ? norm(course.importKey) + '|' + courseImportScope(state, course)
-    : '';
-
+  // Internal IDs match exactly. Once an ID passes through CSV it becomes a
+  // case-insensitive import key, so keep every matching ID within its scope.
+  const scopedKey = (value, scope) => value.trim().toLowerCase() + '|' + scope;
   const baseCoursesById = new Map(base.courses.map(course => [course.id, course]));
-  const baseCoursesByImportKey = new Map();
+  const baseIdsByCsvId = new Map();
+  const baseIdByImportKey = new Map();
   for (const course of base.courses) {
-    const key = scopedImportKey(base, course);
-    if (key) baseCoursesByImportKey.set(key, course);
+    const scope = courseImportScope(base, course);
+    const key = scopedKey(course.id, scope);
+    if (!baseIdsByCsvId.has(key)) baseIdsByCsvId.set(key, []);
+    baseIdsByCsvId.get(key).push(course.id);
+    if (course.importKey) baseIdByImportKey.set(scopedKey(course.importKey, scope), course.id);
   }
 
   const courseTargetIds = new Map();
-  const claimedBaseTargets = new Map();
+  const claimedBaseTargets = new Set();
   for (const course of incoming.courses) {
     const idTarget = baseCoursesById.get(course.id) || null;
     if (idTarget && courseYearScope(base, idTarget) !== courseYearScope(incoming, course)) {
       throw new Error('Die Kurs-ID ' + course.id + ' widerspricht dem strukturellen Kurskontext im vorhandenen Bestand.');
     }
-    const key = scopedImportKey(incoming, course);
-    const importKeyTarget = key ? (baseCoursesByImportKey.get(key) || null) : null;
-    if (idTarget && importKeyTarget && idTarget !== importKeyTarget) {
+    const scope = courseImportScope(incoming, course);
+    const key = course.importKey && scopedKey(course.importKey, scope);
+    const matches = new Set([
+      idTarget?.id,
+      baseIdByImportKey.get(scopedKey(course.id, scope)),
+      baseIdByImportKey.get(key),
+      ...(baseIdsByCsvId.get(key) || [])
+    ].filter(Boolean));
+    if (matches.size > 1) {
       throw new Error('Die Kursidentität ' + course.id + ' ist zwischen ID und externer Kurskennung widersprüchlich.');
     }
-    const target = idTarget || importKeyTarget;
-    if (target) {
-      const previousClaim = claimedBaseTargets.get(target.id);
-      if (previousClaim && previousClaim !== course.id) {
-        throw new Error('Mehrere eingehende Kurse beanspruchen denselben Zielkurs ' + target.id + '.');
-      }
-      claimedBaseTargets.set(target.id, course.id);
+    const [targetId] = matches;
+    if (claimedBaseTargets.has(targetId)) {
+      throw new Error('Mehrere eingehende Kurse beanspruchen denselben Zielkurs ' + targetId + '.');
     }
-    courseTargetIds.set(course.id, target ? target.id : course.id);
+    if (targetId) claimedBaseTargets.add(targetId);
+    courseTargetIds.set(course.id, targetId || course.id);
   }
 
   const baseAssessmentsById = new Map(base.assessments.map(assessment => [assessment.id, assessment]));

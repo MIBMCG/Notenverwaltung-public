@@ -6,6 +6,7 @@ const vm = require('node:vm');
 
 const { readSourceLines, extractFunction } = require('./harness/extract.js');
 const { loadModules } = require('./harness/load.js');
+const { buildCourseState, addAssessment } = require('./harness/fixtures.js');
 const { loadEsmGraph } = require('./harness/load-esm-graph.js');
 
 test('A4: missing main category leaves archive and earlier assessment references intact', () => {
@@ -224,6 +225,7 @@ function loadCoursesRenderer(modules, state, document, options = {}) {
     readState: commitHarness.readState,
     commitStateChange: commitHarness.commitStateChange,
     render: () => {},
+    confirmPeriodChanges: options.confirmPeriodChanges,
     bindCourseSchemaContextEditor() {},
     canManageWrittenExamSubjectQ4() { return false; },
     getOverallMetricLabel() { return 'Gesamtnoten'; },
@@ -235,12 +237,124 @@ function loadCoursesRenderer(modules, state, document, options = {}) {
   const lines = readSourceLines();
   const source = `${extractFunction(lines, 'isStateCommitAborted')}\n` +
     `${extractFunction(lines, 'requireActiveCourse')}\n` +
+    `${extractFunction(lines, 'restoreWithPeriods')}\n` +
     `${extractFunction(lines, 'requireStudent')}\n` +
     `${extractFunction(lines, 'renderCoursesSection')}\n` +
     'globalThis.__renderCoursesSection = renderCoursesSection;';
   vm.runInContext(source, modules.sandbox, { filename: 'renderCoursesSection.js' });
   return modules.sandbox.__renderCoursesSection;
 }
+
+function archivedJanuaryCourse(options = {}) {
+  const modules = loadModules();
+  const ctx = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
+  const { state, course, categoryIds, students: [student] } = ctx;
+  course.upperSecContext = { courseType: 'basic', qualificationYear: 'q3-q4' };
+  const february = { h1EndMonth: 1, h1EndDay: 31, h2StartMonth: 2, h2StartDay: 1 };
+  if (options.custom) course.termCutoffs = february;
+  const january = { ...state.settings.halfYearSettings.seckII, schoolYearStartYear: 2026, h1EndYear: 2026, h2StartYear: 2027 };
+  state.settings.halfYearSettings.seckII = { ...january, ...february, h1EndYear: 2027 };
+  const fields = { categoryId: categoryIds.written, term: '2026-H1', date: '2027-01-15', termAssignment: 'auto' };
+  const exam = addAssessment(modules, ctx, { ...fields, title: 'Januarklausur' });
+  addAssessment(modules, ctx, { ...fields, termAssignment: 'manual' });
+  addAssessment(modules, ctx, { ...fields, date: null });
+  modules.DomainModel.setTermResult(state, course.id, student.id, '2026-H1', 0);
+  modules.DomainModel.archiveCourse(state, course.id);
+  state.settings.halfYearSettings.seckII = january;
+  const other = modules.DomainModel.createCourse({ name: 'Anderer Kurs', schemaMode: 'uppersec' });
+  state.courses.push(other);
+  addAssessment(modules, { state, course: other }, fields);
+  const document = createDocumentStub();
+  const container = document.createElement('main');
+  const alerts = [];
+  loadCoursesRenderer(modules, state, document, { alert: text => alerts.push(text), ...options })(container);
+  const restore = () => findElement(container, element => element.textContent === 'Wiederherstellen').dispatch('click');
+  return { modules, state, course, exam, alerts, restore };
+}
+
+test('R05 – Wechsel Februar auf Januar prüft nur datierte automatische Leistungen des Archivkurses', async () => {
+  for (const custom of [false, true]) {
+    let preview = [];
+    const { modules, course, restore, alerts } = archivedJanuaryCourse({
+      custom, confirmPeriodChanges(changes) { preview = changes; return true; }
+    });
+    const snapshot = JSON.stringify(course.archiveSnapshot);
+    await restore();
+    assert.deepEqual(alerts, []);
+    const saved = modules.sandbox.readState();
+    const [exam, manual, undated, other] = saved.assessments;
+    assert.equal(exam.term, custom ? '2026-H1' : '2026-H2');
+    assert.deepEqual([manual.term, undated.term, other.term], ['2026-H1', '2026-H1', '2026-H1']);
+    assert.equal(preview.length, custom ? 0 : 1);
+    if (!custom) {
+      assert.equal(preview[0].assessmentId, exam.id);
+      assert.equal(preview[0].hasFixedResult, true);
+    }
+    assert.equal(saved.courses[0].archivedAt, null);
+    assert.equal(saved.courses[0].termResults[0].points, 0);
+    assert.equal(JSON.stringify(saved.courses[0].archiveHistory[0].snapshot), snapshot);
+  }
+});
+
+test('R05 – Wiederherstellen behält das bestätigte Gutachten und übernimmt die lokale Kategorie', async () => {
+  const { modules, state, course, exam, restore, alerts } = archivedJanuaryCourse({ confirmPeriodChanges: () => true });
+  const student = state.students[0];
+  const sheet = loadEsmGraph('src/domain/exam-sheet.js').exports;
+  const marking = loadEsmGraph('src/domain/exam-marking.js').exports;
+  course.subject = 'Chemie';
+  exam.correction = sheet.createSheet(marking.suggestProfile(course, 'Q3'));
+  exam.correction.tasks = [{ id: 'a', title: '1', max: 10 }];
+  const row = { ...sheet.createRow(student.id), points: { a: 0 }, language: 0, comment: 'Hinweis' };
+  exam.correction.rows = [row];
+  row.lastAccepted = sheet.snapshotFor({ course, assessment: exam, student, settings: state.settings }, row, '2027-01-18T12:00:00.000Z');
+  exam.scores[student.id] = row.lastAccepted.cell;
+  const before = JSON.stringify(exam.correction);
+  state.settings.categories.push({ id: 'local', name: 'Lokale Klausuren', active: true, subcategories: [] });
+  course.archiveRestoreReferences = { categories: [{ id: exam.categoryId, targetId: 'local' }] };
+  await restore();
+  assert.deepEqual(alerts, []);
+  const [saved] = modules.sandbox.readState().assessments;
+  assert.equal(saved.term, '2026-H2');
+  assert.equal(saved.categoryId, 'local');
+  assert.equal(JSON.stringify(saved.correction), before);
+  assert.equal(saved.scores[student.id].valueRaw, '0');
+});
+
+test('R05 – Abbruch, veraltete Vorschau und Sperre verhindern die Übernahme', async () => {
+  for (const decision of ['cancel', 'stale', 'preview', 'lock']) {
+    let saves = 0;
+    const { modules, state, course, alerts, restore } = archivedJanuaryCourse({
+      confirmPeriodChanges(changes) {
+        if (decision === 'stale') course.archiveNote = 'Inzwischen bearbeitet';
+        if (decision === 'preview') changes[0].to = '2027-H2';
+        if (decision === 'lock') modules.sandbox.uiStateEpoch++;
+        return decision !== 'cancel';
+      },
+      persistState: async () => { saves++; }
+    });
+    await restore();
+    assert.equal(saves, 0, decision);
+    assert.equal(modules.sandbox.readState(), state);
+    assert.ok(course.archivedAt);
+    assert.equal(state.assessments[0].term, '2026-H1');
+    if (decision === 'stale' || decision === 'preview') assert.match(alerts[0], /erneut/);
+    else assert.deepEqual(alerts, []);
+  }
+});
+
+test('R05 – ungültiges Schuljahr und Speicherfehler lassen den gesamten Archivkurs unverändert', async () => {
+  for (const invalidDate of [true, false]) {
+    const { state, exam, modules, alerts, restore } = archivedJanuaryCourse({
+      confirmPeriodChanges: () => true,
+      persistState: async () => { throw new Error('Speicherfehler'); }
+    });
+    if (invalidDate) exam.date = '1000-01-15';
+    const before = JSON.stringify(state);
+    await restore();
+    assert.match(alerts[0], invalidDate ? /Schuljahr/ : /Speicherfehler/);
+    assert.equal(JSON.stringify(modules.sandbox.readState()), before);
+  }
+});
 
 function loadStudentsRenderer(modules, state, document, options = {}) {
   const commitHarness = createCommitHarness(modules, state, options.persistState);

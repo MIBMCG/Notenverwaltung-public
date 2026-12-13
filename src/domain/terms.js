@@ -1,6 +1,6 @@
 import { SCHEMA_MODES, createUpperSecPeriods } from './state.js';
 import { getSettingsForCourse } from './course-settings.js';
-import { listAssessmentsForCourse } from './assessments.js';
+import { isCanonicalTerm, listAssessmentsForCourse } from './assessments.js';
 import { resolveQualificationPhase } from './courses.js';
 
 function yearOffset(month, day, startMonth, startDay) {
@@ -141,7 +141,8 @@ export function parseAssessmentDateValue(value) {
 export function resolveAssessmentTermFromDateValue(date, course, settings) {
   const boundaries = resolveSchoolYearBoundaries(date, course, settings);
   if (!boundaries) return null;
-  return `${boundaries.schoolYearStartYear}-${date >= boundaries.h2Start ? 'H2' : 'H1'}`;
+  const term = `${boundaries.schoolYearStartYear}-${date >= boundaries.h2Start ? 'H2' : 'H1'}`;
+  return isCanonicalTerm(term) ? term : null;
 }
 
 export function resolveAssessmentTermsForResult(course, selectedTerm) {
@@ -186,6 +187,7 @@ export function formatCourseTermLabel(term, course, settings, options = {}) {
 }
 
 export function describePeriodChange(assessment, course, to, previousSettings, nextSettings, sourceCourse = course) {
+  if (!isCanonicalTerm(to)) throw new Error('Das Leistungsdatum ergibt kein darstellbares Schuljahr. Bitte Datum und Stichtage prüfen.');
   const from = assessment.term;
   return {
     courseId: course.id, courseName: course.name, assessmentId: assessment.id,

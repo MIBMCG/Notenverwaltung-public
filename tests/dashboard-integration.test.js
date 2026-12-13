@@ -422,7 +422,7 @@ test('der Seitenrahmen markiert alle Routen und öffnet das mobile Menü ohne Ne
     'die kompakte Kopfleiste darf keinen großen Produkttitel mehr enthalten');
   assert.equal(findByText(nav, 'Übersicht').getAttribute('aria-current'), 'page');
   assert.equal(nav.querySelectorAll('button').map(button => button.textContent).join('|'),
-    'Übersicht|Noten|Kurse|Stammdaten|Statistik|Einstellungen|Import / Export|Klausurnotenrechner');
+    'Übersicht|Noten|Kurse|Stammdaten|Statistik|Einstellungen|Import / Export|Klausuren & Gutachten');
   const navIcon = nav._find(element => element.tagName === 'SVG');
   assert.equal(navIcon.namespaceURI, 'http://www.w3.org/2000/svg',
     'die Navigation braucht browsergültige lokale SVG-Symbole');
@@ -899,7 +899,7 @@ test('das mobile Menü lässt echte sparse Editorwerte und den Navigationsguard 
 
 test('jeder Menüweg aus der Noteneingabe wartet echte ungültige und gültige Entwürfe ab', async () => {
   const destinations = [
-    'Noten', 'Kurse', 'Stammdaten', 'Statistik', 'Einstellungen', 'Import / Export', 'Klausurnotenrechner'
+    'Noten', 'Kurse', 'Stammdaten', 'Statistik', 'Einstellungen', 'Import / Export', 'Klausuren & Gutachten'
   ];
   const { app, input } = await gradesheetApp();
   const toggle = findByText(app.root, 'Navigation öffnen');
@@ -2616,9 +2616,12 @@ test('Sek I exposes correction only for written assessments in headers and manag
   const app = await loadDashboardUi({ state });
   await app.UiShell.init('app');
   await openGradesheetAndWaitForResume(app, findByAttribute(app.root, 'data-course-id', course.id));
-  const actions = app.root.querySelectorAll('button').filter(el => el.textContent === 'Korrigieren');
+  const actions = app.root.querySelectorAll('button').filter(el => el.textContent === 'Gutachten');
   assert.equal(actions.length, 2);
-  for (const action of actions) assert.equal(action.getAttribute('aria-label'), 'Schriftlich korrigieren');
+  for (const action of actions) {
+    assert.equal(action.getAttribute('aria-label'), 'Gutachten für Schriftlich');
+    assert.equal(action.getAttribute('aria-haspopup'), 'dialog');
+  }
 });
 
 test('assessment preview waits for editors and returns from details to the same header', async () => {

@@ -58,8 +58,9 @@ test('Sammeldruck behält bestätigte Sek-I-Altbögen auch nach einem Kategoriew
 test('real calculator opens the linked workspace alongside the quick calculator',async()=>{
   const app=await loadDashboardUi();
   await app.UiShell.init('app');
-  await app.root._find(e=>e.tagName==='BUTTON' && e.textContent.includes('Klausurnotenrechner')).dispatch('click');
+  await app.root._find(e=>e.tagName==='BUTTON' && e.textContent.includes('Klausuren & Gutachten')).dispatch('click');
   assert.ok(findByText(app.root,'Klausurkorrektur'));
+  assert.ok(app.root.querySelector('.exam-calculator'));
 });
 test('Offene Matrix warnt beim Verlassen und verhindert die automatische Sitzungssperre nicht',async()=>{
   const m=loadModules(),ctx=buildCourseState(m,{schemaMode:'uppersec'});
@@ -71,7 +72,7 @@ test('Offene Matrix warnt beim Verlassen und verhindert die automatische Sitzung
   const app=await loadDashboardUi({state:ctx.state});
   await app.UiShell.init('app');
   const click=text=>app.root._find(e=>e.tagName==='BUTTON' && e.textContent.includes(text)).dispatch('click');
-  await click('Klausurnotenrechner');
+  await click('Klausuren & Gutachten');
   const select=app.root._find(e=>e.tagName==='SELECT' && e.parentNode.textContent.startsWith('Schriftliche Leistung'));
   select.value=exam.id;await select.dispatch('change');
   await click('Einzelkorrektur');
@@ -141,6 +142,44 @@ test('exam editor drains newer revisions, keeps failed edits for retry and rejec
   assert.deepEqual(saved,[1,2,4]);
   editor.dispose();
 });
+test('Konflikt beim Speichern bleibt auch bei Wiederholung geschützt, Verwerfen öffnet den neuesten Bogen', async () => {
+  const {document,root}=require('./harness/start-dom').createStartDocument();
+  const m=loadModules(),ctx=buildCourseState(m);
+  const item=addAssessment(m,ctx,{categoryId:ctx.categoryIds.written});
+  const {createSheet,createRow}=loadEsmGraph('src/domain/exam-sheet.js').exports;
+  const {suggestProfile}=loadEsmGraph('src/domain/exam-marking.js').exports;
+  const {renderExamWorkspace}=loadEsmGraph('src/ui/exam-workspace.js',{globals:{document,setTimeout,clearTimeout}}).exports;
+  const sheet=item.correction=createSheet({...suggestProfile(ctx.course),reviewed:true});
+  sheet.tasks.push({id:'a',title:'Aufgabe',max:2});
+  sheet.rows.push({...createRow(ctx.students[0].id),comment:'Alt'});
+  let dispose;
+  function navigate(view){
+    dispose?.();
+    root.replaceChildren();
+    dispose=renderExamWorkspace(root,view,{
+      read:()=>ctx.state,register:()=>()=>{},active:()=>true,navigate,commit:fn=>fn(ctx.state)
+    });
+  }
+  navigate({courseId:ctx.course.id,assessmentId:item.id,mode:'individual'});
+  const comment=root.querySelector('textarea');
+  comment.value='Entwurf';
+  await comment.dispatch('input');
+  item.correction={...sheet,rows:[{...sheet.rows[0],comment:'Anderer Stand'}]};
+  const click=text=>root._find(e=>e.tagName==='BUTTON' && e.textContent===text).dispatch('click');
+  await click('Kursübersicht');
+  assert.match(root.textContent,/zwischenzeitlich geändert/);
+  assert.ok(findByText(root,'Erneut versuchen'));
+  await click('Erneut versuchen');
+  assert.equal(item.correction.rows[0].comment,'Anderer Stand');
+  assert.equal(root.querySelector('textarea').value,'Entwurf');
+  const discard=click('Ungespeicherte Änderungen verwerfen');
+  await new Promise(setImmediate);
+  await click('Verwerfen');
+  await discard;
+  assert.equal(root.querySelector('textarea').value,'Anderer Stand');
+  dispose();
+});
+
 test('removing a person clears their private draft and an archived draft alone protects identity',()=>{
   const m=loadModules(),ctx=buildCourseState(m,{studentCount:2});
   const a=addAssessment(m,ctx,{categoryId:ctx.categoryIds.written});

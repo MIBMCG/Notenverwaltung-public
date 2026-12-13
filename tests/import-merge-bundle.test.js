@@ -183,6 +183,8 @@ function loadArtifactMergeCommit({ htmlLines = readSourceLines(htmlPath), initia
     extractFunction(htmlLines, 'overwriteStateObject'),
     extractFunction(htmlLines, 'prepareSingleArchiveImport'),
     extractFunction(htmlLines, 'supplementMissingImportPeriods'),
+    extractFunction(htmlLines, 'sameExamData'),
+    extractFunction(htmlLines, 'assertImportPreserved'),
     extractAsyncFunction(htmlLines, 'commitImportedState'),
     '  globalThis.__artifactMerge = mergeImportedStateIntoCurrent;',
     '  globalThis.__commitImportedMergeState = commitImportedState;',

@@ -159,6 +159,9 @@ function loadModules({
     { filename: 'src/domain/terms.js.bundle.js' }
   );
   sandbox.parseAssessmentDateValue = sandbox.__terms_exports.parseAssessmentDateValue;
+  sandbox.describePeriodChange = sandbox.__terms_exports.describePeriodChange;
+  vm.runInContext(bundleEsmGraph('src/domain/assessments.js', { globalName: '__assessments_exports' }), sandbox);
+  sandbox.isCanonicalTerm = sandbox.__assessments_exports.isCanonicalTerm;
   vm.runInContext(
     bundleEsmGraph('src/infrastructure/storage.js', {
       globalName: '__storage_exports',
@@ -219,4 +222,41 @@ function loadModules({
   };
 }
 
-module.exports = { loadModules, localStorageStub, seededRandom };
+let excelExportBundle;
+
+function loadExcelExporter(modules, state, onDownload, { createWorkbookBlob } = {}) {
+  const lines = readSourceLines();
+  if (!excelExportBundle) {
+    excelExportBundle = bundleEsmGraph('src/transfer/excel-export.js', {
+      globalName: '__excel_export_exports'
+    });
+  }
+  Object.assign(modules.sandbox, {
+    state,
+    Blob,
+    Uint8Array,
+    ArrayBuffer,
+    setTimeout,
+    clearTimeout,
+    downloadTextFile: onDownload,
+    downloadBlobFile: onDownload
+  });
+  vm.runInContext(excelExportBundle, modules.sandbox, { filename: 'src/transfer/excel-export.js.bundle.js' });
+  Object.assign(modules.sandbox, modules.sandbox.__excel_export_exports);
+  modules.sandbox.window.alert = message => { throw new Error(message); };
+  if (createWorkbookBlob) modules.sandbox.createExcelWorkbookBlob = createWorkbookBlob;
+  const source = `${extractFunction(lines, 'resolveAssessmentTermFromDateValue')}\n` +
+    `${extractFunction(lines, 'getAssessmentTerm')}\n` +
+    `${extractFunction(lines, 'isAssessmentNotScheduledForStudent')}\n` +
+    `${extractFunction(lines, 'formatReportScorePresentation')}\n` +
+    `${extractFunction(lines, 'buildUpperSecResultPresentation')}\n` +
+    `${extractFunction(lines, 'buildUpperSecContextPresentation')}\n` +
+    `${extractFunction(lines, 'listReportedTermsForStudent')}\n` +
+    `${extractFunction(lines, 'buildTransferRows')}\n` +
+    `${extractFunction(lines, 'exportTransferExcel')}\n` +
+    'globalThis.__exportTransferExcel = exportTransferExcel;';
+  vm.runInContext(source, modules.sandbox, { filename: 'exportTransferExcel.js' });
+  return modules.sandbox.__exportTransferExcel;
+}
+
+module.exports = { loadModules, loadExcelExporter, localStorageStub, seededRandom };

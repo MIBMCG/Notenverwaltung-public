@@ -44,7 +44,7 @@ test('all warned records skipped leaves published state untouched and does not s
   assert.ok(h.alerts.some(message => message.includes('Keine gültigen Zeilen übernommen')));
 });
 
-test('Skip replays from the current base and keeps an existing Q4 flag false after save', async () => {
+function setupQ4() {
   const h = setup();
   const domain = h.modules.DomainModel;
   const base = h.importer.getState();
@@ -56,11 +56,50 @@ test('Skip replays from the current base and keeps an existing Q4 flag false aft
   domain.addCourseToState(base, course);
   domain.enrollStudentInCourse(base, 'c1', 's1');
   domain.setWrittenExamSubjectQ4(base, 'c1', 's1', false);
-  const csv = [
-    `${HEADER_8};Schema;Kursart;Qualifikationsabschnitt;3. Pruefungsfach schriftlich`,
-    'bio-q4;Biologie GK;Biologie;;external-s1;Muster;;2008-04-03;Sek II;GK;Q3/Q4;Ja',
-    'bio-q4;Biologie GK;Biologie;;external-s2;Beispiel;Ben;2008-05-04;Sek II;GK;Q3/Q4;Nein'
-  ].join('\n');
+  const header = `${HEADER_8};Schema;Kursart;Qualifikationsabschnitt;3. Pruefungsfach schriftlich`;
+  const existing = 'bio-q4;Biologie GK;Biologie;;s1;Muster;Mia;2008-04-03;Sek II;GK;Q3/Q4;Ja';
+  const added = 'bio-q4;Biologie GK;Biologie;;external-s2;Beispiel;Ben;2008-05-04;Sek II;GK;Q3/Q4;Nein';
+  return { h, header, existing, added };
+}
+
+test('C1 – Q4-Vorschau unterscheidet Gleichnamige im ganzen Kurs auch bei nur einer Änderung', () => {
+  for (const external of [false, true]) {
+    const { h, header, existing } = setupQ4();
+    const state = h.importer.getState();
+    const domain = h.modules.DomainModel;
+    const second = domain.createStudent({ ...state.students[0], id: 's2' });
+    domain.addStudentToState(state, second);
+    domain.enrollStudentInCourse(state, 'c1', second.id);
+    if (external) {
+      state.students[0].importKey = 'Kennung-A';
+      second.importKey = 'Kennung-B';
+    }
+    h.importer.importCsvText([header, existing.replace(';s1;', external ? ';Kennung-A;' : ';s1;')].join('\n'));
+    const text = collectCsvElementText(h.document.body);
+    assert.match(text, external ? /Kennung-A/ : /\bs1\b/);
+    assert.doesNotMatch(text, /Kennung-B|\bs2\b/);
+    assert.match(text, /Nein → Ja/);
+  }
+});
+
+test('C1 – Q4-Vorschau trennt die vorgesehene Klausur von der Kursgewichtung', () => {
+  const { h, header, existing } = setupQ4();
+  const state = h.importer.getState();
+  state.settings.categories.find(item => item.name === 'Schriftlich').active = false;
+  h.importer.importCsvText([header, existing].join('\n'));
+  const text = collectCsvElementText(h.document.body);
+  assert.match(text, /in Q4 vorgesehen/i);
+  assert.match(text, /Kursgewichtung/);
+  assert.doesNotMatch(text, /zählen in Q4 mit/);
+});
+
+test('R04 – bestehendes Q4-Kennzeichen bleibt nach Überspringen der betroffenen Zeile unverändert', async () => {
+  const { h, header, existing, added } = setupQ4();
+  const csv = [header, existing.replace(';Mia;', ';;'), added].join('\n');
+  const prepare = h.modules.sandbox.__csvImportOrchestrator.prepareCsvImport;
+  assert.equal(prepare(csv, h.importer.getState()).writtenExamChanges.length, 1);
+  const appliedChanges = prepare(csv, h.importer.getState(), { excludeStartLines: [2] }).writtenExamChanges;
+  assert.equal(appliedChanges.length, 0);
   h.importer.importCsvText(csv);
   assert.ok(button(h.document.body, 'Fehlerhafte Zeilen überspringen'));
 
@@ -70,6 +109,83 @@ test('Skip replays from the current base and keeps an existing Q4 flag false aft
   assert.equal(h.importer.getState().courses[0].enrollments[0].writtenExamSubjectQ4, false);
   assert.equal(h.importer.getState().courses[0].enrollments.length, 2);
   assert.ok(h.alerts.some(message => /übersprungen \(1\)/.test(message)));
+  assert.match(h.alerts.at(-1), /Geänderte Q4-Kennzeichen: 0/);
+});
+
+test('R04 – bestehendes Q4-Kennzeichen braucht nach beiden Warnentscheidungen eine Bestätigung', async () => {
+  for (const skip of [true, false]) {
+    const { h, header, existing, added } = setupQ4();
+    const rows = skip ? [existing, added.replace(';Ben;', ';;')] : [existing.replace(';Mia;', ';;'), added];
+    h.importer.importCsvText([header, ...rows].join('\n'));
+    await button(h.document.body, skip ? 'Fehlerhafte Zeilen überspringen' : 'Trotz Fehler übernehmen').click();
+    assert.equal(h.saved.length, 0);
+    assert.match(collectCsvElementText(h.document.body), /Nein → Ja/);
+    await button(h.document.body, 'Änderungen übernehmen').click();
+    assert.equal(h.saved.length, 1);
+    assert.equal(h.saved[0].courses[0].enrollments[0].writtenExamSubjectQ4, true);
+    assert.equal(h.saved[0].students.length, skip ? 1 : 2);
+    assert.match(h.alerts.at(-1), skip ? /übersprungen \(1\)/ : /übernommen \(1\)/);
+    assert.match(h.alerts.at(-1), /Geänderte Q4-Kennzeichen: 1/);
+  }
+});
+
+test('R04 – bestehendes Q4-Kennzeichen benötigt nach einer Bestandsänderung eine neue Entscheidung', async () => {
+  for (const flagChanged of [false, true]) {
+    const { h, header, existing, added } = setupQ4();
+    h.importer.importCsvText([header, existing, added].join('\n'));
+    const old = button(h.document.body, 'Änderungen übernehmen');
+    assert.ok(old);
+    const pending = h.importer.commitOtherChange(candidate => {
+      candidate.settings.schoolProfile.name = 'Neuer Stand';
+      if (flagChanged) h.modules.DomainModel.setWrittenExamSubjectQ4(candidate, 'c1', 's1', true);
+    });
+    await Promise.all([pending, old.click()]);
+    assert.equal(h.saved.length, 1);
+    const fresh = button(h.document.body, flagChanged ? 'CSV-Vorschau übernehmen' : 'Änderungen übernehmen');
+    assert.ok(fresh);
+    assert.notEqual(fresh, old);
+    await fresh.click();
+    assert.equal(h.saved.length, 2);
+    assert.equal(h.saved[1].settings.schoolProfile.name, 'Neuer Stand');
+    assert.match(h.alerts.at(-1), flagChanged ? /Geänderte Q4-Kennzeichen: 0/ : /Geänderte Q4-Kennzeichen: 1/);
+  }
+});
+
+test('R04 – bestehendes Q4-Kennzeichen wird nach Überspringen und Namensänderung erneut vorgelegt', async () => {
+  const { h, header, existing, added } = setupQ4();
+  h.importer.importCsvText([header, existing, added.replace(';Ben;', ';;')].join('\n'));
+  await button(h.document.body, 'Fehlerhafte Zeilen überspringen').click();
+  const old = button(h.document.body, 'Änderungen übernehmen');
+  h.importer.getState().courses[0].name = 'Umbenannter Kurs';
+  await old.click();
+  assert.equal(h.saved.length, 0);
+  assert.match(collectCsvElementText(h.document.body), /Umbenannter Kurs/);
+  assert.equal(button(h.document.body, 'Fehlerhafte Zeilen überspringen'), null);
+  const fresh = button(h.document.body, 'Änderungen übernehmen');
+  assert.notEqual(fresh, old);
+  await fresh.click();
+  assert.equal(h.saved.length, 1);
+  assert.equal(h.saved[0].students.length, 1);
+  assert.match(h.alerts.at(-1), /übersprungen \(1\)/);
+});
+
+test('R04 – bestehendes Q4-Kennzeichen bleibt bei Speicherfehler und Sitzungssperre unverändert', async () => {
+  const { h, header, existing } = setupQ4();
+  const before = clone(h.importer.getState());
+  h.importer.importCsvText([header, existing].join('\n'));
+  const apply = button(h.document.body, 'Änderungen übernehmen');
+  assert.ok(apply);
+  const save = h.modules.Storage.saveState;
+  h.modules.Storage.saveState = async () => { throw new Error('Testfehler'); };
+  await apply.click();
+  assert.deepEqual(clone(h.importer.getState()), before);
+  assert.match(h.alerts.at(-1), /nicht gespeichert/);
+  h.modules.Storage.saveState = save;
+  h.importer.invalidateStateEpoch();
+  await apply.click();
+  assert.equal(h.saved.length, 0);
+  assert.equal(button(h.document.body, 'Änderungen übernehmen'), null);
+  assert.deepEqual(clone(h.importer.getState()), before);
 });
 
 test('a different published state invalidates both warning choices and opens a fresh warning preview', async () => {

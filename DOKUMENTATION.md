@@ -44,9 +44,9 @@ Entwicklungswerkzeugen; die ausgelieferte Datei benötigt weiterhin keine
 Paketverwaltung und keine Serverkomponente. `Notenverwaltung.html` kann direkt
 im Browser geöffnet werden. Alle Nutzdaten werden lokal im Browser gespeichert.
 
-Programmfassung: **1.8.0 vom 10.12.2026**. Öffentliche Downloads gehören zum
+Programmfassung: **1.8.1 vom 13.12.2026**. Öffentliche Downloads gehören zum
 Repository MIBMCG/Notenverwaltung-public; die frühere private Ablage ist davon
-getrennt. Maßgeblich sind die [Release-Hinweise für 1.8.0](docs/releases/1.8.0.md).
+getrennt. Maßgeblich sind die [Release-Hinweise für 1.8.1](docs/releases/1.8.1.md).
 Die sichtbare Versionsnummer ist unabhängig von `state.version`, das nur das
 gespeicherte Datenformat bezeichnet. Ältere Prüfnachweise und Versionsangaben
 in den folgenden Abschnitten sind historische Zwischenstände.
@@ -110,7 +110,7 @@ Die Anwendung benoetigt einen Browser mit Unterstuetzung fuer:
 - moderne DOM-APIs
 
 Das frühe M06-Architekturgate für `file:` wurde mit Edge, Chrome und Firefox
-abgeschlossen. Daraus folgt keine vollständige Browserabnahme für Version 1.8.0.
+abgeschlossen. Daraus folgt keine vollständige Browserabnahme für Version 1.8.1.
 Die erfolgreiche Nutzerrückmeldung zu Nachrüstung und Wiederherstellung nennt
 keinen Browser und kein Betriebssystem. Safari/macOS sind damit nicht bestätigt.
 Fehlt die verlässliche Sperre, bleibt die Bearbeitung deaktiviert. Andere
@@ -258,7 +258,7 @@ Wichtige Aufgaben:
 - Theme-Umschaltung hell/dunkel.
 - Kopfbereich mit Logo, Kursauswahl, Backup und Reset.
 - Navigation zwischen den Bereichen.
-- Rendering der Kursverwaltung, Stammdaten, Notentabelle, Statistik, Einstellungen, Import/Export und Klausurnotenrechner.
+- Rendering der Kursverwaltung, Stammdaten, Notentabelle, Statistik, Einstellungen, Import/Export sowie Klausuren und Gutachten.
 - Reaktion auf Session-Sperre.
 - Neuberechnung von Leistungs-Halbjahren nach geaenderten Halbjahreseinstellungen.
 
@@ -270,7 +270,7 @@ Hauptbereiche der Navigation:
 - `stats`: Statistik
 - `settings`: Einstellungen
 - `import`: Import / Export
-- `exam`: Klausurnotenrechner
+- `exam`: Klausuren & Gutachten mit Schnellrechner
 
 ## 4. Zentrale Funktionalitaeten
 
@@ -292,6 +292,8 @@ In der Kursverwaltung werden Kurse angelegt und gepflegt. Ein Kurs enthaelt unte
 - einen Snapshot der beim Archivieren gueltigen Bewertungsgrundlagen
 
 Archivierte Kurse bleiben mit Einschreibungen, Leistungen und Scores im verschluesselten Gesamtstate. Sie werden in aktuellen Kurslisten, Noteneingabe, Statistik und Standardexporten ausgeblendet. Beim manuellen Archivieren koennen ein Aufbewahrungsdatum und eine Notiz erfasst werden; beim Schuljahreswechsel gelten die Angaben gemeinsam fuer alle alten Kurse. Beide Verwaltungsangaben lassen sich spaeter ueber `Aufbewahrung bearbeiten` korrigieren, waehrend Leistungen und Bewertungsgrundlagen unveraendert bleiben. In der Kursverwaltung oeffnet `Ansehen` eine schliessbare, tastaturbedienbare In-App-Nur-Lese-Ansicht mit Kursmetadaten, Schuelerliste und Leistungsuebersicht. Daneben koennen Archive verschluesselt exportiert oder wiederhergestellt werden. Der Archivexport nimmt neben eingeschriebenen Schueler:innen auch alle nur noch ueber Score-Schluessel referenzierten Schueler:innen auf. Schueler:innen mit Bezug zu einem archivierten Kurs koennen nicht global geloescht werden. Es erfolgt keine automatische Loeschung; das Datum dient ausschliesslich als Pruefhinweis.
+
+Bei `Wiederherstellen` prüft die Anwendung nur die datierten, automatisch zugeordneten Leistungen des gewählten Archivkurses. Maßgeblich sind die aktuellen Zeiträume und die eigenen Stichtage des Kurses. Die Vorschau zeigt für jede Verschiebung den bisherigen und den neuen Zeitraum und weist auf bestehende Festsetzungen hin. Manuelle Zuordnungen, undatierte Leistungen, Festsetzungen und bestätigte Gutachten bleiben erhalten. Nach Zustimmung berechnet die Anwendung die Änderungen erneut und speichert sie zusammen mit der Reaktivierung. Bei verändertem Bestand oder abweichender Vorschau muss die Wiederherstellung erneut gestartet werden. Der frühere Archivstand bleibt im Archivverlauf erhalten.
 
 Bewertungsschemata:
 
@@ -324,6 +326,10 @@ vorhandene Formular fuer den aktuellen Kurs und fokussiert dessen Kategorie.
 werden vorher abgeschlossen; eine ungueltige Eingabe oder ein fehlgeschlagener
 Speichervorgang verhindert den Wechsel und bleibt zur Korrektur sichtbar.
 
+Die Schaltflächen **Bearbeiten** und **Löschen** stehen für Leistungen im aktuellen und im unmittelbar folgenden Halbjahr zur Verfügung. Beim Anlegen oder Verschieben in ein anderes Halbjahr zeigt die Anwendung das Ziel an und fragt vor dem Speichern nach. Bei Abbruch bleibt der Entwurf erhalten. Auch eine weiter vorausliegende Leistung lässt sich nach Bestätigung anlegen.
+
+Unter **Leistungen verwalten → Zeitraum korrigieren** lässt sich eine Leistung eines aktiven Kurses aus einem anderen Halbjahr in das aktuelle oder nächste Halbjahr zurückholen. Beim Wechsel der Leistung im Dialog verschwinden Fehlermeldungen und Feldmarkierungen der vorigen Auswahl. Nur Datum, Halbjahr und Zuordnungsmodus können sich dabei ändern. Noten, Gutachten und Festsetzungen bleiben erhalten. Die Anwendung prüft Kurs und Ziel beim Speichern erneut.
+
 Ein Leistungsnachweis enthaelt:
 
 - Kursbezug
@@ -342,7 +348,11 @@ Der Schalter `In PDF-Berichten anzeigen` steuert die Einzelzeile in Einzel- und 
 
 Im Q4-Grundkurs bleibt die schriftliche Kategorie über ihre gespeicherte Kennung zugeordnet. Eine Änderung der Vorlagenprozente oder des Kategorienamens ändert diese Zuordnung nicht. Bei einem älteren Bestand mit mehrdeutiger Zuordnung nennen Detailansicht und Bericht die verwendete Kursgewichtung. Beim Zusammenführen und Reaktivieren eines Archivs verwendet der aktive Kurs die zugehörigen lokalen Kategoriekennungen. Der Archivstand behält die ursprünglichen Kennungen.
 
-In Sek I umfasst die Halbjahresnote in H1 die Leistungen aus H1. Die `Jahresgesamtnote (H1 + H2)` im H2-Bericht berücksichtigt die Einzelleistungen beider Halbjahre desselben Schuljahrs, auch wenn ein Kurs nur in H1 Bewertungen enthält. In Sek II gilt jeweils das einzelne Semester.
+Ist für eine Person in Q4 keine Klausur vorgesehen, bleibt die schriftliche Zelle auch bei deaktivierter Kategorie gesperrt. Die Tabelle und die interne Excel-Übergabe weisen einen gespeicherten Altwert gesondert aus. Im Schülerbericht erscheint nur „nicht vorgesehen“. Der Altwert geht weder in die Leistungsstatistik noch in Unterkategorie, Kategoriedurchschnitt oder Rechenwert ein. Der schriftliche Q4-Durchschnitt bleibt damit leer. Bei einer Auswertung für ein bestimmtes Semester gilt dessen Klausurregel. Ohne vorgegebenes Semester prüft die Anwendung jede Leistung anhand ihres eigenen Zeitraums. Fehlt eine andere Kategorie in der Gewichtung, hat das keinen Einfluss auf die persönliche Klausurzulassung.
+
+In Sek I umfasst die Halbjahresnote in H1 die Leistungen aus H1. Die `Jahresgesamtnote (H1 + H2)` im H2-Bericht berücksichtigt die Einzelleistungen beider Halbjahre desselben Schuljahrs. In Sek II gilt jeweils das einzelne Semester.
+
+Sobald für einen aktiven Sek-I-Kurs H2 beginnt, bieten die Schülerdetails und der Sammeldruck H2 auch bei ausschließlich in H1 erfassten Leistungen desselben Schuljahrs an. Maßgeblich sind das heutige Datum und die für den Kurs geltenden Halbjahresgrenzen. Bei **Alle Halbjahre** zeigen beide Druckwege das Jahresergebnis im H2-Abschnitt. Die H1-Einzelnoten bleiben im H1-Abschnitt. Es wird keine neue Bewertung gespeichert. Für Archivkurse wird kein Zeitraum ergänzt.
 
 Score-Eintraege enthalten:
 
@@ -444,9 +454,19 @@ Beispiele:
 
 Fuer Sek II koennen die Halbjahre in der UI als Q-Phasen dargestellt werden, die interne Speicherung bleibt jedoch im H-Format.
 
+Beim Anlegen und Bearbeiten einer Leistung muss das Datum zu einem Schuljahr mit vierstelligem Anfangsjahr gehören. Bei einem Schuljahresbeginn im August fällt der 11.03.1000 beispielsweise ins Jahr 999/1000. Die Anwendung weist ein solches Datum auch bei manueller Halbjahreswahl zurück. Der Entwurf bleibt zur Korrektur geöffnet. Die Prüfung verwendet die beim Speichern wirksamen Stichtage.
+
+Vor der Einrichtung und vor jedem Speichern prüft V1 eine separate Kopie des JSON-Texts wie beim Neustart. Erst nach erfolgreicher Prüfung verschlüsselt die Anwendung den ursprünglichen Text. V2 behält seine weitergehende Inhaltsprüfung. Bei einem Fehler bleibt der bisherige Bestand unverändert.
+
+Bei einem vollständigen V1-Bestand ohne offenes Speicherjournal kann nach erfolgreicher Passwortprüfung der Start an einer ungültigen Halbjahreszuordnung scheitern. **Verschlüsselten Originalbestand sichern** lädt dann die unveränderten Werte für Salt und Payload als `notenverwaltung_enc_v1` herunter. Die Anwendung bleibt gesperrt. Wähle genau diesen Download und gib das Passwort erneut ein.
+
+Nur bei datierten automatischen Leistungen aktiver Kurse, deren gespeichertes Halbjahr exakt der früheren Berechnung mit den wirksamen Stichtagen entspricht, ist eine Reparatur möglich. Wähle jedes Datum ausdrücklich und prüfe das angezeigte Halbjahr. Die Anwendung ändert nur Datum und Halbjahr der betroffenen Leistungen an einer tiefen Kopie. Sie prüft die Rohdaten, die Migration einer weiteren Kopie und die erneut entschlüsselte Ausgabedatei. Bei einer mehrdeutigen Zuordnung, einem weiteren erkannten Defekt oder einem geänderten Browserbestand endet der Versuch ohne reparierte Datei.
+
+Bewahre beide Dateien getrennt auf. Teste die reparierte Kopie in einem leeren, getrennten Browserprofil über **Import / Export → Backup wiederherstellen** ohne Merge-Modus und prüfe die Inhalte nach einem Neustart. Die Reparatur ersetzt den lokalen Bestand zu keinem Zeitpunkt.
+
 Jede Leistung speichert die Herkunft ihrer Halbjahreszuordnung. Bei `termAssignment: "auto"` bestimmen das Leistungsdatum und die wirksamen Stichtage das Halbjahr. Bleibt das Datum beim Anlegen leer, speichert die Anwendung das dann aktuelle Halbjahr. Dieses bleibt beim Öffnen, bei einer Titeländerung und bei geänderten Stichtagen erhalten. Wird später ein Datum eingetragen, berechnet die Anwendung das Halbjahr anhand dieses Datums. Wird das Datum wieder entfernt, gilt das zuletzt gespeicherte Halbjahr. `termAssignment: "manual"` bezeichnet eine ausdrückliche Auswahl im Editor. Sie bleibt bei Neustart und Stichtagsänderungen erhalten. Archivierte Kurse behalten ihre gespeicherten Zuordnungen unabhängig von der Herkunft.
 
-Vorhandene kanonische Halbjahre ohne Herkunftsmerkmal werden bei der Migration vorsichtig als `manual` uebernommen, weil ihre fruehere Entstehung nicht sicher feststellbar ist. Fehlt das Halbjahr, darf es nach den bestehenden Regeln abgeleitet und als `auto` markiert werden. Eindeutig korrigierbare Altwerte werden getrimmt und grossgeschrieben, zum Beispiel ` 2025-h2 ` zu `2025-H2`. Unbekannte Werte wie `2025-H3` gelten als Integritaetsfehler; die Anwendung loescht sie nicht und ordnet sie keinem vermuteten Halbjahr zu.
+Vorhandene kanonische Halbjahre ohne Herkunftsmerkmal werden bei der Migration vorsichtig als `manual` uebernommen, weil ihre fruehere Entstehung nicht sicher feststellbar ist. Fehlt das Halbjahr, darf es nach den bestehenden Regeln abgeleitet und als `auto` markiert werden. Beim Import muss ein vorhandenes Leistungsdatum dafür unter den wirksamen Stichtagen ein darstellbares Schuljahr ergeben. Nur undatierte Leistungen erhalten ersatzweise das jüngste vorhandene oder das aktuelle Kurshalbjahr. Eindeutig korrigierbare Altwerte werden getrimmt und grossgeschrieben, zum Beispiel ` 2025-h2 ` zu `2025-H2`. Unbekannte Werte wie `2025-H3` gelten als Integritaetsfehler; die Anwendung loescht sie nicht und ordnet sie keinem vermuteten Halbjahr zu.
 
 Die Jahresanteile der Stichtage werden als relative Offsets zum Schuljahresbeginn verwendet. Damit gelten dieselben konfigurierten Monats- und Tagesgrenzen auch in folgenden Schuljahren. Kursbezogene Monats-/Tagesgrenzen werden in das jeweils betroffene Schuljahresintervall eingeordnet. `resolveSchoolYearBoundaries` liefert dafuer die gemeinsame Grenze, die sowohl die Leistungszuordnung als auch den aktuellen Auswertungszeitraum versorgt.
 
@@ -508,7 +528,9 @@ und verlangt das ausdrückliche Ersetzen eines vorhandenen lokalen Bestands.
 
 Die Übernahme stoppt bei unvereinbaren Gewichten oder Zuordnungen verwendeter Unterkategorien. Auch eine leere Leistung ohne passende Unterkategorie kann die Berechnung eines ganzen Bereichs ändern. Prüfe in diesem Fall die Zuordnungen im genannten Zeitraum. Gleiche die Regeln fachlich ab oder trenne die betreffenden Unterkategorien und erstelle eine neue Sicherung. Wenn mehrere verwendete Kategorien auf dieselbe lokale Kategorie verweisen würden, prüfe Namen und Kennungen in beiden Beständen. Ein bloßes Umbenennen ändert eine vorhandene Kennung nicht. Hat sich der Bestand während der Vorschau geändert, prüfe den Import erneut.
 
-Beim Zusammenfuehren bleiben Personen- und Leistungs-IDs erhalten. Gleiche Namen oder Leistungstitel begruenden keine gemeinsame Identitaet. Kurse werden ueber ihre ID oder eine eindeutige externe Kennung im passenden Schema-, Schuljahres- und Archivkontext zugeordnet. Widerspruechliche Kursidentitaeten und Leistungs-IDs, die auf einen anderen Zielkurs verweisen, brechen die Uebernahme vor dem Speichern ab. Dadurch fuegt der wiederholte Import desselben Bestands keine Kopien dieser Personen, Kurse oder Leistungen hinzu. Vorhandene lokale Scorewerte und Leistungsmetadaten gewinnen bei Konflikten; die Vorschau und Abschlussmeldung nennen Metadatenkonflikte getrennt von Scorekonflikten.
+Beim Zusammenführen bleiben die lokalen Personen- und Leistungs-IDs erhalten. Gleiche Namen oder Leistungstitel allein begründen keine gemeinsame Identität. Der wiederholte Import desselben Bestands fügt keine Kopien dieser Personen, Kurse oder Leistungen hinzu. Bei Konflikten bleiben lokale Noten und Leistungsmetadaten erhalten. Vorschau und Abschlussmeldung weisen Konflikte bei den Metadaten getrennt von Notenkonflikten aus.
+
+**Kurse auf zwei Geräten.** Hat ein Kurs keine externe Kennung, überträgt der CSV-Export seine interne ID als `KursID`. Das zweite Gerät speichert sie als Importschlüssel. Beim Zusammenführen einer Sicherung erkennt die Anwendung diese Zuordnung in beiden Richtungen, wenn Schuljahr, Notenschema und Archivstatus übereinstimmen. Bei identischen internen IDs müssen Schuljahr und Notenschema übereinstimmen. Lokale Archive bleiben geschützt. Verweisen die Kennungen eines Kurses auf mehrere Zielkurse oder beanspruchen zwei eingehende Kurse denselben Zielkurs, stoppt die Übernahme vor dem Speichern. Das gilt auch, wenn eine vorhandene Leistungs-ID auf einen anderen Zielkurs verweist.
 
 Kategorien, Unterkategorien und Gewichtungsvorlagen werden auf die passenden lokalen Eintraege abgebildet; dafuer koennen deren Verweise angepasst werden. Fuegt ein Merge einer gleichnamigen lokalen Kategorie erstmals Unterkategorien hinzu, bleiben bereits vorhandene unzugeordnete Leistungen durch den flachen Sicherheitsrueckfall vollstaendig in der Berechnung. Erst eine vollstaendige Zuordnung mit gueltigen positiven Gewichten aktiviert die hierarchische Berechnung. Bereits lokal archivierte Kurse sind historisch unveraenderlich: abweichende eingehende Einschreibungen, Leistungen und Scores fuer diese Kurse werden uebersprungen und als Archivkonflikte gemeldet; eine identische Wiederholung ist kein Konflikt. Auch Festsetzungen bleiben lokal erhalten: abweichende Werte einer vorhandenen Festsetzung zaehlen als Festsetzungskonflikt, verworfene neue Festsetzungen als Archivkonflikt. Ein noch nicht vorhandener eingehender Archivkurs wird als vollstaendige historische Einheit uebernommen. Seine Leistungskategorien bleiben auf den mitgefuehrten Archivsnapshot bezogen; zugeordnete Personen- und Kursverweise werden konsistent angepasst.
 
@@ -544,22 +566,32 @@ gibt die Objekt-URL nach dem gestarteten Download auch im Fehlerfall wieder
 frei. Eine speicherintensive Einbettung des gesamten Backups in eine
 `data:`-URL findet nicht statt.
 
-### 4.11 Klausurnotenrechner
+### 4.11 Klausuren & Gutachten
 
 #### Eine schriftliche Leistung korrigieren
 
-1. In der Notentabelle **Korrigieren** wählen oder im Klausurnotenrechner Kurs und Leistung auswählen. Die Schaltfläche erscheint nur bei aktiven schriftlichen Kategorien. In Sek II gilt die zugeordnete schriftliche Kategorie. In Sek I erkennt die App zusätzlich die Namen „Schriftlich“, „Schriftliche Leistungen“, „Klassenarbeit“, „Klassenarbeiten“, „Klausur“ und „Klausuren“.
+1. In der Notentabelle am Spaltenkopf oder in der Leistungsliste **Gutachten** wählen. Der Dialog öffnet den Bogen der gewählten Leistung. Beim Anlegen, Bearbeiten oder Löschen einer Leistung und beim Ändern der Spaltenfolge bleiben beide Schaltflächen und der Reiter **Klausuren & Gutachten** deaktiviert, bis die Tabelle aktualisiert ist oder die Speicherung fehlschlägt. Im Reiter **Klausuren & Gutachten** lassen sich Kurs und Leistung frei wählen. Dort steht auch der Schnellrechner bereit. Die Schaltfläche in der Tabelle erscheint nur bei aktiven schriftlichen Kategorien. In Sek II gilt die zugeordnete schriftliche Kategorie. In Sek I erkennt die App zusätzlich die Namen „Schriftlich“, „Schriftliche Leistungen“, „Klassenarbeit“, „Klassenarbeiten“, „Klausur“ und „Klausuren“.
 2. Bei einer neuen Leistung steht die erste Aufgabe sofort bereit. Titel und maximale Bewertungseinheiten (BE) eingeben. Enter im letzten BE-Feld ergänzt eine weitere Aufgabe. Bei Teilaufgaben nur die Einzelzeilen eintragen, damit jede BE genau einmal zählt. Für alle Personen gilt derselbe Bogen, auch beim Nachschreiben. Mit **Einrichtung übernehmen** starten. Beim eigenen Schema fasst **Schema bestätigen und starten** die Prüfung von Schlüssel und Gewichtung mit dem Start zusammen.
-3. In der **Kursübersicht** alle Aufgaben oder eine einzelne Spalte bearbeiten. Enter geht zur nächsten Person, Umschalt+Enter zurück. Die Farbe jeder Eingabe folgt dem erreichten Anteil gemäß gewähltem Schlüssel. Der Prozentwert steht am Feld. Leer bleibt offen, eingegebene 0 BE sind bewertet.
+3. In der **Kursübersicht** alle Aufgaben oder eine einzelne Spalte bearbeiten. Wenn du im Gutachtendialog die im Reiter gefilterte Aufgabe entfernst, zeigt der Reiter bei der Rückkehr **Alle Aufgaben**. Bleibt die Aufgabe im Bogen, bleibt auch ihr Filter aktiv. Die Personenauswahl für Übernahme und Sammeldruck bleibt in beiden Fällen erhalten. Enter geht zur nächsten Person, Umschalt+Enter zurück. Die Farbe jeder Eingabe folgt dem erreichten Anteil gemäß gewähltem Schlüssel. Der Prozentwert steht am Feld. Leer bleibt offen, eingegebene 0 BE sind bewertet.
 4. Über den Namen zur **Einzelkorrektur** wechseln. Dort lassen sich die Sprachnote, ein Kommentar und in Sek II optional Rückmeldungen zu Normen, Ausdruck und Aufbau sowie äußerer Form eintragen. Die Matrix dient der Orientierung. Die Lehrkraft vergibt die Sprachnote selbst und entscheidet je Person, ob die ausgewählten Texte mitgedruckt werden.
 5. Die Eingaben werden im Bogen automatisch gespeichert. **Note übernehmen** trägt eine neue Einzelnote direkt in die Tabelle ein. **Übernehmen und weiter** öffnet danach die nächste Person. Beim Ersetzen einer vorhandenen Note und bei der Sammelübernahme erscheint eine gemeinsame Vorschau. Die Anwendung überspringt unveränderte Stände, unvollständige Arbeiten, Abmeldungen, Abwesenheiten und persönlich nicht vorgesehene Klausuren. Spätere Änderungen am Bogen wirken erst nach erneuter Übernahme auf die Kursnote.
 6. Im Einzelgutachten lassen sich auch Entwürfe drucken. Die Auswahl in der Kursübersicht gilt für Übernahme und Sammeldruck. Ohne Markierung wird der gesamte Kurs geprüft. Bei gleichen Drucknamen zeigt die Anwendung vorab die Zuordnung zu Bogennummern. Notiere sie vertraulich für diesen Ausdruck. Der Sammeldruck enthält bestätigte, weiterhin passende Noten und beginnt für jede Person eine neue Seite. Beide Druckwege verwenden den aktuellen Kommentar und die aktuell zum Druck freigegebenen Sprachtexte. **Letzten bestätigten Stand drucken** verwendet die bei der letzten Übernahme gespeicherte Rückmeldung. Eine erneute Übernahme aktualisiert diesen Stand auch dann, wenn sich nur der Kommentar geändert hat. Vollständige verschlüsselte Sicherungen enthalten die Korrekturen und Rückmeldungen. Gedruckte oder als PDF gespeicherte Gutachten separat schützen.
 
 Übernimm eine geänderte Auswahl im Sprachdialog ausdrücklich oder verwirf sie. Die automatische Sperre bleibt auch bei offenem Dialog aktiv. Bei ungültigen BE erscheint das Ergebnis erst wieder nach der Korrektur.
 
-**Farben und nächste Schritte.** Petrol bzw. Türkis hebt die nächste Aktion hervor. Gelb markiert noch benötigte Angaben wie maximale BE, Sprachnote oder Endnote. Die Farben der erreichten BE zeigen weiterhin die Leistung an. In Sek I mit Sprachanteil setzt bereits die Auswahl die Endnote im Bogen fest. Ändert sich die Bewertungsgrundlage, prüfe die Endnote erneut.
+**Fortschritt im Kurs** zeigt die vollständigen Korrekturen und die weiterhin passenden übernommenen Noten. Auch bei einer Teilauswahl zählen alle bewertbaren Arbeiten einschließlich 0 BE und 0 NP. Fehlende, entschuldigte, abgemeldete und für diese Leistung nicht vorgesehene Personen zählen nicht mit. Änderungen an der Rückmeldung lassen den Notenstand unverändert. **Nächste offene Arbeit** springt zur nächsten Arbeit mit fehlenden Pflichtangaben und sucht am Kursende von vorn weiter.
 
-**Bereits angelegte Bögen** bleiben im Klausurnotenrechner auch nach einer Änderung der Kategorie erreichbar. Dort kannst du sie weiter bearbeiten. Für die Übernahme der Note muss die Leistung wieder einer aktiven schriftlichen Kategorie zugeordnet sein.
+**Bedienhilfe** lässt sich im Kopf des Bogens je Browser einstellen. Bei **Hinweise mit Puls** wird die nächste mögliche Aktion nach einer Eingabe zweimal kurz farbig hervorgehoben. Bei reduzierter oder ausgeschalteter Bewegung entfällt der Puls. **Nur Hinweise** zeigt die Texte ohne Bewegung. **Hilfe aus** blendet diese Texte aus. Pflichtfelder, Speicherstatus und Fehlermeldungen bleiben sichtbar.
+
+Blau kennzeichnet Navigation und Einrichtung, Grün die Notenübernahme und Violett die Sprachmatrix und den Druck. Orange markiert offene Angaben. Rot steht für Fehler, Entfernen und Verwerfen. Die Farben der erreichten BE zeigen weiterhin die Leistung an. In Sek I mit Sprachanteil setzt bereits die Auswahl die Endnote im Bogen fest. Ändert sich die Bewertungsgrundlage, prüfe die Endnote erneut.
+
+Mit **Schließen** oder **Escape** kehrst du zur gefilterten Notentabelle zurück. Aufgeklappte Halbjahre bleiben offen, eingeklappte bleiben geschlossen. Die Tabelle stellt die Scrollposition wieder her und setzt den Fokus zurück auf die Schaltfläche **Gutachten** am Spaltenkopf oder in der Leistungsliste.
+
+Ein offener Unterdialog schließt zuerst. Auch wenn du **Escape** mehrfach drückst, bleibt der Bogen während des Speicherns und bei offenen Eingaben sichtbar. Eine Sitzungssperre schließt den Dialog sofort.
+
+Übernimm eine geänderte Einrichtung oder verwirf sie. Korrigiere ungültige Eingaben vor dem Schließen. Bei einem Speicherfehler bleibt der Entwurf sichtbar. Wähle **Erneut versuchen**. **Ungespeicherte Änderungen verwerfen** verwirft nach Bestätigung nur die noch ungespeicherten Bearbeitungen des Bogens.
+
+**Bereits angelegte Bögen** bleiben im Reiter **Klausuren & Gutachten** auch nach einer Änderung der Kategorie erreichbar. Dort kannst du sie weiter bearbeiten. Für die Übernahme der Note muss die Leistung wieder einer aktiven schriftlichen Kategorie zugeordnet sein.
 
 **Gutachten drucken.** Einzelgutachten, Sammeldruck und Nachdruck verwenden den aktuell gespeicherten Schulnamen und das Logo aus **Einstellungen → Schule und Logo**. Bei der Auswahl „Logo aus Programmordner verwenden“ wird nur die Datei `Logo.png` verwendet. Fehlt sie oder ist das Logo ausgeschaltet, erscheint das Gutachten ohne Bild. Auch beim Nachdruck stammen Name und Logo der Schule aus dem heutigen Schulprofil. Die Bewertung stammt aus dem bestätigten Stand.
 
@@ -846,7 +878,7 @@ abgelehnt und bei Fehlern nicht als Klartext interpretiert.
 | Format | Verwendung | Zugang / Portabilität |
 | --- | --- | --- |
 | V2: notenverwaltung_envelope, version: 2 | Lokaler Bestand und UI-Backups mit Codezugang | Passwort oder passender Code; selbstenthaltend, benötigt 1.7.0 oder neuer |
-| V1: notenverwaltung_enc_v1 mit salt und payload | Bisherige strukturierte Sicherungen und interne Legacy-Export-API | Damaliges Passwort; Salt in der Datei |
+| V1: notenverwaltung_enc_v1 mit salt und payload | Strukturierte Sicherungen einschließlich Original und reparierter Kopie | Passwort des V1-Bestands und Salt in der Datei |
 | V1 Raw: salt:iv:ciphertext | UI-Backups aus Beständen ohne Code | Damaliges Passwort; eigenständig portabel |
 | Altes Raw: iv:ciphertext | Historische Sicherungen | Damaliges Passwort und passender lokaler Salt erforderlich |
 
@@ -913,11 +945,16 @@ Das 13-spaltige Format trennt Kursmerkmal und persoenliche Stammklasse; das
 
 Zuordnungslogik:
 
-- Kurse werden bevorzugt ueber `KursID` bzw. `importKey` erkannt.
+- Kurse werden bevorzugt über `KursID` bzw. `importKey` erkannt. Fehlen Kursname, Fach, Kursklasse oder Angaben zum Kurskontext, ergänzt die Anwendung eindeutige Angaben aus den ausgewählten Zeilen derselben `KursID`. Die persönliche Stammklasse und das schriftliche Prüfungsfach bleiben an die jeweilige Person gebunden.
+- Beim Ergänzen und Vergleichen des Fachs spielt die Groß- und Kleinschreibung keine Rolle. Für einen neuen Kurs übernimmt die Anwendung die erste angegebene Schreibweise aus den ausgewählten Zeilen. Verschiedene Fächer wie `Bio` und `Chemie` für dieselbe `KursID` führen zum Abbruch.
 - Ohne KursID wird anhand von Kursname und Fach zugeordnet.
 - Eine bekannte Schülerkennung ordnet die Zeile der vorhandenen Person zu. Eine neue Kennung kann über Namen und Geburtsdatum mit einer eindeutig passenden Person ohne externe Kennung verbunden werden. Verschiedene Kennungen unterscheiden auch gleichnamige Personen. Mehrdeutige Zuordnungen erscheinen in der Importvorschau. Der CSV-Export übernimmt die externe Kennung, sofern vorhanden.
+- Fehlen bei einer `SchuelerID` beide Namen, erscheint eine Warnung an der betroffenen Zeile. **Trotz Fehler übernehmen (mit Warnung)** ermöglicht die Anmeldung, wenn die ID lokal bekannt ist oder die übrigen ausgewählten Zeilen derselben ID die Person eindeutig bestimmen. Die Reihenfolge spielt dabei keine Rolle. Bleibt die ID unbekannt und fehlen weiterhin beide Namen, weist der Import auf die ausfallende Anmeldung hin. Ein Geburtsdatum allein genügt nicht für die Zuordnung. Ohne Schülerkennung und Namen bleibt eine reine Kurszeile erhalten. Widersprüchliche Identitätsangaben zur selben ID brechen den Import ab.
+- Fehlt bei derselben Schülerkennung in mindestens einer ausgewählten Zeile ein Vor- oder Nachname, übernimmt der Import für eine neue Person nur eine eindeutige Stammklasse. Nennen verschiedene Kurse unterschiedliche Klassen, bleibt die persönliche Stammklasse leer. Jede Anmeldung behält die Klasse ihrer Kurszeile. Bei wiederholten Angaben für dieselbe Anmeldung lässt sich ein leeres Feld ergänzen. Zwei unterschiedliche Stammklassen für dieselbe Anmeldung brechen den Import ab. Bestehende persönliche Stammklassen bleiben unverändert.
 - Doppelte Zeilen und fehlerhafte Zeilen werden gesammelt und in Dialogen gemeldet.
 - Bei fatalen Fehlern wird der Import abgebrochen und der vorherige Zustand wiederhergestellt.
+- Ändert die Spalte `3. Pruefungsfach schriftlich` eine bestehende Einschreibung im Grundkurs Q3/Q4, zeigt eine eigene Vorschau die Person, den Kurs und den Wechsel. Bei Namensgleichheit im Kurs enthält die Vorschau zusätzlich die Kennung der betroffenen Person. Bei **Ja → Nein** sind schriftliche Leistungen in Q4 nicht mehr vorgesehen. Bei **Nein → Ja** sind sie wieder vorgesehen. Ob sie in die Note einfließen, hängt von der aktiven schriftlichen Kategorie und der Kursgewichtung ab. Die Noten bleiben in beiden Fällen gespeichert. Leere Felder lassen das Kennzeichen unverändert. Neue Einschreibungen und unveränderte Angaben brauchen keine zusätzliche Bestätigung. Gleiche Angaben zählen je Einschreibung einmal, widersprüchliche Angaben brechen den Import ab.
+- Die Q4-Vorschau berücksichtigt nur die zur Übernahme ausgewählten Zeilen. **Änderungen übernehmen** bestätigt den gesamten Import für diesen Stand. **Abbrechen** verwirft ihn vollständig. Ändert sich der Datenbestand oder die Liste der Änderungen vor dem Speichern, ist eine neue Prüfung erforderlich. Die Abschlussmeldung zählt geänderte Q4-Kennzeichen getrennt von neuen Anmeldungen.
 - Beim Ueberspringen nichtfatal fehlerhafter Zeilen berechnet die Anwendung den Import aus den verbleibenden CSV-Records neu. Ausgeschlossene Zeilen beeinflussen weder bestehende Einschreibungen und Q4-Kennzeichen noch die Namens-, Datums- und Klassenzuordnung anderer Zeilen. Die Zeilennummer bezeichnet bei gequoteten mehrzeiligen Feldern den physischen Anfang des Records. Mehrere Warnungen derselben Zeile zaehlen beim Ueberspringen einmal. Sind alle Datenzeilen ausgeschlossen, meldet die Anwendung „Keine gültigen Zeilen übernommen“ und speichert nichts.
 - Wenn das Ueberspringen neue Warnungen oder fatale Fehler in den verbleibenden Records sichtbar macht oder sich der Datenbestand seit der Vorschau geaendert hat, wird eine neue Vorschau mit erneuter Entscheidung gezeigt. Auch eine inzwischen fehlerfreie Datei wird nach einer veralteten Warnentscheidung nicht automatisch uebernommen. „Trotz Fehler uebernehmen“ behaelt die bewusst bestaetigte Zusammenfuehrung unvollstaendiger Angaben: Eine spaetere Zeile derselben externen `SchuelerID` darf Namen-, Datums- und Klassendaten einer zuvor angelegten Person vervollstaendigen. Bereits lokale Personendaten werden durch eine ID-Kollision nicht ueberschrieben.
 
@@ -966,6 +1003,12 @@ Der JSON-Import kann:
 - verschluesselte `notenverwaltung_enc_v1`-Dateien laden.
 - Raw-verschluesselte Backups laden.
 - importierte Daten optional mit dem aktuellen Datenbestand zusammenfuehren.
+
+Jeder Kurs braucht ein bekanntes Notenschema (`schemaMode`). Gültig sind `grades` für Sek I und `uppersec` für Sek II. Fehlt das Schema am Kurs oder ist es unbekannt, endet der Import vor der Vorschau. Das gilt auch für unbekannte Schemawerte im Archiv. Ältere Archiv-Snapshots ohne eigenes Schema verwenden weiterhin das Schema des Verlaufseintrags oder, falls es dort ebenfalls fehlt, das des Kurses.
+
+Für archivierte Kurse muss das Archivdatum als Kalenderdatum oder ISO-Zeitstempel in Textform vorliegen. Eine Zahl oder ein Archiv-Snapshot ohne Archivdatum führt zum Abbruch. Bei aktiven Kursen darf `archivedAt` fehlen oder `null` sein. Ein früherer Archivverlauf bleibt nach der Reaktivierung zulässig.
+
+Vor der Vorschau prüft die Anwendung an einer Kopie, ob alle Leistungen ihre Kennung und Kurszuordnung behalten und die Korrekturen einschließlich bestätigter Gutachten unverändert bleiben. Erst danach ordnet sie beim Zusammenführen die Daten den lokalen Kursen zu. Bei einem Fehler bleibt der lokale Bestand erhalten.
 
 Vollstaendiges Ersetzen uebernimmt die gesicherten globalen Halbjahres-/Semestergrenzen und Bezeichnungen fuer Sek I und Sek II. Fehlt eine ganze Einstellungsgruppe (`halfYearSettings` oder `halfYearNames`) oder darin ein Stufeneintrag (`seckI` oder `seckII`), werden die entsprechenden lokalen Stufeneintraege soweit vorhanden ergaenzt. Einzelne fehlende Felder innerhalb eines vorhandenen Stufeneintrags ergaenzt weiterhin die bestehende Migration nach ihren Standardregeln. Beim Zusammenfuehren bleiben die lokal eingestellten globalen Zeitraeume und Bezeichnungen erhalten.
 
@@ -1219,7 +1262,7 @@ Erwartung: `15.3`, `3abc` und der Leerwert werden rot markiert und nicht gespeic
 
 Erwartung: Neue Profile ergeben jeweils exakt 100 Prozent. Die alte 67/33-Vorlage behaelt ID, Gewichte und Kursverweise und wird nur als pruefpflichtiger Altbestand gekennzeichnet. Kein bestehender Kurs wechselt automatisch die Vorlage.
 
-### Klausurnotenrechner
+### Schnellrechner für Notenschlüssel
 
 1. Im Sek-I-Modus die Stufe `1+` an der eingestellten Grenze pruefen.
 2. Eine Grenze auf `101`, `-1`, denselben Wert wie die vorherige Stufe und anschliessend hoeher als die vorherige Stufe setzen.

@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { loadModules, localStorageStub } = require('./harness/load.js');
-const { openStorageSession } = require('./harness/storage-session');
+const { openStorageSession, createLocalEncryptedFixture } = require('./harness/storage-session');
 const { readSourceLines, extractModule } = require('./harness/extract.js');
 const { bundleEsmGraph } = require('./harness/load-esm-graph.js');
 const { createStartElement, createStartDocument } = require('./harness/start-dom.js');
@@ -206,18 +206,14 @@ test('the real encrypted startup shows archive repair guidance as text', async (
   const password = 'Synthetisches-Testpasswort-2026';
   const unsafeCourseId = 'archive-<img src=x onerror=synthetic-test>';
   const app = await loadRealUiApplication({ includeStartup: true });
-  await app.sessionCoordinator.acquire();
-  app.sandbox.window.promptPassword = async () => password;
-  await app.Storage.loadState();
-  await app.Storage.enableEncryption(password, {
+  await createLocalEncryptedFixture(app, app.sandbox.localStorage, JSON.stringify({
     courses: [{
       id: unsafeCourseId,
       archivedAt: '2026-09-21T00:00:00.000Z',
       archiveSnapshot: null
     }],
     assessments: []
-  });
-  app.Storage.lockSession();
+  }), password);
   app.sandbox.window.promptPassword = async () => password;
   const domReadyListeners = app.documentListeners.get('DOMContentLoaded') || [];
 

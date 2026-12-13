@@ -3,7 +3,7 @@ import {
 } from './encryption.js';
 
 import { createEnvelope, unlockEnvelope, reencryptState, inspectEnvelope, normalizeRecoveryCode, disposeEnvelopeSession } from './recovery-envelope.js';
-import { prepareSingleArchiveImport } from '../transfer/import-validation.js';
+import { assertImportPreserved, prepareSingleArchiveImport } from '../transfer/import-validation.js';
 import { validateImportedState, validateRawTermResults, validateRawUpperSecContexts } from '../transfer/import-validation.js';
 
 export function createStorage({ DomainModel, createInitialState, sessionCoordinator }) {
@@ -628,7 +628,22 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
           : '';
         const error = new Error('Die gespeicherten Daten konnten nicht gelesen werden. Die Originaldaten wurden nicht verändert.' + archiveDetail);
         error.code = 'STATE_CONTENT_INVALID';
+        if (cause?.code === 'ASSESSMENT_TERM_INTEGRITY_INVALID') error.termIntegrityInvalid = true;
         return error;
+      }
+
+      // Nur den verschlüsselten Stand binden. Die Startfehlerbehandlung sperrt
+      // genau einmal, bevor sie die Kopie anbietet. Jeder weitere Wechsel
+      // beendet den Versuch, auch wenn dieselben Bytes wieder vorliegen.
+      function _termRepairSource(snapshot, generation) {
+        const [payload, salt] = snapshot;
+        return {
+          text: JSON.stringify({ format: 'notenverwaltung_enc_v1', salt, payload }),
+          isCurrent() {
+            return _sessionGeneration === generation + 1 && !hasSessionPassword() &&
+              _sameSnapshot(snapshot, _readSnapshot());
+          }
+        };
       }
 
       function _parseStoredState(json) {
@@ -712,7 +727,14 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
             // same secrets here would stale the other read for no reason.
             let state;
             try { state = decrypted.session ? _parseRecoveryState(decrypted.json) : _parseStoredState(decrypted.json); }
-            catch (error) { if (decrypted.session) disposeEnvelopeSession(decrypted.session); throw error; }
+            catch (error) {
+              if (decrypted.session) disposeEnvelopeSession(decrypted.session);
+              else if (error.termIntegrityInvalid && !alreadyUnlocked && !record.journal &&
+                  record.legacy === null && _completeCredentials(record.fields) && record.fields[1] !== 'v2-envelope') {
+                error.termRepairSource = _termRepairSource(_confirmedSnapshot, expectedGeneration);
+              }
+              throw error;
+            }
             if (decrypted.recoveredFields) {
               await _enqueueLocalStorageOperation(() => {
                 _assertSession(expectedGeneration);
@@ -842,6 +864,8 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
         if (!_sessionPassword) {
           throw new Error('Kein Sitzungspasswort vorhanden. Es wurde nichts gespeichert.');
         }
+        // Die Migration prüft eine eigene Kopie. Nur den ursprünglichen JSON-Text verschlüsseln.
+        _parseStoredState(json);
         const password = _sessionPassword;
         const encrypted = await _encryptLocalJson(json, password, expectedGeneration);
         _writeStorageTransaction([
@@ -870,6 +894,7 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
             error.code = 'STORAGE_SESSION_NOT_INITIALIZED';
             throw error;
           }
+          _parseStoredState(json);
           const salt = crypto.getRandomValues(new Uint8Array(16));
           const saltB64 = _bufToBase64(salt.buffer);
           const key = await _guardAsync(_deriveKey(password, salt.buffer), expectedGeneration);
@@ -944,15 +969,17 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
         error.code = code;
         return error;
       }
-      function _parseRecoveryState(json, legacyArchiveFile = false) {
+      function _parseRecoveryState(json, { legacyArchiveFile = false, fromBackup = false } = {}) {
         try {
           const parsed = JSON.parse(json);
           const raw = legacyArchiveFile ? prepareSingleArchiveImport(parsed, true).state : parsed;
           if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('root');
           validateRawTermResults(raw);
           validateRawUpperSecContexts(raw);
-          validateImportedState(raw);
-          const state = DomainModel.ensureStateShape(raw);
+          // Lokale Altbestände bleiben auch bei fehlendem Semester lesbar.
+          validateImportedState(raw, { localRead: !fromBackup });
+          const state = DomainModel.ensureStateShape(JSON.parse(JSON.stringify(raw)));
+          assertImportPreserved(raw, state);
           validateImportedState(state);
           return state;
         } catch (_) { throw _stateContentError(); }
@@ -1011,11 +1038,11 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
         if (entry.session) disposeEnvelopeSession(entry.session);
         entry.session = entry.password = entry.code = entry.json = null;
       }
-      async function _openChecked(text, access, preparation, legacyArchiveFile = false) {
+      async function _openChecked(text, access, preparation, options) {
         const opened = await unlockEnvelope(text,access).catch(error => { _assertPreparation(preparation); throw error; });
         try {
           _assertPreparation(preparation);
-          _parseRecoveryState(opened.stateJson, legacyArchiveFile);
+          _parseRecoveryState(opened.stateJson, options);
           return opened;
         } catch (error) { disposeEnvelopeSession(opened.session); throw error; }
       }
@@ -1098,7 +1125,7 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
           if (!candidates.length) throw _encryptedFormatError();
           for (let index=0;index<candidates.length;index++) {
             let opened;
-            try { opened = await _openChecked(candidates[index],{kind:'recovery',value:code},context); }
+            try { opened = await _openChecked(candidates[index],{kind:'recovery',value:code},context,{fromBackup:source === 'backup'}); }
             catch (error) { if (error.code === 'AUTH' && index < candidates.length-1) continue; throw error; }
             try {
               _assertPreparation(context);
@@ -1187,7 +1214,7 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
       }
       async function _importV2(text,access,legacyArchiveFile = false) {
         const context = _capturePreparation();
-        const opened = await _openChecked(text,access,context,legacyArchiveFile);
+        const opened = await _openChecked(text,access,context,{legacyArchiveFile,fromBackup:true});
         try {
           _assertPreparation(context);
           // _openChecked has validated both the raw and migrated state. As for

@@ -18,6 +18,7 @@ export function createGradingLogic({ now, diagnostics } = {}) {
     resolveSchoolYearBoundaries: terms.resolveSchoolYearBoundaries,
     resolveAssessmentTermFromDateValue: terms.resolveAssessmentTermFromDateValue,
     resolveUpperSecGradingContext: grading.resolveUpperSecGradingContext,
+    isAssessmentNotScheduledForStudent: grading.isAssessmentNotScheduledForStudent,
     resolveUpperSecAssessmentWarning: grading.resolveUpperSecAssessmentWarning,
     resolveEffectiveCategoryWeights: grading.resolveEffectiveCategoryWeights,
     resolveAssessmentTermsForResult: terms.resolveAssessmentTermsForResult,

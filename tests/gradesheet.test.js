@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { readSourceLines, extractFunction } = require('./harness/extract.js');
 const { loadModules, localStorageStub } = require('./harness/load.js');
-const { buildCourseState, addAssessment, setScore } = require('./harness/fixtures.js');
+const { buildCourseState, addAssessment, setScore, buildQ4GradeCase } = require('./harness/fixtures.js');
 const { loadEsmGraph } = require('./harness/load-esm-graph.js');
 const { loadDashboardUi, loadGeneratedDashboardUi, findByAttribute } = require('./harness/dashboard-app.js');
 
@@ -326,12 +326,15 @@ function loadGradesheetRenderer(overrides = {}, moduleOptions = {}) {
     `${extractFunction(lines, 'resolveGradesheetTermFromDateValue')}\n` +
     `${extractFunction(lines, 'formatGradesheetTermLabel')}\n` +
     `${extractFunction(lines, 'resolveGradeColorBand')}\n` +
+    `${extractFunction(lines, 'syncCorrectionActions')}\n` +
     'const enqueueStatePersistenceTransaction = createSerializedTransactionQueue();\n' +
     extractFunction(lines, 'getAssessmentScoreState') + '\n' +
     `${extractFunction(lines, 'renderGradesheetSection')}\n` +
     'globalThis.__renderGradesheet = renderGradesheetSection;';
   Object.assign(modules.sandbox, {
     document,
+    root: document.body,
+    pendingTableChanges: 0,
     parseAssessmentDateValue: modules.sandbox.__terms_exports.parseAssessmentDateValue,
     window: { alert() {}, confirm() { return true; } },
     returningHeader: null,
@@ -1126,10 +1129,161 @@ test('half-year creation keeps the automatic choice after rebuilding its real se
   );
 });
 
+test('R12 – Zielhalbjahr außerhalb der Verwaltung', async () => {
+  const prompts = [];
+  let accept = false;
+  let saves = 0;
+  const { modules, document, render } = loadGradesheetRenderer({
+    window: { alert: assert.fail, confirm(message) { prompts.push(message); return accept; } },
+    persistState() { saves++; }
+  }, { dateImpl: fixedDateClass('2027-03-10') });
+  const ctx = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 6 });
+  configureQ1Q2Course(modules, ctx.course);
+  ctx.course.subject = 'Biologie';
+  const assessment = addAssessment(modules, ctx, {
+    categoryId: ctx.categoryIds.written, title: 'Arbeit', term: '2026-H2',
+    date: '2027-03-11', termAssignment: 'auto', weight: 2, visible: false
+  });
+  const { createSheet, createRow } = loadEsmGraph('src/domain/exam-sheet.js').exports;
+  const { suggestProfile } = loadEsmGraph('src/domain/exam-marking.js').exports;
+  const { previewTransfer, applyTransfer } = loadEsmGraph('src/domain/exam-transfer.js').exports;
+  const sheet = assessment.correction = createSheet(suggestProfile(ctx.course, 'Q2'));
+  sheet.tasks = [{ id: 'a', title: 'Auswertung', max: 10 }];
+  const studentId = ctx.students[0].id;
+  sheet.rows = [{ ...createRow(studentId), points: { a: 0 }, language: 0, comment: 'Beispiel' }];
+  applyTransfer(ctx.state, previewTransfer(ctx.state, assessment.id, [studentId]), '2027-03-10T12:00:00Z');
+  const original = structuredClone(assessment);
+  assert.ok(original.correction.rows[0].lastAccepted);
+  assert.equal(original.scores[studentId].valueNumeric, 0);
+  Object.assign(modules.sandbox, { state: ctx.state, currentCourseId: ctx.course.id });
+  const container = document.createElement('main');
+  document.body.appendChild(container);
+  render(container);
+  const button = (root, text) => root.querySelectorAll('button').find(item => item.textContent === text);
+  const management = () => findDetailsBySummary(container, 'Leistungen verwalten');
+  await button(management(), 'Bearbeiten').dispatch('click');
+  const editor = document.querySelector('dialog');
+  const date = editor.querySelectorAll('input').find(item => item.type === 'date');
+  date.value = '2024-03-11';
+  await button(editor, 'Speichern').dispatch('click');
+  const stored = confirmedAssessment(modules, assessment.id);
+  assert.equal(stored.term, '2026-H2');
+  assert.equal(saves, 0);
+  assert.equal(document.querySelector('dialog'), editor);
+  assert.equal(date.value, '2024-03-11');
+  assert.match(prompts[0], /23\/24 Q2.*bearbeit/is);
+  accept = true;
+  await button(editor, 'Speichern').dispatch('click');
+  assert.equal(confirmedAssessment(modules, assessment.id).term, '2023-H2');
+  assert.equal(saves, 1);
+  assert.equal(button(management(), 'Bearbeiten'), undefined);
+  assert.equal(button(management(), 'Löschen'), undefined);
+  const repair = button(management(), 'Zeitraum korrigieren');
+  assert.ok(repair);
+  await repair.dispatch('click');
+  const dialog = document.querySelector('dialog');
+  assert.equal(dialog.attributes.get('data-session-sensitive-overlay'), 'true');
+  const [repairDate] = dialog.querySelectorAll('input');
+  assert.equal(repairDate.type, 'date');
+  assert.equal(dialog.querySelectorAll('input').length, 1);
+  const target = dialog.querySelectorAll('select').find(el => el.value === 'auto');
+  assert.deepEqual(target.children.map(el => el.value), ['auto', '2026-H2', '2027-H1']);
+  repairDate.value = '2024-03-12';
+  await button(dialog, 'Speichern').dispatch('click');
+  assert.equal(saves, 1);
+  assert.match(collectTextContent(dialog), /nicht gespeichert.*Halbjahr/);
+  repairDate.value = original.date;
+  await button(dialog, 'Speichern').dispatch('click');
+  const restored = structuredClone(confirmedAssessment(modules, assessment.id));
+  assert.deepEqual(restored.scores, original.scores);
+  assert.deepEqual(restored.correction, original.correction);
+  assert.deepEqual(restored, original);
+  assert.equal(saves, 2);
+  assert.equal(prompts.length, 2);
+  assert.equal(document.querySelector('dialog'), null);
+  assert.equal(container.querySelectorAll('.gradesheet-input').length, 6);
+  assert.ok(button(management(), 'Bearbeiten'));
+  assert.equal(button(management(), 'Zeitraum korrigieren'), undefined);
+});
+
+test('C4 – Wechsel der Leistung in der Zeitraumkorrektur entfernt alte Feldfehler', async () => {
+  const { modules, document, render } = loadGradesheetRenderer({}, { dateImpl: fixedDateClass('2027-03-10') });
+  const ctx = buildCourseState(modules);
+  const prior = addAssessment(modules, ctx, { categoryId: ctx.categoryIds.oral, term: '2025-H1', date: '2025-11-11' });
+  const future = addAssessment(modules, ctx, { categoryId: ctx.categoryIds.oral, term: '2028-H1', date: '2028-11-11' });
+  Object.assign(modules.sandbox, { state: ctx.state, currentCourseId: ctx.course.id });
+  const container = document.createElement('main');
+  document.body.appendChild(container);
+  render(container);
+  const button = (root, text) => root.querySelectorAll('button').find(item => item.textContent === text);
+  await button(container, 'Zeitraum korrigieren').dispatch('click');
+  const dialog = document.querySelector('dialog');
+  const [select, term] = dialog.querySelectorAll('select');
+  const [date] = dialog.querySelectorAll('input');
+  for (const [field, next] of [[date, future], [term, prior]]) {
+    if (field === date) date.value = '0207-03-11';
+    else term.value = '206-H1';
+    await button(dialog, 'Speichern').dispatch('click');
+    assert.match(collectTextContent(dialog), /nicht gespeichert/);
+    assert.equal(field.attributes.get('aria-invalid'), 'true');
+    select.value = next.id;
+    await select.dispatch('change');
+    assert.equal(date.value, next.date);
+    assert.equal(term.value, 'auto');
+    assert.doesNotMatch(collectTextContent(dialog), /nicht gespeichert/);
+    assert.equal(field.attributes.get('aria-invalid'), 'false');
+  }
+});
+
+test('R12 – Rückkorrektur prüft das Ziel und den aktiven Kurs beim Speichern erneut', async () => {
+  let saves = 0;
+  const { modules, document, render } = loadGradesheetRenderer({
+    persistState() { saves++; }
+  }, { dateImpl: fixedDateClass('2027-03-10') });
+  const ctx = buildCourseState(modules);
+  const first = addAssessment(modules, ctx, { categoryId: ctx.categoryIds.oral, title: 'Alt', term: '2025-H1' });
+  const second = addAssessment(modules, ctx, { categoryId: ctx.categoryIds.oral, title: 'Geplant', term: '2028-H1' });
+  Object.assign(modules.sandbox, { state: ctx.state, currentCourseId: ctx.course.id });
+  const container = document.createElement('main');
+  document.body.appendChild(container);
+  render(container);
+  const repair = container.querySelectorAll('button').find(item => item.textContent === 'Zeitraum korrigieren');
+  assert.ok(repair);
+  await repair.dispatch('click');
+  const dialog = document.querySelector('dialog');
+  const select = dialog.querySelectorAll('select').find(el => el.children.some(item => item.value === second.id));
+  select.value = second.id;
+  await select.dispatch('change');
+  const target = dialog.querySelectorAll('select').find(el => el.value === 'auto');
+  target.value = '2026-H2';
+  const save = dialog.querySelectorAll('button').find(item => item.textContent === 'Speichern');
+  const pending = save.dispatch('click');
+  modules.sandbox.Date = fixedDateClass('2027-09-10');
+  await pending;
+  assert.equal(saves, 0);
+  assert.equal(target.value, '2026-H2');
+  modules.sandbox.Date = fixedDateClass('2027-03-10');
+  const switched = save.dispatch('click');
+  modules.sandbox.currentCourseId = 'anderer-kurs';
+  await switched;
+  assert.equal(saves, 0);
+  modules.sandbox.currentCourseId = ctx.course.id;
+  ctx.course.archivedAt = '2027-03-10T12:00:00Z';
+  await save.dispatch('click');
+  assert.equal(saves, 0);
+  ctx.course.archivedAt = null;
+  await save.dispatch('click');
+  assert.equal(saves, 1);
+  assert.equal(confirmedAssessment(modules, first.id).term, '2025-H1');
+  assert.equal(confirmedAssessment(modules, second.id).term, '2026-H2');
+  assert.equal(confirmedAssessment(modules, second.id).termAssignment, 'manual');
+});
+
 test('half-year creation accepts a date-derived future term through the automatic choice', async () => {
   const alerts = [];
+  const prompts = [];
   const { modules, document, render } = loadGradesheetRenderer({
-    window: { alert(message) { alerts.push(message); }, confirm() { return true; } }
+    window: { alert(message) { alerts.push(message); }, confirm(message) { prompts.push(message); return prompts.length > 1; } }
   }, { dateImpl: fixedDateClass('2026-09-15') });
   const ctx = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
   configureQ1Q2Course(modules, ctx.course);
@@ -1145,6 +1299,11 @@ test('half-year creation accepts a date-derived future term through the automati
 
   controls.category.value = ctx.categoryIds.written;
   controls.title.value = 'Spätere Leistung';
+  await controls.add.dispatch('click');
+  assert.equal(modules.sandbox.state.assessments.length, 0);
+  assert.equal(controls.title.value, 'Spätere Leistung');
+  assert.equal(controls.date.value, '2028-03-15');
+  assert.match(prompts[0], /27\/28 Q2.*bearbeit/is);
   await controls.add.dispatch('click');
 
   assert.deepEqual(alerts, []);
@@ -1444,6 +1603,138 @@ async function saveAssessmentEdit(dialog) {
   const save = dialog.querySelectorAll('button').find(item => item.textContent === 'Speichern');
   await save.dispatch('click');
 }
+
+for (const profile of ['V1', 'V2']) {
+  test('R01 – Datum und Neustart: Anlegen und Bearbeiten mit ' + profile, async () => {
+    const dateImpl = fixedDateClass('2026-11-18');
+    const storage = localStorageStub();
+    const writer = loadModules({ storage, dateImpl });
+    await writer.sessionReady;
+    const ctx = buildCourseState(writer, { schemaMode: 'uppersec', studentCount: 1 });
+    configureQ1Q2Course(writer, ctx.course);
+    // Öffnen soll keinen zusätzlichen Schreibvorgang für „Fortsetzen“ auslösen.
+    ctx.state.lastGradesheetCourseId = ctx.course.id;
+    const password = 'Synthetisches-Testpasswort-2026';
+    if (profile === 'V1') await writer.Storage.enableEncryption(password, ctx.state);
+    else {
+      const enrollment = await writer.Storage.prepareRecoveryEnrollment({ password, state: ctx.state });
+      await writer.Storage.confirmPreparedProtection(enrollment.token, enrollment.recoveryCode);
+      await writer.Storage.commitPreparedProtection(enrollment.token);
+    }
+    await writer.Storage.lockSession();
+    async function start() {
+      const app = await loadDashboardUi({ dateImpl, storage, lockManager: writer.lockManager, useExistingStorage: true });
+      await app.UiShell.init('app');
+      await openGradesheetCourse(app, ctx.course.id);
+      await app.Storage.flushPendingWrites();
+      return app;
+    }
+    const app = await start();
+    async function rejectInvalidDates(controls, submit) {
+      const original = storage.getItem('notenverwaltung_v1_state_enc');
+      const title = controls.title.value;
+      for (const [value, term] of [['0207-03-11', 'auto'], ['1000-03-11', '2026-H1'], ['', 'auto']]) {
+        controls.date.value = value;
+        controls.date.validity = { badInput: !value };
+        controls.term.value = term;
+        await controls.date.dispatch('change');
+        await submit();
+        assert.ok(storage.getItem('notenverwaltung_v1_state_enc') === original, 'Fehler darf nicht schreiben');
+        assert.equal(app.document.getElementById(controls.date.id), controls.date);
+        assert.equal(controls.title.value, title);
+        assert.equal(controls.date.value, value);
+        assert.equal(controls.term.value, term);
+        assert.equal(controls.date.getAttribute('aria-invalid'), 'true');
+        const hint = app.document.getElementById(controls.date.getAttribute('aria-describedby'));
+        assert.match(hint.textContent, /Datum.*Schuljahr/i);
+        assert.ok(controls.term.children.every(option => option.value === 'auto' || /^\d{4}-H[12]$/.test(option.value)));
+      }
+      controls.date.validity = { badInput: false };
+      controls.date.value = '2027-03-11';
+      await controls.date.dispatch('change');
+      assert.equal(controls.date.getAttribute('aria-invalid'), 'false');
+      controls.term.value = '206-H2';
+      await submit();
+      assert.ok(storage.getItem('notenverwaltung_v1_state_enc') === original, 'Ungültiges Ziel darf nicht schreiben');
+      assert.equal(controls.term.getAttribute('aria-invalid'), 'true');
+      assert.equal(app.document.activeElement, controls.term);
+      assert.equal(controls.title.value, title);
+      controls.term.value = 'auto';
+    }
+
+    const create = findAssessmentCreationControls(app.root);
+    create.category.value = ctx.categoryIds.written;
+    create.title.value = 'März';
+    await rejectInvalidDates(create, () => create.add.dispatch('click'));
+    await create.add.dispatch('click');
+    const created = (await app.Storage.loadCurrentSessionState()).assessments[0];
+    assert.deepEqual([created.date, created.term, created.termAssignment], ['2027-03-11', '2026-H2', 'auto']);
+
+    const dialog = await openAssessmentEditDialog(app, 'März');
+    const edit = {
+      title: app.document.getElementById('gradesheet-edit-title'),
+      date: app.document.getElementById('gradesheet-edit-date'),
+      term: app.document.getElementById('gradesheet-edit-term')
+    };
+    edit.title.value = 'Manuell';
+    await rejectInvalidDates(edit, () => saveAssessmentEdit(dialog));
+    edit.term.value = '2026-H1';
+    await saveAssessmentEdit(dialog);
+    const undated = findAssessmentCreationControls(app.root);
+    undated.category.value = ctx.categoryIds.written;
+    undated.title.value = 'Ohne Datum';
+    await undated.add.dispatch('click');
+    await app.Storage.lockSession();
+
+    const restarted = await start();
+    const saved = await restarted.Storage.loadCurrentSessionState();
+    assert.deepEqual(Array.from(saved.assessments, item => [item.title, item.date, item.term, item.termAssignment]), [
+      ['Manuell', '2027-03-11', '2026-H1', 'manual'],
+      ['Ohne Datum', null, '2026-H1', 'auto']
+    ]);
+    await restarted.Storage.lockSession();
+  });
+}
+
+test('R01 – Datum und Neustart: manueller Eintrag prüft das Datum mit den Stichtagen des aktuellen Kandidaten', async () => {
+  let writes = 0;
+  const { modules, document, render } = loadGradesheetRenderer({ persistState() { writes++; } });
+  const ctx = buildCourseState(modules);
+  const period = ctx.state.settings.halfYearSettings.seckI;
+  period.schoolYearStartMonth = 8;
+  period.schoolYearStartDay = 1;
+  Object.assign(modules.sandbox, { state: ctx.state, currentCourseId: ctx.course.id });
+  const container = document.createElement('main');
+  render(container);
+  const controls = findAssessmentCreationControls(container);
+  controls.title.value = 'Entwurf';
+  controls.category.value = ctx.categoryIds.written;
+  controls.date.value = '1000-08-11';
+  await controls.date.dispatch('change');
+  assert.ok(controls.term.children.some(option => option.value === '1000-H1'));
+  controls.term.value = '2025-H2';
+  const pending = controls.add.dispatch('click');
+  period.schoolYearStartMonth = 9;
+  await pending;
+  assert.equal(writes, 0);
+  assert.equal(controls.date.attributes.get('aria-invalid'), 'true');
+});
+
+test('R01 – Datum und Neustart: ungültige Zielsemester fehlen in den Vorschlägen beider Formulare', async () => {
+  const { modules, document, render } = loadGradesheetRenderer();
+  const ctx = buildCourseState(modules);
+  const current = addAssessment(modules, ctx, { categoryId: ctx.categoryIds.written, term: '2025-H2' });
+  addAssessment(modules, ctx, { categoryId: ctx.categoryIds.written, term: '206-H2' });
+  Object.assign(modules.sandbox, { state: ctx.state, currentCourseId: ctx.course.id });
+  const container = document.createElement('main');
+  document.body.appendChild(container);
+  render(container);
+  await collectElements(container, el => el.dataset?.editAssessmentId === current.id)[0].dispatch('click');
+  for (const id of ['gradesheet-new-term', 'gradesheet-edit-term']) {
+    const select = collectElements(document.body, el => el.id === id)[0];
+    assert.equal(select.children.some(option => option.value === '206-H2'), false, id);
+  }
+});
 
 test('A2: reine Titeländerung bewahrt die Zuordnung einer undatierten Leistung zum nächsten Halbjahr', async () => {
   const { app, assessmentId } = await createUndatedUpperSecAssessment();
@@ -4640,6 +4931,27 @@ test('M31: keyboard navigation skips inputs in rows hidden by the name filter', 
 
   assert.equal(helpers.findNextGradesheetInput(inputs, inputs[0], 'ArrowDown'), inputs[2]);
   assert.equal(helpers.findNextGradesheetInput(inputs, inputs[0], 'Tab'), inputs[2]);
+});
+
+test('R08 – Q4 ohne Klausur: Tabelle sperrt die schriftliche Zelle und zeigt keinen Durchschnitt', () => {
+  const { modules, document, render } = loadGradesheetRenderer();
+  for (const change of [{ active: false }, {}, { name: 'Schriftliche Arbeiten' }]) {
+    const { state, course, written, studentId } = buildQ4GradeCase(modules, change);
+    Object.assign(modules.sandbox, { state, currentCourseId: course.id });
+    const container = document.createElement('main');
+    render(container);
+    const writtenCell = () => collectElements(container, el =>
+      el.tagName === 'td' && el.dataset.assessmentId === written.id
+    )[0];
+    const editable = writtenCell().querySelectorAll('.gradesheet-input').length > 0;
+    assert.equal(editable, false);
+    assert.equal(writtenCell().querySelectorAll('.gradesheet-not-scheduled')[0].textContent, 'nicht vorgesehen');
+    assert.equal(writtenCell().querySelectorAll('.gradesheet-not-scheduled-conflict')[0].textContent, 'Vorhandener Wert: 2');
+    assert.deepEqual(readCombinedOverallCells(writtenCell().closest('tr')), ['13.00', '–', '13.00']);
+    modules.DomainModel.setWrittenExamSubjectQ4(state, course.id, studentId, true);
+    render();
+    assert.equal(writtenCell().querySelectorAll('.gradesheet-input')[0].value, '2');
+  }
 });
 
 test('M31: the real Q4 gradesheet replaces only an unmarked written cell with not scheduled', () => {

@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { loadModules, localStorageStub } = require('./harness/load.js');
-const { openStorageSession } = require('./harness/storage-session');
+const { openStorageSession, createLocalEncryptedFixture } = require('./harness/storage-session');
+const { buildCourseState, addAssessment } = require('./harness/fixtures.js');
 
 const PASSWORD = 'Synthetisches-Testpasswort-2026';
 
@@ -51,13 +52,6 @@ function createDerivationCounter() {
     cryptoImpl: createCryptoFacade({ beforeDeriveKey: async () => { count += 1; } }),
     count: () => count
   };
-}
-
-async function createLocalEncryptedFixture(modules, storage, json, password) {
-  const portable = await modules.Storage._encryptJsonWithSalt(json, password);
-  const [saltB64, ivB64, cipherB64] = portable.split(':');
-  storage.setItem('notenverwaltung_v1_salt', saltB64);
-  return `${ivB64}:${cipherB64}`;
 }
 
 const LOCAL_STORAGE_KEYS = [
@@ -137,6 +131,63 @@ test('Storage contains no encrypted-to-plaintext downgrade path', () => {
     storageSource,
     /localStorage\.setItem\(STORAGE_KEY,\s*result\.json\)/
   );
+});
+
+test('R01 – Datum und Neustart: V1 lehnt ein unlesbares Halbjahr schon bei der Einrichtung ab', async () => {
+  const local = localStorageStub();
+  const modules = await openStorageSession({ storage: local, password: PASSWORD });
+  const ctx = buildCourseState(modules);
+  addAssessment(modules, ctx, { categoryId: ctx.categoryIds.written, term: '206-H2' });
+  const writes = interceptStorageMutations(local);
+  await assert.rejects(() => modules.Storage.enableEncryption(PASSWORD, ctx.state), { code: 'STATE_CONTENT_INVALID' });
+  assert.equal(writes.calls(), 0);
+  assert.equal(modules.Storage.hasSessionPassword(), false);
+});
+
+for (const profile of ['V1', 'V2']) {
+  test('R01 – Datum und Neustart: ' + profile + ' bewahrt den letzten lesbaren Stand ohne Schreibzugriff', async () => {
+    const local = localStorageStub();
+    const modules = await openStorageSession({ storage: local, password: PASSWORD });
+    const storage = modules.Storage;
+    const ctx = buildCourseState(modules);
+    addAssessment(modules, ctx, {
+      categoryId: ctx.categoryIds.written, date: '2027-03-11', term: '2026-H2', termAssignment: 'auto'
+    });
+    if (profile === 'V1') await storage.enableEncryption(PASSWORD, ctx.state);
+    else {
+      const enrollment = await storage.prepareRecoveryEnrollment({ password: PASSWORD, state: ctx.state });
+      await storage.confirmPreparedProtection(enrollment.token, enrollment.recoveryCode);
+      await storage.commitPreparedProtection(enrollment.token);
+    }
+    const candidate = structuredClone(ctx.state);
+    candidate.assessments[0].term = '206-H2';
+    const bytesBefore = snapshotLocalStorage(local);
+    const writes = interceptStorageMutations(local);
+    await assert.rejects(() => storage.saveState(candidate));
+    const bytesAfter = snapshotLocalStorage(local);
+    assert.deepEqual(bytesAfter, bytesBefore);
+    assert.equal(writes.calls(), 0);
+    await storage.lockSession();
+    const reader = await openStorageSession({ storage: local, password: PASSWORD });
+    const restored = await reader.Storage.loadState();
+    assert.equal(restored.assessments[0].term, '2026-H2');
+  });
+}
+
+test('R01 – Datum und Neustart: V1 verschlüsselt den ursprünglichen JSON-Text ohne Migrationsänderungen', async () => {
+  const modules = await openStorageSession({ password: PASSWORD });
+  const ctx = buildCourseState(modules);
+  const assessment = addAssessment(modules, ctx, { categoryId: ctx.categoryIds.written, term: ' 2026-h2 ' });
+  for (const action of ['enable', 'save']) {
+    assessment.title = action;
+    const json = JSON.stringify(ctx.state);
+    if (action === 'enable') await modules.Storage.enableEncryption(PASSWORD, ctx.state);
+    else await modules.Storage.saveState(ctx.state);
+    const payload = modules.storage.getItem('notenverwaltung_v1_state_enc');
+    assert.equal(await modules.Storage._decryptPayload(payload, PASSWORD), json);
+    assert.equal(JSON.stringify(ctx.state), json);
+    assert.equal((await modules.Storage.loadCurrentSessionState()).assessments[0].term, '2026-H2');
+  }
 });
 
 test('a saved state round-trips through a fresh sandbox', async () => {
@@ -283,8 +334,6 @@ test('successfully decrypted invalid JSON is reported as content damage and clos
   const storage = localStorageStub();
   const writer = (await openStorageSession({ storage, password: PASSWORD }));
   const payload = await createLocalEncryptedFixture(writer, storage, '{"students":', PASSWORD);
-  storage.setItem('notenverwaltung_v1_encrypted', '1');
-  storage.setItem('notenverwaltung_v1_state_enc', payload);
 
   const reader = (await openStorageSession({ storage, password: null }));
   let passwordPrompts = 0;
@@ -326,8 +375,6 @@ test('successfully decrypted non-object JSON is rejected without treating the pa
   const storage = localStorageStub();
   const writer = (await openStorageSession({ storage, password: PASSWORD }));
   const payload = await createLocalEncryptedFixture(writer, storage, 'null', PASSWORD);
-  storage.setItem('notenverwaltung_v1_encrypted', '1');
-  storage.setItem('notenverwaltung_v1_state_enc', payload);
 
   const reader = (await openStorageSession({ storage, password: PASSWORD }));
   let authenticationRetries = 0;

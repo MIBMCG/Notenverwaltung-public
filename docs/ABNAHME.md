@@ -1,4 +1,18 @@
-# Abnahme und Prüfgrenzen – Version 1.8.0
+# Abnahme und Prüfgrenzen – Version 1.8.1
+
+## Nachprüfung vom 13.12.2026
+
+Am Entwicklungsstand `628f29b` bestanden unter Windows mit Node.js 22.23.5 alle 1.854 Tests einschließlich der 21 Pakettests. Die Nachprüfung bestätigte die Korrekturen aller 14 Befunde in den geprüften Abläufen.
+
+Die Proben in Chrome 145 verwendeten erfundene Daten und getrennte V1- und V2-Profile. Geprüft wurden unter anderem der Gutachtendialog, die Sitzungssperre, die Zeitraumkorrektur und die Reparatur einer V1-Kopie. Für die Q4-Wertung wurden Notentabelle, Schülerbericht und Excel-Ausgabe verglichen. Die Druckansichten zeigten beim aktuellen Druck die geänderten Kommentare und beim bestätigten Nachdruck den gespeicherten Stand.
+
+Die Fensterbreiten von 320 bis 1.280 CSS-Pixeln waren simuliert. Ein echtes Tablet und ein Ausdruck auf Papier stehen noch aus. Die Reparatur setzt einen erhaltenen V1-Bestand mit gültigem Zugang und eindeutig erkennbarem Zuordnungsfehler voraus. Bereits verlorene Einträge lassen sich so nicht zurückholen.
+
+Für den endgültigen Quellstand sind die [GitHub-Prüfläufe](https://github.com/MIBMCG/Notenverwaltung-public/actions) und die Prüfsummen des [Releasepakets 1.8.1](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.8.1) gesondert zu prüfen.
+
+## Frühere Version 1.8.0
+
+[Release 1.8.0](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.8.0)
 
 Die Praxisprobe umfasste Klausurkorrektur, Gutachtendruck und Touch. In Chrome wurden mit erfundenen Daten unter anderem die Übernahme zweier Noten, Abbruch und Bestätigung beim Überschreiben sowie A4-PDFs mit und ohne Logo geprüft. Bei extrem schnellem emuliertem Ziehen konnte der nächste Tipp ausbleiben. Die Ergebnisse sind keine allgemeine Drucker- oder Gerätefreigabe.
 
@@ -70,12 +84,6 @@ nennt die geprüften Stände und technischen Einzelbefunde. Die
 [Release-Seite](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.7.0)
 enthält die Veröffentlichung und ihre Paketprüfsummen. Diese externen Links
 benötigen eine Internetverbindung.
-
-Paket, Prüfsummen und Tag der aktuellen Fassung werden der
-[Release-Seite für 1.8.0](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.8.0)
-zugeordnet;
-die [GitHub-Actions-Läufe](https://github.com/MIBMCG/Notenverwaltung-public/actions)
-ordnen CI-Ergebnisse dem jeweiligen Commit zu.
 
 ## Desktop- und Browsergrenzen
 

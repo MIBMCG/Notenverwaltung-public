@@ -67,4 +67,37 @@ function setScore(modules, assessment, studentId, raw, status) {
   });
 }
 
-module.exports = { buildCourseState, addAssessment, setScore };
+function buildQ4GradeCase(modules, categoryOverrides = {}) {
+  const ctx = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
+  const { state, course, categoryIds } = ctx;
+  const studentId = ctx.students[0].id;
+  course.upperSecContext = { courseType: 'basic', qualificationYear: 'q3-q4' };
+  const term = '2025-H2';
+  const oral = addAssessment(modules, ctx, { categoryId: categoryIds.oral, title: 'Gespräch', term });
+  const written = addAssessment(modules, ctx, { categoryId: categoryIds.written, title: 'Klausur', term });
+  setScore(modules, oral, studentId, '13');
+  setScore(modules, written, studentId, '2');
+  const category = state.settings.categories.find(item => item.id === written.categoryId);
+  Object.assign(category, categoryOverrides);
+  return { ...ctx, written, oral, studentId, category, term };
+}
+
+function buildHistoricalArchive(modules) {
+  const { loadEsmGraph } = require('./load-esm-graph.js');
+  const { createSheet, createRow } = loadEsmGraph('src/domain/exam-sheet.js').exports;
+  const { suggestProfile } = loadEsmGraph('src/domain/exam-marking.js').exports;
+  const { previewTransfer, applyTransfer } = loadEsmGraph('src/domain/exam-transfer.js').exports;
+  const { state, course, written, studentId } = buildQ4GradeCase(modules);
+  course.subject = 'Bio';
+  course.enrollments[0].writtenExamSubjectQ4 = true;
+  written.correction = createSheet(suggestProfile(course, 'Q4'));
+  written.correction.tasks.push({ id: 'a', title: 'Aufgabe', max: 2 });
+  written.correction.rows.push({ ...createRow(studentId), points: { a: 2 }, comment: 'Sicher gelöst', language: 15 });
+  applyTransfer(state, previewTransfer(state, written.id, [studentId]), '2027-04-06T10:00:00.000Z');
+  modules.DomainModel.archiveCourse(state, course.id);
+  // The target has its own category IDs. Archived assessments retain the original IDs.
+  const merged = modules.ImportMerge.mergeImportedStateIntoCurrent(modules.DomainModel.createEmptyState(), state);
+  return JSON.parse(JSON.stringify(merged.state));
+}
+
+module.exports = { buildCourseState, addAssessment, setScore, buildQ4GradeCase, buildHistoricalArchive };
