@@ -294,7 +294,7 @@ Klicke auf den Titel einer Leistung, um die Verteilung und offene Bewertungen zu
 
 Mit **Schließen** oder **Escape** kehrst du zur Notentabelle zurück. **Escape** schließt zuerst die Sprachmatrix oder eine offene Rückfrage. Bleibt der Bogen geöffnet, prüfe die Meldung im Dialog. Korrigiere ungültige Punkte, bestätige die Einrichtung oder wähle bei einem Speicherfehler **Erneut versuchen**.
 
-Im Reiter **Klausuren & Gutachten** kannst du den gleichen Bogen öffnen, Kurs und Leistung wechseln und den Schnellrechner verwenden.
+Im Reiter **Klausuren & Gutachten** kannst du den gleichen Bogen öffnen, Kurs und Leistung wechseln und den Schnellrechner verwenden. Entfernst du im Dialog die Aufgabe, nach der du im Reiter gefiltert hast, siehst du dort automatisch wieder **Alle Aufgaben**. Die ausgewählten Personen bleiben markiert.
 
 Oben wählst du **Hinweise mit Puls**, **Nur Hinweise** oder **Hilfe aus**. Die Auswahl bleibt in diesem Browser gespeichert. Pflichtfelder und Fehler bleiben immer sichtbar.
 

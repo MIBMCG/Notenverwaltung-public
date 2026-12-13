@@ -15,9 +15,9 @@ async function enter(input, value) {
   input.value = value;
   await input.dispatch('input');
 }
-async function fixture(schemaMode = 'grades', { withSecondCourse = false, max = 2 } = {}) {
+async function fixture(schemaMode = 'grades', { withSecondCourse = false, max = 2, studentCount, extraTaskIds = [] } = {}) {
   const modules = loadModules();
-  const ctx = buildCourseState(modules, { schemaMode });
+  const ctx = buildCourseState(modules, { schemaMode, studentCount });
   const { course, state } = ctx;
   state.lastGradesheetCourseId = course.id;
   const options = { categoryId: ctx.categoryIds.written, title: 'Arbeit' };
@@ -25,6 +25,7 @@ async function fixture(schemaMode = 'grades', { withSecondCourse = false, max = 
   const exam = addAssessment(modules, ctx, options);
   exam.correction = createSheet({ ...suggestProfile(course), reviewed: true });
   exam.correction.tasks.push({ id: 'a', title: 'Aufgabe', max });
+  for (const id of extraTaskIds) exam.correction.tasks.push({ id, title: 'Aufgabe ' + id, max });
   let otherExam;
   if (withSecondCourse) {
     const otherCourse = modules.DomainModel.createCourse({ name: 'Anderer Kurs', classLabel: 'T2' });
@@ -427,6 +428,49 @@ test('Erneut versuchen wartet auf die Speicherung und sperrt konkurrierende Akti
   assert.equal(Object.keys((await saved()).scores).length, 0);
   await click(dialog, 'Schließen');
   assert.equal(app.root.querySelector('.exam-dialog'), null);
+});
+
+async function removeFirstTaskInDialog(filterId) {
+  const { app, open, exam } = await fixture('grades', { studentCount: 6, extraTaskIds: ['b', 'c', 'd'] });
+  const chooser = label => app.root.querySelectorAll('select').find(s => s.parentNode.textContent.startsWith(label));
+  await click(app.root, 'Klausuren & Gutachten');
+  await new Promise(setImmediate);
+  const assessment = chooser('Schriftliche Leistung');
+  assessment.value = exam.id;
+  await assessment.dispatch('change');
+  const filter = chooser('Aufgabenansicht');
+  filter.value = filterId;
+  await filter.dispatch('change');
+  assert.equal(app.root.querySelectorAll('[data-task]').length, 6);
+  const person = app.root.querySelector('.exam-check').querySelector('input');
+  person.checked = true;
+  await person.dispatch('change');
+
+  await click(app.root, 'Noten');
+  await new Promise(setImmediate);
+  const dialog = await open();
+  await click(dialog, 'Einrichten');
+  await click(dialog, 'Entfernen');
+  await click(dialog, 'Schema bestätigen und starten');
+  await click(dialog, 'Schließen');
+  await click(app.root, 'Klausuren & Gutachten');
+  await new Promise(setImmediate);
+  return { root: app.root, select: chooser('Aufgabenansicht'), fields: app.root.querySelectorAll('[data-task]') };
+}
+
+test('R11 – gelöschter Aufgabenfilter', async () => {
+  const { root, select, fields } = await removeFirstTaskInDialog('a');
+  assert.equal(fields.length, 18);
+  assert.equal(select.value, '');
+  assert.equal(root.querySelector('.exam-check').querySelector('input').checked, true);
+  assert.equal(root.querySelector('.exam-print').textContent, 'Sammeldruck · Auswahl (1)');
+});
+
+test('R11 – Filter für eine weiterhin vorhandene Aufgabe bleibt erhalten', async () => {
+  const { select, fields } = await removeFirstTaskInDialog('b');
+  assert.equal(select.value, 'b');
+  assert.equal(fields.length, 6);
+  assert.ok(fields.every(field => field.dataset.task === 'b'));
 });
 
 test('Im Reiter verhindert eine laufende Übernahme den konkurrierenden Wechsel zur Tabelle', async () => {

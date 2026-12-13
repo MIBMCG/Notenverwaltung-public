@@ -7690,6 +7690,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       };
     }
     function grid() {
+      if (view.taskId && !sheet.tasks.some((t) => t.id === view.taskId)) view.taskId = "";
       const controls = bar(body);
       const refreshProgress = progressIndicator(controls);
       select(

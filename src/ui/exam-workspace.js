@@ -562,6 +562,7 @@ export function renderExamWorkspace(container,view,actions){
     };
   }
   function grid(){
+    if(view.taskId && !sheet.tasks.some(t=>t.id===view.taskId)) view.taskId='';
     const controls=bar(body);
     const refreshProgress=progressIndicator(controls);
     select(controls,'Aufgabenansicht',[['','Alle Aufgaben'],...sheet.tasks.map(t=>[t.id,t.title])],view.taskId,
