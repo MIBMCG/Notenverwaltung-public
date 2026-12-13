@@ -22,13 +22,26 @@ export function personLabels(people){
     [name(s),s.homeClass,s.importKey||s.id,s.importKey?s.id:null].filter(Boolean).join(' · ')]));
 }
 
+const cancelDialogs=new WeakMap();
+function cycleDialogFocus(event){
+  if(event.key!=='Tab' || event.target.closest('dialog')!==event.currentTarget) return;
+  const controls=Array.from(event.currentTarget.querySelectorAll('button, input, select, textarea, summary'))
+    .filter(node=>!node.disabled && !node.hidden && node.tabIndex!==-1 && node.getClientRects?.().length!==0);
+  const from=event.shiftKey?controls.at(0):controls.at(-1);
+  if(event.target===from || !controls.includes(event.target)){
+    event.preventDefault();
+    (event.shiftKey?controls.at(-1):controls.at(0))?.focus();
+  }
+}
 export function confirmExamList(parent,message,accept){
   return new Promise(resolve=>{
     const dialog=el('dialog',parent,null,'exam-confirm');
     dialog.setAttribute('aria-label','Auswahl prüfen');
+    dialog.addEventListener('keydown',cycleDialogFocus);
     el('p',dialog,message);
     const controls=bar(dialog);
-    const finish=value=>{dialog.close?.();dialog.remove();resolve(value);};
+    const finish=value=>{cancelDialogs.delete(dialog);dialog.close?.();dialog.remove();resolve(value);};
+    cancelDialogs.set(dialog,()=>finish(false));
     const cancel=button(controls,'Abbrechen',()=>finish(false));
     button(controls,accept,()=>finish(true),'primary');
     dialog.addEventListener('cancel',event=>{event.preventDefault();finish(false);});
@@ -95,19 +108,35 @@ export function renderExamWorkspace(container,view,actions){
   const phase=resolveQualificationPhase(course,assessment?.term);
   const initial=assessment?.correction || null;
   let sheet=initial,disposed=false,busy=false;
-  const title=el('h2',root,'Klausurkorrektur');
+  const header=actions.embedded?el('div',root,null,'exam-dialog-header'):root;
+  const title=el('h2',header,actions.embedded?
+    ['Gutachten',course.name,assessment.title,assessment.date].filter(Boolean).join(' · '):'Klausurkorrektur');
   title.tabIndex=-1;
   if(!assessment) el('p',root,'Wähle eine schriftliche Leistung. Der Schnellrechner steht weiter unten.');
-  const chooser=bar(root);
+  const chooser=actions.embedded?null:bar(root);
   const status=el('p',root,'','exam-save');
   status.setAttribute('role','status');
+  const recovery=el('div',root);
   const body=el('div',root);
   const setupHint='Einrichtung bitte übernehmen oder Änderungen verwerfen.';
-  function notify(message,error=false){
+  function notify(message,error=false,failedSave=false){
     status.textContent=message;
     status.classList.toggle('exam-error',error && !!message && message!==setupHint);
+    recovery.replaceChildren();
+    if(failedSave){
+      const buttons=bar(recovery);
+      button(buttons,'Erneut versuchen',()=>guarded(()=>{}));
+      button(buttons,'Ungespeicherte Änderungen verwerfen',()=>guarded(async()=>{
+        if(!editor.canDiscard()) return;
+        const accept=await confirmExamList(root,
+          'Alle noch ungespeicherten Änderungen an diesem Bogen gehen verloren. Gespeicherte Eingaben und Tabellennoten bleiben erhalten.',
+          'Verwerfen');
+        if(accept && !disposed && actions.active() && editor.canDiscard()) actions.navigate({...view});
+      },false),'danger');
+      status.scrollIntoView?.({block:'nearest'});
+    }
   }
-  const editor=createExamEditor({initial,notify,focus:()=> (root.querySelector('[aria-invalid="true"]')||title).focus(),
+  const editor=createExamEditor({initial,notify,focus:()=> (root.querySelector('[aria-invalid="true"]')||recovery.querySelector('button')||title).focus(),
     save:(before,next)=>actions.commit(candidate=>{
       const target=candidate.assessments.find(a=>a.id===assessment.id && a.courseId===course.id);
       const currentCourse=candidate.courses.find(c=>c.id===course.id);
@@ -118,13 +147,15 @@ export function renderExamWorkspace(container,view,actions){
     })
   });
   const unregister=actions.register(editor);
-  async function guarded(fn){
-    if(busy || disposed) return false;
+  async function guarded(fn,saveFirst=true){
+    if(busy || disposed || root.querySelector('dialog') || !actions.active()) return false;
     const previous=document.activeElement;
+    let blocked=false;
     busy=true;
     root.inert=true;
     try{
-      if(!await editor.finish()){
+      if(saveFirst && !await editor.finish()){
+        blocked=true;
         if(!disposed) status.scrollIntoView?.({block:'nearest'});
         return false;
       }
@@ -134,18 +165,43 @@ export function renderExamWorkspace(container,view,actions){
     }catch(error){notify(errorText(error),true);status.scrollIntoView?.({block:'nearest'});return false;}
     finally{
       busy=false;root.inert=false;
-      if(!disposed && previous?.isConnected && document.activeElement===document.body) previous.focus({preventScroll:true});
+      if(!disposed && actions.active()){
+        if(blocked) editor.focus();
+        else if(previous?.isConnected && document.activeElement===document.body) previous.focus({preventScroll:true});
+      }
     }
   }
-  const reset={mode:'course',studentId:null,taskId:'',selected:null};
-  const courseSelect=select(chooser,'Kurs oder Klasse',courses.map(c=>[c.id,c.name+(c.archivedAt?' · Archiv':'')]),course?.id,
-    async id=>{if(!await guarded(()=>actions.navigate({...reset,courseId:id,assessmentId:null}))) courseSelect.value=course.id;});
-  const examSelect=select(chooser,'Schriftliche Leistung',[['','Bitte auswählen'],...assessments.map(a=>
-    [a.id,a.title+(written(a)?'':' · bestehender Bogen ohne schriftliche Zuordnung')+' · '+(a.date||'ohne Datum')])],assessment?.id,
-    async id=>{if(!await guarded(()=>actions.navigate({...reset,courseId:course.id,assessmentId:id}))) examSelect.value=assessment?.id||'';});
-  if(!assessment && assessments.length) examSelect.classList.add('exam-required');
-  if(course && !archived) button(chooser,'Zur Notentabelle',()=>guarded(()=>actions.back(course.id,assessment?.id)));
-  function dispose(){disposed=true;editor.dispose();unregister();}
+  const back=()=>guarded(()=>actions.back(course.id,assessment?.id));
+  function cancel(event){
+    if(event.target!==container) return;
+    event.preventDefault();
+    return back();
+  }
+  if(actions.embedded){
+    title.id='exam-dialog-title';
+    button(header,'Schließen',back);
+    container.addEventListener('cancel',cancel);
+    container.addEventListener('keydown',cycleDialogFocus);
+  }else{
+    const reset={mode:'course',studentId:null,taskId:'',selected:null};
+    const courseSelect=select(chooser,'Kurs oder Klasse',courses.map(c=>[c.id,c.name+(c.archivedAt?' · Archiv':'')]),course?.id,
+      async id=>{if(!await guarded(()=>actions.navigate({...reset,courseId:id,assessmentId:null}))) courseSelect.value=course.id;});
+    const examSelect=select(chooser,'Schriftliche Leistung',[['','Bitte auswählen'],...assessments.map(a=>
+      [a.id,a.title+(written(a)?'':' · bestehender Bogen ohne schriftliche Zuordnung')+' · '+(a.date||'ohne Datum')])],assessment?.id,
+      async id=>{if(!await guarded(()=>actions.navigate({...reset,courseId:course.id,assessmentId:id}))) examSelect.value=assessment?.id||'';});
+    if(!assessment && assessments.length) examSelect.classList.add('exam-required');
+    if(course && !archived) button(chooser,'Zur Notentabelle',back);
+  }
+  function dispose(){
+    disposed=true;
+    editor.dispose();
+    unregister();
+    if(actions.embedded){
+      container.removeEventListener('cancel',cancel);
+      container.removeEventListener('keydown',cycleDialogFocus);
+    }
+    for(const dialog of root.querySelectorAll('dialog')) cancelDialogs.get(dialog)?.();
+  }
   if(!assessment){
     if(!assessments.length) el('p',body,'Hier ist noch keine passende Leistung vorhanden. Lege sie in der Notentabelle an.');
     return dispose;
@@ -280,7 +336,7 @@ export function renderExamWorkspace(container,view,actions){
       });
       if(custom) el('p',form,'Prüfe Notenschlüssel und Gewichtung. Mit der Übernahme bestätigst du das Schema für diese Leistung.');
       const buttons=bar(form);
-      const submit=button(buttons,custom?'Schema bestätigen und starten':'Einrichtung übernehmen',async()=>{
+      const submit=button(buttons,custom?'Schema bestätigen und starten':'Einrichtung übernehmen',()=>guarded(async()=>{
         if(!sheet && !tasks.length){addTask();return;}
         const missing=tasks.findIndex(t=>!(t.max>0));
         if(missing>=0){notify('Gib die maximalen BE der Aufgabe ein.',true);maxima[missing].focus();return;}
@@ -294,7 +350,7 @@ export function renderExamWorkspace(container,view,actions){
           await editor.finish();
           if(!disposed) title.scrollIntoView?.({block:'start'});
         }else status.scrollIntoView?.({block:'nearest'});
-      },'primary');
+      },false),'primary');
       submit.classList.add('exam-start');
       button(buttons,'Änderungen verwerfen',()=>{editor.update(sheet);redraw({mode:'setup'});});
     }
@@ -494,6 +550,7 @@ export function renderExamWorkspace(container,view,actions){
   function matrix(s){
     const dialog=el('dialog',body,null,'exam-matrix');
     dialog.setAttribute('aria-label','Sprachliche Darstellung');
+    dialog.addEventListener('keydown',cycleDialogFocus);
     const choices=clone(rowFor(s.id).matrix);
     let dirty=false;
     function track(){
@@ -504,10 +561,12 @@ export function renderExamWorkspace(container,view,actions){
       editor.block(dirty?'Sprachmatrix bitte übernehmen oder abbrechen.':'');
     }
     function close(){
-      if(dirty) editor.block('');
+      cancelDialogs.delete(dialog);
+      if(dirty && !disposed) editor.block('');
       dialog.close?.();
       dialog.remove();
     }
+    cancelDialogs.set(dialog,close);
     el('h3',dialog,'Sprachliche Darstellung · '+displayName(s));
     el('p',dialog,'Wähle je Bereich höchstens eine Beschreibung. Erneutes Anklicken hebt die Auswahl auf. Die Sprachnote vergibst du selbst. Fachliche Fehler zählen im Fachteil.');
     const columns=el('div',dialog,null,'exam-columns');

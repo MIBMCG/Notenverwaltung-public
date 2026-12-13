@@ -1,0 +1,245 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadModules } = require('./harness/load');
+const { buildCourseState, addAssessment } = require('./harness/fixtures');
+const { loadDashboardUi, findByAttribute } = require('./harness/dashboard-app');
+const { loadEsmGraph } = require('./harness/load-esm-graph');
+const { createSheet } = loadEsmGraph('src/domain/exam-sheet.js').exports;
+const { suggestProfile } = loadEsmGraph('src/domain/exam-marking.js').exports;
+
+const button = (parent, text) => parent.querySelectorAll('button').find(b => b.textContent === text);
+const click = (parent, text) => button(parent, text).dispatch('click');
+async function enter(input, value) {
+  input.validity = { badInput: false };
+  input.value = value;
+  await input.dispatch('input');
+}
+async function fixture(schemaMode = 'grades') {
+  const modules = loadModules();
+  const ctx = buildCourseState(modules, { schemaMode });
+  const { course, state } = ctx;
+  state.lastGradesheetCourseId = course.id;
+  const options = { categoryId: ctx.categoryIds.written, title: 'Arbeit' };
+  const empty = addAssessment(modules, ctx, options);
+  const exam = addAssessment(modules, ctx, options);
+  exam.correction = createSheet({ ...suggestProfile(course), reviewed: true });
+  exam.correction.tasks.push({ id: 'a', title: 'Aufgabe', max: 2 });
+  const app = await loadDashboardUi({ state });
+  await app.UiShell.init('app');
+  await click(findByAttribute(app.root, 'data-course-id', course.id), 'Noten öffnen');
+  const header = (id = exam.id) => app.root.querySelectorAll('.gradesheet-assessment-header')
+    .find(h => h.dataset.assessmentId === id);
+  const trigger = id => button(header(id), 'Gutachten');
+  async function open(id) {
+    const action = trigger(id);
+    assert.ok(action, 'Gutachten in der ausgewählten Spalte');
+    await action.dispatch('click');
+    const dialog = app.root.querySelector('.exam-dialog');
+    assert.ok(dialog?.open);
+    return dialog;
+  }
+  const saved = async () => (await app.Storage.loadState()).assessments.find(a => a.id === exam.id);
+  return { app, open, trigger, saved, empty, exam, course };
+}
+
+test('Gutachten bindet gleichnamige Spalten per ID und kehrt nach Übernahme zur gefilterten Tabelle zurück', async () => {
+  const { app, open, trigger, saved, empty, course } = await fixture();
+  const search = () => app.root.querySelector('.gradesheet-student-search');
+  const scroll = () => trigger().closest('table').parentNode;
+  assert.ok(trigger());
+  await enter(search(), 'Testperson1');
+  scroll().scrollLeft = 121;
+  scroll().scrollTop = 42;
+  const dialog = await open();
+  assert.ok(dialog.textContent.includes(course.name));
+  assert.match(dialog.textContent, /Arbeit/);
+  assert.doesNotMatch(dialog.textContent, /Kurs oder Klasse|Schriftliche Leistung|Zur Notentabelle/);
+  assert.equal(dialog.querySelector('.exam-calculator'), null);
+  assert.equal(button(dialog, 'Kursübersicht').getAttribute('aria-pressed'), 'true');
+  await click(dialog, 'Einzelkorrektur');
+  await enter(dialog.querySelector('[data-task]'), '2');
+  await click(dialog, 'Note übernehmen');
+  assert.equal(app.root.querySelector('.exam-dialog'), dialog);
+  assert.equal(Object.keys((await saved()).scores).length, 1);
+  await click(dialog, 'Schließen');
+  assert.equal(app.root.querySelector('.exam-dialog'), null);
+  assert.equal(app.document.activeElement, trigger());
+  assert.equal(search().value, 'Testperson1');
+  assert.equal(scroll().scrollLeft, 121);
+  assert.equal(scroll().scrollTop, 42);
+  assert.ok(app.root.querySelectorAll('.gradesheet-input').some(input => input.value === '1+'));
+  const setup = await open(empty.id);
+  assert.ok(setup.querySelector('.exam-task-max'));
+  await enter(setup.querySelector('.exam-task-max'), '3');
+  await setup.dispatch('cancel');
+  assert.ok(app.root.querySelector('.exam-dialog'));
+  assert.match(setup.textContent, /Einrichtung bitte übernehmen/);
+  await click(setup, 'Änderungen verwerfen');
+  await setup.dispatch('cancel');
+  assert.equal(app.document.activeElement, trigger(empty.id));
+});
+
+test('Gutachten aus der Leistungsliste stellt die geöffnete Liste, den Entwurf und den Fokus wieder her', async () => {
+  const { app, exam } = await fixture();
+  const management = () => app.root.querySelector('.gradesheet-assessment-management');
+  management().open = true;
+  const title = () => app.document.getElementById('gradesheet-new-title');
+  title().value = 'Nächste Arbeit';
+  const trigger = () => management().querySelectorAll('[data-correction-id]').find(b => b.dataset.correctionId === exam.id);
+  assert.ok(trigger());
+  await trigger().dispatch('click');
+  const dialog = app.root.querySelector('.exam-dialog');
+  await enter(dialog.querySelector('[data-task]'), '2');
+  await click(dialog, 'Schließen');
+  assert.equal(app.document.activeElement, trigger());
+  assert.equal(management().open, true);
+  assert.equal(title().value, 'Nächste Arbeit');
+});
+
+test('Ungültige Tabelleneingabe blockiert das Öffnen, ungültige BE das Schließen', async () => {
+  const { app, trigger, open, saved } = await fixture();
+  const input = app.root.querySelector('.gradesheet-input');
+  input.value = '99';
+  await input.dispatch('change');
+  assert.ok(trigger());
+  await trigger().dispatch('click');
+  assert.equal(app.root.querySelector('.exam-dialog'), null);
+  input.value = '2';
+  await input.dispatch('change');
+  const dialog = await open();
+  const points = dialog.querySelector('[data-task]');
+  await enter(points, '3');
+  await dialog.dispatch('cancel');
+  assert.ok(app.root.querySelector('.exam-dialog'));
+  assert.equal(app.document.activeElement, points);
+  await enter(points, '0');
+  await dialog.dispatch('cancel');
+  assert.equal(app.root.querySelector('.exam-dialog'), null);
+  assert.equal((await saved()).correction.rows[0].points.a, 0);
+  assert.equal((await open()).querySelector('[data-task]').value, 0);
+});
+
+test('Escape schließt zuerst die Sprachmatrix, die Sitzungssperre entfernt auch offene Unterdialoge', async () => {
+  const { app, open } = await fixture('uppersec');
+  const dialog = await open();
+  await click(dialog, 'Einzelkorrektur');
+  await click(dialog, 'Sprachmatrix öffnen');
+  await dialog.querySelector('.exam-matrix').dispatch('cancel');
+  assert.equal(dialog.querySelector('.exam-matrix'), null);
+  assert.ok(app.root.querySelector('.exam-dialog'));
+  await click(dialog, 'Sprachmatrix öffnen');
+  await dialog.querySelector('.exam-matrix').querySelector('button').dispatch('click');
+  await app.Storage.lockSession();
+  assert.equal(app.root.querySelector('.exam-dialog'), null);
+  assert.equal(dialog.querySelector('dialog'), null);
+  assert.doesNotMatch(app.root.textContent, /Testperson/);
+  assert.match(app.root.textContent, /letzte Eingabe wurde nicht gespeichert/);
+});
+
+test('Tab und Umschalt+Tab bleiben im jeweils obersten Dialog', async () => {
+  const { open } = await fixture('uppersec');
+  const dialog = await open();
+  await click(dialog, 'Einzelkorrektur');
+  async function checkCycle(modal) {
+    const buttons = modal.querySelectorAll('button');
+    const first = buttons[0];
+    const last = buttons.at(-1);
+    first.focus();
+    await modal.dispatch('keydown', { key: 'Tab', shiftKey: true, target: first });
+    assert.ok(modal.ownerDocument.activeElement === last, 'Rückwärts zum letzten Element');
+    await modal.dispatch('keydown', { key: 'Tab', target: last });
+    assert.ok(modal.ownerDocument.activeElement === first, 'Vorwärts zum ersten Element');
+  }
+  await checkCycle(dialog);
+  await click(dialog, 'Sprachmatrix öffnen');
+  await checkCycle(dialog.querySelector('.exam-matrix'));
+});
+
+test('Nach Speicherfehler bleiben Entwurf und letzte Speicherung bis zum ausdrücklichen Verwerfen erhalten', async () => {
+  const { app, open, saved } = await fixture();
+  const dialog = await open();
+  const realSave = app.Storage.saveState;
+  await enter(dialog.querySelector('[data-task]'), '1');
+  await click(dialog, 'Einzelkorrektur');
+  app.Storage.saveState = async () => { throw Error('Speicher voll'); };
+  await enter(dialog.querySelector('[data-task]'), '2');
+  await click(dialog, 'Schließen');
+  assert.match(dialog.textContent, /Speicher voll/);
+  assert.equal(dialog.querySelector('[data-task]').value, '2');
+  const discard = () => click(dialog, 'Ungespeicherte Änderungen verwerfen');
+  const cancel = discard();
+  await new Promise(setImmediate);
+  const warning = dialog.querySelector('.exam-confirm');
+  assert.match(warning.textContent, /verloren/);
+  await click(warning, 'Abbrechen');
+  await cancel;
+  assert.equal(dialog.querySelector('[data-task]').value, '2');
+  const approve = discard();
+  await new Promise(setImmediate);
+  await click(dialog.querySelector('.exam-confirm'), 'Verwerfen');
+  await approve;
+  assert.equal(dialog.querySelector('[data-task]').value, 1);
+  assert.equal((await saved()).correction.rows[0].points.a, 1);
+  app.Storage.saveState = realSave;
+  await click(dialog, 'Schließen');
+  assert.equal(app.root.querySelector('.exam-dialog'), null);
+});
+
+test('Erneut versuchen wartet auf die Speicherung und sperrt konkurrierende Aktionen', async () => {
+  const { app, open, saved } = await fixture();
+  const dialog = await open();
+  await click(dialog, 'Einzelkorrektur');
+  const realSave = app.Storage.saveState;
+  app.Storage.saveState = async () => { throw Error('Speicher voll'); };
+  await enter(dialog.querySelector('[data-task]'), '1');
+  await dialog.dispatch('cancel');
+  let release;
+  app.Storage.saveState = candidate => new Promise(resolve => {
+    release = () => resolve(realSave.call(app.Storage, candidate));
+  });
+  const retry = click(dialog, 'Erneut versuchen');
+  await new Promise(setImmediate);
+  await dialog.dispatch('cancel');
+  await click(dialog, 'Kursübersicht');
+  await click(dialog, 'Note übernehmen');
+  assert.ok(app.root.querySelector('.exam-dialog'));
+  assert.ok(dialog.querySelector('.exam-individual'));
+  release();
+  await retry;
+  assert.equal(button(dialog, 'Erneut versuchen'), undefined);
+  assert.equal((await saved()).correction.rows[0].points.a, 1);
+  assert.equal(Object.keys((await saved()).scores).length, 0);
+  await click(dialog, 'Schließen');
+  assert.equal(app.root.querySelector('.exam-dialog'), null);
+});
+
+test('Im Reiter verhindert eine laufende Übernahme den konkurrierenden Wechsel zur Tabelle', async () => {
+  const { app, open, exam, saved } = await fixture();
+  const dialog = await open();
+  await enter(dialog.querySelector('[data-task]'), '2');
+  await click(dialog, 'Schließen');
+  await click(app.root, 'Klausuren & Gutachten');
+  await new Promise(setImmediate);
+  const select = app.root.querySelectorAll('select').find(s => s.parentNode.textContent.startsWith('Schriftliche Leistung'));
+  select.value = exam.id;
+  await select.dispatch('change');
+  await click(app.root, 'Einzelkorrektur');
+  assert.equal(app.root.querySelector('[data-task]').value, 2);
+  const realSave = app.Storage.saveState;
+  let release;
+  app.Storage.saveState = candidate => new Promise(resolve => {
+    release = () => resolve(realSave.call(app.Storage, candidate));
+  });
+  const transfer = click(app.root, 'Note übernehmen');
+  await new Promise(setImmediate);
+  await click(app.root, 'Noten');
+  await new Promise(setImmediate);
+  assert.ok(app.root.querySelector('.exam-individual'));
+  release();
+  await transfer;
+  assert.equal(Object.keys((await saved()).scores).length, 1);
+  await click(app.root, 'Noten');
+  await new Promise(setImmediate);
+  assert.ok(app.root.querySelector('.gradesheet-workspace'));
+});

@@ -1820,14 +1820,85 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
         let activeGradesheetEditorUnregisters = [];
         let correctionView = null;
         let disposeCorrection = null;
+        let openingCorrection = false;
         function canOpenCorrection(assessment) {
-          const course = state.courses.find(c => c.id === assessment.courseId);
-          return !!course && !course.archivedAt && isWrittenTarget(course, assessment, state.settings);
+          const course = resolveActiveCourseById(assessment.courseId);
+          return !!course && isWrittenTarget(course, assessment, GradingLogic.getSettingsForCourse(course, state));
         }
-        function openCorrection(assessmentId) {
-          const assessment = state.assessments.find(a => a.id === assessmentId);
-          if (!assessment || !canOpenCorrection(assessment)) return;
-          return requestGradesheetNavigation('exam', null, { courseId: assessment.courseId, assessmentId, mode: 'course' });
+
+        function correctionActions(section) {
+          return {
+            read: () => state,
+            active: () => dashboardIsAllowed() && currentSection === section && !root.hidden && !pendingGradesheetNavigation,
+            register: editor => dashboardTransition.register(editor),
+            commit: change => commitStateChange(change, { render: false }),
+            print: html => {
+              const report = openReportWindow();
+              if (!report) throw new Error('Bitte das Druckfenster im Browser zulassen.');
+              report.document.open();
+              report.document.write(html);
+              report.document.close();
+              printWhenAssetsReady(report);
+            }
+          };
+        }
+
+        async function openCorrection(trigger, courseId) {
+          if (openingCorrection || disposeCorrection || pendingGradesheetNavigation) return;
+          openingCorrection = true;
+          try {
+            if (!await dashboardTransition.finishActiveEditors()) return;
+            const actions = correctionActions('gradesheet');
+            if (!actions.active() || trigger.isConnected === false ||
+                currentCourseId !== courseId || root.querySelector('dialog')) return;
+            const { correctionId: assessmentId, blockId } = trigger.dataset;
+            const assessment = state.assessments.find(a => a.id === assessmentId && a.courseId === courseId);
+            if (!assessment || !canOpenCorrection(assessment)) return;
+
+            const workspace = root.querySelector('.gradesheet-workspace');
+            const scrollAreas = '.gradesheet-table-wrapper, .collapsible-content, .gradesheet-assessment-list, .app-main';
+            const positions = Array.from(root.querySelectorAll(scrollAreas), node => [node.scrollLeft, node.scrollTop]);
+            const page = [window.scrollX, window.scrollY];
+            const details = Array.from(workspace.querySelectorAll('details'), node => node.open);
+            const draft = new Map(Array.from(workspace.querySelectorAll('[data-lock-draft]'), field => [field.id, draftValue(field)]));
+            const search = workspace.querySelector('.gradesheet-student-search').value;
+            const dialog = document.createElement('dialog');
+            dialog.className = 'exam-dialog';
+            dialog.setAttribute('aria-labelledby', 'exam-dialog-title');
+            root.appendChild(dialog);
+            let disposeWorkspace;
+            disposeCorrection = () => {
+              disposeWorkspace?.();
+              dialog.close?.();
+              dialog.remove();
+            };
+            const navigate = next => {
+              disposeWorkspace?.();
+              dialog.replaceChildren();
+              disposeWorkspace = renderExamWorkspace(dialog, { ...next, courseId, assessmentId }, {
+                ...actions, embedded: true, navigate, back
+              });
+              if (dialog.open) dialog.querySelector('h2').focus({ preventScroll: true });
+            };
+            function back() {
+              returningHeader = { blockId, search, draft };
+              try { render(); } finally { returningHeader = null; }
+              if (!actions.active()) return;
+              const restored = root.querySelector('.gradesheet-workspace');
+              restored.querySelectorAll('details').forEach((node, i) => { node.open = details[i]; });
+              const button = Array.from(restored.querySelectorAll('[data-correction-id]')).find(node =>
+                node.dataset.correctionId === assessmentId && node.dataset.blockId === blockId);
+              (button || restored.querySelector('.gradesheet-student-search'))?.focus({ preventScroll: true });
+              root.querySelectorAll(scrollAreas).forEach((node, i) => {
+                if (positions[i]) [node.scrollLeft, node.scrollTop] = positions[i];
+              });
+              window.scrollTo?.(...page);
+            }
+            navigate({ mode: assessment.correction ? 'course' : 'setup' });
+            dialog.showModal();
+          } finally {
+            openingCorrection = false;
+          }
         }
         let focusTargetHeading = false;
         let navigationMenuOpen = false;
@@ -1979,7 +2050,6 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
           onReady: function () {
             if (!dashboardIsAllowed()) return;
             const navigation = pendingGradesheetNavigation;
-            if (navigation?.correction) correctionView = navigation.correction;
             if (navigation && Object.prototype.hasOwnProperty.call(navigation, 'courseId')) {
               currentCourseId = navigation.courseId;
             }
@@ -2448,12 +2518,15 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
           return requestGradesheetNavigation('stats', reference);
         }
 
-        function requestGradesheetNavigation(sectionId, statistics = null, correction = null) {
+        function requestGradesheetNavigation(sectionId, statistics = null) {
+          if (disposeCorrection && (currentSection === 'gradesheet' || root.querySelector('.exam-workspace')?.inert)) {
+            return Promise.resolve(false);
+          }
           if (currentSection !== 'gradesheet' && currentSection !== 'exam') {
             setSection(sectionId);
             return;
           }
-          const navigation = { sectionId, statistics, correction };
+          const navigation = { sectionId, statistics };
           pendingGradesheetNavigation = navigation;
           return dashboardTransition.request().then(function (completed) {
             if (!completed && pendingGradesheetNavigation === navigation) pendingGradesheetNavigation = null;
@@ -3037,7 +3110,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
               { id: "import", label: "Import / Export", icon: 'transfer' }
             ],
             [
-              { id: "exam", label: "Klausurnotenrechner", icon: 'calculator' }
+              { id: "exam", label: "Klausuren & Gutachten", icon: 'calculator' }
             ]
           ];
 
@@ -9623,12 +9696,12 @@ ${buildPrintHeaderCss()}
           subcatSelect.appendChild(subcatPlaceholder);
 
           // Event listener um Unterkategorie-Dropdown zu aktualisieren
-          catSelect.addEventListener("change", function() {
+          function updateSubcategories() {
             while (subcatSelect.children.length > 1) {
               subcatSelect.removeChild(subcatSelect.lastChild);
             }
 
-            const selectedCatId = this.value;
+            const selectedCatId = catSelect.value;
             if (!selectedCatId) {
               subcategoryField.style.display = "none";
               return;
@@ -9651,7 +9724,8 @@ ${buildPrintHeaderCss()}
               subcategoryField.style.display = "none";
               subcatSelect.value = "";
             }
-          });
+          }
+          catSelect.addEventListener('change', updateSubcategories);
 
           const titleInput = document.createElement("input");
           titleInput.type = "text";
@@ -9927,6 +10001,14 @@ ${buildPrintHeaderCss()}
 
           newAsmBox.appendChild(formRow);
           trackDraftFields([titleInput, dateInput, catSelect, subcatSelect, termSelect, weightInput, visibleCheckbox]);
+          if (restore?.draft) {
+            for (const field of [titleInput, dateInput, catSelect, weightInput]) field.value = restore.draft.get(field.id);
+            updateSubcategories();
+            updateTermOptions();
+            subcatSelect.value = restore.draft.get(subcatSelect.id);
+            termSelect.value = restore.draft.get(termSelect.id);
+            visibleCheckbox.checked = restore.draft.get(visibleCheckbox.id);
+          }
           assessmentManagement.appendChild(newAsmBox);
 
           if (directAssessmentCreateButton) {
@@ -10206,9 +10288,12 @@ ${buildPrintHeaderCss()}
 
           function appendCorrectionAction(parent, assessment) {
             if (typeof canOpenCorrection !== 'function' || !canOpenCorrection(assessment)) return;
-            const button = actionButton('Korrigieren', () => openCorrection(assessment.id));
+            const button = actionButton('Gutachten', () => openCorrection(button, assessment.courseId));
             button.className = 'gradesheet-assessment-action';
-            button.setAttribute('aria-label', (assessment.title || 'Leistung') + ' korrigieren');
+            button.dataset.correctionId = assessment.id;
+            button.dataset.blockId = parent.dataset.blockId || 'management';
+            button.setAttribute('aria-label', 'Gutachten für ' + (assessment.title || 'Leistung'));
+            button.setAttribute('aria-haspopup', 'dialog');
             parent.appendChild(button);
           }
 
@@ -17002,10 +17087,7 @@ ${buildPrintHeaderCss()}
             case "exam":
               if (!correctionView) correctionView = { courseId: currentCourseId, mode: 'course' };
               disposeCorrection = renderExamWorkspace(main, correctionView, {
-                read: () => state,
-                active: () => dashboardIsAllowed() && currentSection === 'exam' && !root.hidden,
-                register: editor => dashboardTransition.register(editor),
-                commit: change => commitStateChange(change, { render: false }),
+                ...correctionActions('exam'),
                 navigate: next => { correctionView = next; render(); },
                 back: (courseId, assessmentId) => {
                   currentCourseId = courseId;
@@ -17013,14 +17095,6 @@ ${buildPrintHeaderCss()}
                   const header = Array.from(root.querySelectorAll('[data-assessment-id]'))
                     .find(node => node.getAttribute('data-assessment-id') === assessmentId);
                   header?.querySelector('button')?.focus();
-                },
-                print: html => {
-                  const report = openReportWindow();
-                  if (!report) throw new Error('Bitte das Druckfenster im Browser zulassen.');
-                  report.document.open();
-                  report.document.write(html);
-                  report.document.close();
-                  printWhenAssetsReady(report);
                 }
               });
               renderExamSection(main);
