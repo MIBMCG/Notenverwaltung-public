@@ -7307,7 +7307,8 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       const width = (count, total) => (total ? 100 * count / total : 0) + "%";
       return () => {
         const { total, complete, accepted, openIds } = examProgress({ course, assessment, settings, people, sheet, invalidIds: invalidFields.values() });
-        const text = complete + " von " + total + " korrigiert · " + accepted + " Noten übernommen";
+        const transferred = accepted === 1 ? "1 Note" : accepted + " Noten";
+        const text = complete + " von " + total + " korrigiert · " + transferred + " übernommen";
         if (caption.textContent !== text) {
           acceptedBar.style.width = width(accepted, total);
           completeBar.style.width = width(complete - accepted, total);
@@ -7638,10 +7639,9 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       const badge = statusText || el("small", parent, null, "exam-badge");
       return () => {
         const current = assessment.scores?.[s.id];
-        if (tableGrade) {
-          const validGrade = current?.status === SCORE_STATUS.VALID && String(current.valueRaw ?? "").trim();
-          tableGrade.textContent = mark(validGrade ? current.valueRaw : null);
-        }
+        const validGrade = current?.status === SCORE_STATUS.VALID && String(current.valueRaw ?? "").trim();
+        const tableValue = validGrade ? current.valueRaw : null;
+        if (tableGrade) tableGrade.textContent = mark(tableValue);
         if ([...invalidFields.values()].includes(s.id)) {
           if (calculated) calculated.textContent = mark(null);
           line.textContent = "Ergebnis offen · BE prüfen";
@@ -7652,7 +7652,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
         const row = rowFor(s.id), r = evaluate(sheet, row, settings), diff = compareRow(context2(s), row);
         const excluded = !participants.has(s.id) ? "Abgemeldet" : isAssessmentNotScheduledForStudent(course, assessment, s.id, settings) ? "Nicht vorgesehen" : current?.status === SCORE_STATUS.MISSING ? "Fehlt" : current?.status === SCORE_STATUS.EXCUSED ? "Entschuldigt" : "";
         if (calculated) calculated.textContent = mark(r.final);
-        line.textContent = show2(r.total) + " / " + show2(r.max) + " BE" + (r.open.length ? " · vorläufig" : "") + " · Fach " + show2(r.subject) + (r.raw != null ? " · gewichtet " + show2(r.raw) : "") + (r.capped ? " · auf 1 NP begrenzt" : "") + (separateGrades ? "" : " · Ergebnis " + show2(r.final) + " · Tabelle " + show2(current?.valueRaw));
+        line.textContent = show2(r.total) + " / " + show2(r.max) + " BE" + (r.open.length ? " · vorläufig" : "") + " · Fach " + show2(r.subject) + (r.raw != null ? " · gewichtet " + show2(r.raw) : "") + (r.capped ? " · auf 1 NP begrenzt" : "") + (separateGrades ? "" : " · Ergebnis " + show2(r.final) + " · Tabelle " + show2(tableValue));
         badge.textContent = excluded && excluded + " · keine Übernahme" || r.errors.join(" ") || (diff.cellChanged ? "Tabellennote abweichend" : diff.gradeChanged ? "Korrektur geändert" : diff.accepted ? "Übernommen" + (diff.feedbackChanged ? " · Feedback geändert" : "") : r.final == null ? "Noch offen" : "Bereit zur Übernahme");
         const activeCategory = settings.categories.some((c) => c.id === assessment.categoryId && c.active !== false);
         const complete = !excluded && sheet.profile.reviewed && r.final != null;
@@ -19782,6 +19782,11 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
         if (currentSection !== "gradesheet") {
           currentCourseId = nextCourseId;
           gradesheetView = "entry";
+          if (currentSection === "exam") {
+            const select2 = document.getElementById("current-course-select");
+            if (select2) select2.value = nextCourseId || "";
+            return Promise.resolve(true);
+          }
           if (currentSection === "courses") {
             courseEditorOpenForId = null;
             courseEditorActiveTab = "general";

@@ -2550,6 +2550,12 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
           if (currentSection !== 'gradesheet') {
             currentCourseId = nextCourseId;
             gradesheetView = 'entry';
+            if (currentSection === 'exam') {
+              // Keep the correction editor mounted while changing the global course.
+              const select = document.getElementById('current-course-select');
+              if (select) select.value = nextCourseId || '';
+              return Promise.resolve(true);
+            }
             if (currentSection === 'courses') {
               courseEditorOpenForId = null;
               courseEditorActiveTab = 'general';

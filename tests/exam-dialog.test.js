@@ -15,7 +15,7 @@ async function enter(input, value) {
   input.value = value;
   await input.dispatch('input');
 }
-async function fixture(schemaMode = 'grades') {
+async function fixture(schemaMode = 'grades', { withSecondCourse = false } = {}) {
   const modules = loadModules();
   const ctx = buildCourseState(modules, { schemaMode });
   const { course, state } = ctx;
@@ -25,6 +25,13 @@ async function fixture(schemaMode = 'grades') {
   const exam = addAssessment(modules, ctx, options);
   exam.correction = createSheet({ ...suggestProfile(course), reviewed: true });
   exam.correction.tasks.push({ id: 'a', title: 'Aufgabe', max: 2 });
+  let otherExam;
+  if (withSecondCourse) {
+    const otherCourse = modules.DomainModel.createCourse({ name: 'Anderer Kurs', classLabel: 'T2' });
+    modules.DomainModel.addCourseToState(state, otherCourse);
+    modules.DomainModel.enrollStudentInCourse(state, otherCourse.id, ctx.students[0].id);
+    otherExam = addAssessment(modules, { ...ctx, course: otherCourse }, options);
+  }
   const app = await loadDashboardUi({ state });
   await app.UiShell.init('app');
   await click(findByAttribute(app.root, 'data-course-id', course.id), 'Noten öffnen');
@@ -40,7 +47,7 @@ async function fixture(schemaMode = 'grades') {
     return dialog;
   }
   const saved = async () => (await app.Storage.loadState()).assessments.find(a => a.id === exam.id);
-  return { app, open, trigger, saved, empty, exam, course };
+  return { app, open, trigger, saved, empty, exam, course, otherExam };
 }
 
 test('Gutachten bindet gleichnamige Spalten per ID und kehrt nach Übernahme zur gefilterten Tabelle zurück', async () => {
@@ -279,3 +286,62 @@ test('Im Reiter verhindert eine laufende Übernahme den konkurrierenden Wechsel 
   await new Promise(setImmediate);
   assert.ok(app.root.querySelector('.gradesheet-workspace'));
 });
+
+for (const saveFailed of [true, false]) {
+  const timing = saveFailed ? 'nach einem Speicherfehler' : 'vor der automatischen Speicherung';
+  test(`Globaler Kurswechsel erhält den Entwurf im Gutachtenreiter ${timing}`, async () => {
+    const { app, exam, course, saved, otherExam } = await fixture('grades', { withSecondCourse: true });
+    await click(app.root, 'Klausuren & Gutachten');
+    await new Promise(setImmediate);
+    const chooser = label => app.root.querySelectorAll('select').find(s => s.parentNode.textContent.startsWith(label));
+    const examSelect = chooser('Schriftliche Leistung');
+    examSelect.value = exam.id;
+    await examSelect.dispatch('change');
+    await click(app.root, 'Einzelkorrektur');
+
+    let saveDraft;
+    app.sandbox.setTimeout = (callback, delay) => {
+      if (delay === 250) saveDraft = callback;
+    };
+    const realSave = app.Storage.saveState;
+    if (saveFailed) app.Storage.saveState = async () => { throw Error('Speicher voll'); };
+    const points = app.root.querySelector('[data-task]');
+    await enter(points, '2');
+    assert.ok(saveDraft, 'Die automatische Speicherung ist vorgemerkt');
+    if (saveFailed) {
+      await saveDraft();
+      assert.match(app.root.textContent, /Speicher voll/);
+    }
+    assert.equal((await saved()).correction.rows.length, 0);
+
+    const globalCourse = () => app.document.getElementById('current-course-select');
+    globalCourse().value = otherExam.courseId;
+    await globalCourse().dispatch('change');
+    assert.ok(app.root.querySelector('[data-task]') === points, 'Der aktive Entwurf bleibt geöffnet');
+    assert.equal(points.value, '2');
+    assert.equal(chooser('Kurs oder Klasse').value, course.id);
+    assert.equal(chooser('Schriftliche Leistung').value, exam.id);
+    assert.equal(globalCourse().value, otherExam.courseId);
+
+    if (saveFailed) {
+      assert.match(app.root.textContent, /Speicher voll/);
+      app.Storage.saveState = realSave;
+      await click(app.root, 'Erneut versuchen');
+      assert.equal(button(app.root, 'Erneut versuchen'), undefined);
+    } else {
+      await saveDraft();
+    }
+    assert.equal((await saved()).correction.rows[0].points.a, 2);
+    await click(app.root, 'Note übernehmen');
+    const persisted = await app.Storage.loadState();
+    assert.equal(Object.keys(persisted.assessments.find(a => a.id === exam.id).scores).length, 1);
+    const otherSaved = persisted.assessments.find(a => a.id === otherExam.id);
+    assert.equal(otherSaved.correction, undefined);
+    assert.equal(Object.keys(otherSaved.scores).length, 0);
+    await click(app.root, 'Noten');
+    await new Promise(setImmediate);
+    assert.ok(app.root.querySelectorAll('.gradesheet-assessment-header')
+      .some(header => header.dataset.assessmentId === otherExam.id));
+    assert.equal(globalCourse().options.find(option => option.selected)?.value, otherExam.courseId);
+  });
+}

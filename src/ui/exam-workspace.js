@@ -253,7 +253,8 @@ export function renderExamWorkspace(container,view,actions){
     const width=(count,total)=>(total?100*count/total:0)+'%';
     return ()=>{
       const {total,complete,accepted,openIds}=examProgress({course,assessment,settings,people,sheet,invalidIds:invalidFields.values()});
-      const text=complete+' von '+total+' korrigiert · '+accepted+' Noten übernommen';
+      const transferred=accepted===1?'1 Note':accepted+' Noten';
+      const text=complete+' von '+total+' korrigiert · '+transferred+' übernommen';
       if(caption.textContent!==text){
         acceptedBar.style.width=width(accepted,total);
         completeBar.style.width=width(complete-accepted,total);
@@ -511,10 +512,9 @@ export function renderExamWorkspace(container,view,actions){
     const badge=statusText||el('small',parent,null,'exam-badge');
     return ()=>{
       const current=assessment.scores?.[s.id];
-      if(tableGrade){
-        const validGrade=current?.status===SCORE_STATUS.VALID && String(current.valueRaw??'').trim();
-        tableGrade.textContent=mark(validGrade?current.valueRaw:null);
-      }
+      const validGrade=current?.status===SCORE_STATUS.VALID && String(current.valueRaw??'').trim();
+      const tableValue=validGrade?current.valueRaw:null;
+      if(tableGrade) tableGrade.textContent=mark(tableValue);
       if([...invalidFields.values()].includes(s.id)){
         if(calculated) calculated.textContent=mark(null);
         line.textContent='Ergebnis offen · BE prüfen';
@@ -530,7 +530,7 @@ export function renderExamWorkspace(container,view,actions){
       line.textContent=show(r.total)+' / '+show(r.max)+' BE'+(r.open.length?' · vorläufig':'')+
         ' · Fach '+show(r.subject)+(r.raw!=null?' · gewichtet '+show(r.raw):'')+
         (r.capped?' · auf 1 NP begrenzt':'')+
-        (separateGrades?'':' · Ergebnis '+show(r.final)+' · Tabelle '+show(current?.valueRaw));
+        (separateGrades?'':' · Ergebnis '+show(r.final)+' · Tabelle '+show(tableValue));
       badge.textContent=(excluded && excluded+' · keine Übernahme') || r.errors.join(' ') || (diff.cellChanged?'Tabellennote abweichend':diff.gradeChanged?'Korrektur geändert':
         diff.accepted?'Übernommen'+(diff.feedbackChanged?' · Feedback geändert':''):r.final==null?'Noch offen':'Bereit zur Übernahme');
       const activeCategory=settings.categories.some(c=>c.id===assessment.categoryId && c.active!==false);

@@ -74,9 +74,9 @@ for(const mode of ['course','individual']) test('Korrekturfortschritt aktualisie
   const point=w.root.querySelector('[data-task]');
   point.validity={badInput:false};
   point.value='';await point.dispatch('input');
-  assert.match(progress.textContent,/1 von 2 korrigiert · 1 Noten übernommen/);
+  assert.match(progress.textContent,/1 von 2 korrigiert · 1 Note übernommen/);
   point.value='0';await point.dispatch('input');
-  assert.match(progress.textContent,/2 von 2 korrigiert · 1 Noten übernommen/);
+  assert.match(progress.textContent,/2 von 2 korrigiert · 1 Note übernommen/);
 });
 
 test('Nächste offene Arbeit überspringt vollständige und ausgeschlossene Personen und kehrt zum Anfang zurück',async()=>{
@@ -113,6 +113,17 @@ test('Einzelkorrektur zeigt das berechnete Ergebnis neben der wirksamen Tabellen
   assert.match(w.root.querySelector('.exam-grade-calculated').textContent,/Berechnetes Ergebnis\s*1\+/);
   assert.match(w.root.querySelector('.exam-grade-table').textContent,/In der Notentabelle\s*3/);
   assert.match(w.root.textContent,/Tabellennote abweichend/);
+});
+
+for(const mode of ['course','individual']) test('Tabellennote erscheint nur für gültige, nicht leere Einträge · '+mode,()=>{
+  for(const [status,valueRaw,expected] of [['missing','9','–'],['excused','8','–'],['valid',' ','–'],['valid',0,'0']]){
+    const w=workspace(mode,true);
+    w.exam.scores[w.ids[0]]={status,valueRaw,valueNumeric:Number(valueRaw)};
+    w.mount();
+    const shown=mode==='course'?w.root.querySelector('.exam-summary').textContent.split(' · Tabelle ').at(-1):
+      w.root.querySelector('.exam-grade-table').querySelector('dd').textContent;
+    assert.equal(shown,mode==='individual' && expected==='0'?'0 NP':expected,`${status} (${valueRaw})`);
+  }
 });
 
 test('Geändertes Feedback aktualisiert den bestätigten Stand direkt',async()=>{
