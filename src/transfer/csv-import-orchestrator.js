@@ -123,6 +123,9 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
     const matchesByKey = new Map();
     const claimedIds = new Map();
     for (const [key, identity] of csvStudentIdentities) {
+      // Without a name, only an explicit ID can establish a match. Empty
+      // fields alone would be compatible with every unkeyed local student.
+      if (!identity.lastName && !identity.firstName && !byExplicitId.has(key)) continue;
       const signature = identityKey(identity);
       collect(csvKeysByIdentity, signature, key);
       const exact = byExplicitId.get(key) || legacyExact.get(signature);
@@ -204,7 +207,8 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
       if (birthDateRaw && !(typeof birthDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(birthDate))) {
         errors.push({ line: lineNum, issues: ['Ungültiges Geburtsdatum; erwartet wird YYYY-MM-DD oder DD.MM.YYYY.'], fatal: true });
       }
-      if (!normalizedCourseName && !normalizedLastName && !normalizedFirstName) continue;
+      const hasStudentData = Boolean(csvStudentKey || normalizedLastName || normalizedFirstName);
+      if (!normalizedCourseName && !hasStudentData) continue;
       if (rawParts.length !== transferHeader.columnCount || contextIssues.length > 0) continue;
 
       let courseId = null;
@@ -283,12 +287,9 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
 
       let studentId = null;
       let pendingCreatedStudentUpdate = null;
-      if (csvStudentKey && csvStudentMap.has(csvStudentKey)) {
-        studentId = csvStudentMap.get(csvStudentKey);
-        if (!lastName || !firstName) errors.push({ line: lineNum, issues: ['Vorname oder Nachname fehlt.'] });
-        pendingCreatedStudentUpdate = { lastName, firstName, birthDate: birthDate || '', homeClass };
-        const mappedStudent = studentsById.get(studentId);
-        const identityConflicts = validateCsvStudentIdentity(mappedStudent, pendingCreatedStudentUpdate);
+      const consolidatedIdentity = csvStudentIdentities.get(csvStudentKey) || {};
+      if (csvStudentKey) {
+        const identityConflicts = validateCsvStudentIdentity(consolidatedIdentity, { lastName, firstName, birthDate });
         if (identityConflicts.length > 0) {
           errors.push({
             line: lineNum,
@@ -297,9 +298,20 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
           });
           continue;
         }
-      } else if (normalizedLastName || normalizedFirstName) {
-        if (!normalizedLastName || !normalizedFirstName) errors.push({ line: lineNum, issues: ['Vorname oder Nachname fehlt.'] });
-        const consolidatedIdentity = csvStudentKey ? (csvStudentIdentities.get(csvStudentKey) || {}) : {};
+        if (!matchesByKey.has(csvStudentKey)) {
+          errors.push({ line: lineNum, issues: ['Die SchuelerID kann ohne Namen nicht zugeordnet werden. Die Anmeldung entfällt.'] });
+          continue;
+        }
+      }
+      const canCreateStudent = errors.length === errorsBeforeRow &&
+        (normalizedLastName || consolidatedIdentity.lastName) && (normalizedFirstName || consolidatedIdentity.firstName);
+      if (hasStudentData && (!normalizedLastName || !normalizedFirstName)) {
+        errors.push({ line: lineNum, issues: ['Vorname oder Nachname fehlt.'] });
+      }
+      if (csvStudentKey && csvStudentMap.has(csvStudentKey)) {
+        studentId = csvStudentMap.get(csvStudentKey);
+        pendingCreatedStudentUpdate = { lastName, firstName, birthDate: birthDate || '', homeClass };
+      } else if (hasStudentData) {
         const matchingLastName = consolidatedIdentity.lastName || lastName;
         const matchingFirstName = consolidatedIdentity.firstName || firstName;
         const matchingBirthDate = consolidatedIdentity.birthDate || birthDate || '';
@@ -319,11 +331,7 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
           errors.push({ line: lineNum, issues: ['Ungültige CSV-Schüleridentität: Die Identitätsfelder widersprechen der vorhandenen SchuelerID.'], fatal: true });
           continue;
         }
-        const rowIssues = errors.slice(errorsBeforeRow).filter(entry => entry.line === lineNum);
-        const mayCreateFromConsolidatedIdentity = csvStudentKey && consolidatedIdentity.lastName && consolidatedIdentity.firstName &&
-          rowIssues.length > 0 && rowIssues.every(entry => entry.fatal !== true &&
-            (entry.issues || []).every(issue => issue === 'Vorname oder Nachname fehlt.'));
-        if (!studentId && (rowIssues.length === 0 || mayCreateFromConsolidatedIdentity)) {
+        if (!studentId && canCreateStudent) {
           const student = DomainModel.createStudent({
             lastName: transferHeader.columnCount === 14
               ? (consolidatedIdentity.displayLastName || lastName)

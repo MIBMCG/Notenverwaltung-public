@@ -11,6 +11,96 @@ const HEADER_13 = `${HEADER_12};Stammklasse`;
 const HEADER_14 = `${HEADER_13};CSV-Schutz`;
 const clone = value => JSON.parse(JSON.stringify(value));
 
+test('R09 – namenlose Zeile mit bekannter ID', () => {
+  const { modules, orchestrator } = createSubject();
+  const base = modules.DomainModel.createEmptyState();
+  const bio = 'c1;Bio;Bio;8a;s;;;';
+  const mathe = 'c2;Mathe;Mathe;8a;s;Demo;Mia;';
+  for (const rows of [[bio, mathe], [mathe, bio]]) {
+    const csv = [HEADER_8, ...rows].join('\n');
+    const line = rows.indexOf(bio) + 2;
+    const { createdEnrollments, createdStudents, errors, importCandidate } = orchestrator.prepareCsvImport(csv, base);
+    assert.deepEqual(clone(errors), [{ line, issues: ['Vorname oder Nachname fehlt.'] }]);
+    assert.equal(createdEnrollments, 2);
+    assert.equal(createdStudents, 1);
+    assert.ok(importCandidate.courses.every(course => course.enrollments[0].studentId === importCandidate.students[0].id));
+
+    const skipped = orchestrator.prepareCsvImport(csv, base, { excludeStartLines: [line] });
+    assert.deepEqual(clone(skipped.errors), []);
+    assert.equal(skipped.createdEnrollments, 1);
+    assert.deepEqual(clone(skipped.importCandidate.courses.map(course => course.name)), ['Mathe']);
+    const withoutNames = orchestrator.prepareCsvImport(csv, base, { excludeStartLines: [rows.indexOf(mathe) + 2] });
+    assert.equal(withoutNames.createdStudents, 0);
+    assert.equal(withoutNames.createdEnrollments, 0);
+    assert.match(withoutNames.errors[0].issues.join(' '), /SchuelerID.*nicht zugeordnet/);
+  }
+});
+
+test('R09 – unbekannte ID ohne Namen beansprucht keine Person über leere Felder oder ein Geburtsdatum', () => {
+  const { modules, orchestrator } = createSubject();
+  const domain = modules.DomainModel;
+  const base = domain.createEmptyState();
+  domain.addStudentToState(base, domain.createStudent({ id: 'local', lastName: 'Demo', firstName: 'Mia', birthDate: '2008-05-04' }));
+  const rows = ['c1;Bio;Bio;8a;s;;;', 'c2;Mathe;Mathe;8a;t;;;2008-05-04', 'c3;Sport;Sport;8a;;;;'];
+  const result = orchestrator.prepareCsvImport([HEADER_8, ...rows].join('\n'), base);
+  assert.deepEqual(clone(result.errors.map(error => error.line)), [2, 3]);
+  for (const error of result.errors) {
+    assert.ok(!error.fatal);
+    assert.match(error.issues.join(' '), /SchuelerID.*nicht zugeordnet/);
+  }
+  assert.equal(result.createdCourses, 3);
+  assert.equal(result.createdStudents, 0);
+  assert.equal(result.createdEnrollments, 0);
+  assert.deepEqual(clone(result.importCandidate.students), clone(base.students));
+});
+
+test('R09 – lokale ID und Importkennung bleiben eindeutig, Ausschluss entfernt die Q4-Änderung', () => {
+  const { modules, orchestrator } = createSubject();
+  const domain = modules.DomainModel;
+  const base = domain.createEmptyState();
+  const student = domain.createStudent({ id: 'local', lastName: 'Demo', firstName: 'Mia' });
+  student.importKey = 's';
+  domain.addStudentToState(base, student);
+  const course = domain.createCourse({ id: 'c1', name: 'Bio', subject: 'Bio', schemaMode: domain.SCHEMA_MODES.UPPERSEC,
+    upperSecContext: { courseType: 'basic', qualificationYear: 'q3-q4' } });
+  domain.addCourseToState(base, course);
+  domain.enrollStudentInCourse(base, 'c1', 'local');
+  const before = clone(base);
+  for (const key of ['local', 's']) {
+    const row = `c1;Bio;Bio;;${key};;;;Sek II;GK;Q3/Q4;Ja`;
+    const result = orchestrator.prepareCsvImport([HEADER_12, row].join('\n'), base);
+    assert.deepEqual(clone(result.errors), [{ line: 2, issues: ['Vorname oder Nachname fehlt.'] }]);
+    assert.equal(result.createdStudents, 0);
+    assert.deepEqual(clone(result.writtenExamChanges), [{ courseId: 'c1', studentId: 'local', from: false, to: true }]);
+    const csv = [HEADER_12, row, `c2;Mathe;Mathe;;${key};Demo;Mia;;Sek II;GK;Q3/Q4;Nein`].join('\n');
+    const skipped = orchestrator.prepareCsvImport(csv, base, { excludeStartLines: [2] });
+    assert.deepEqual(clone(skipped.errors), []);
+    assert.deepEqual(clone(skipped.writtenExamChanges), []);
+    assert.equal(skipped.importCandidate.courses[0].enrollments[0].writtenExamSubjectQ4, false);
+    assert.equal(skipped.createdEnrollments, 1);
+  }
+  const bio = 'c1;Bio;Bio;;s;;;';
+  const mathe = 'c2;Mathe;Mathe;;local;Demo;Mia;';
+  for (const rows of [[bio, mathe], [mathe, bio]]) {
+    const conflict = orchestrator.prepareCsvImport([HEADER_8, ...rows].join('\n'), base);
+    assert.ok(conflict.errors.some(error => error.fatal && error.line === rows.indexOf(bio) + 2));
+  }
+  assert.deepEqual(clone(base), before);
+});
+
+test('R09 – widersprüchliche Geburtsdaten derselben ID bleiben auch ohne lokalen Geburtstag fatal', () => {
+  const { modules, orchestrator } = createSubject();
+  const domain = modules.DomainModel;
+  const base = domain.createEmptyState();
+  domain.addStudentToState(base, domain.createStudent({ id: 's', lastName: 'Demo', firstName: 'Mia' }));
+  const bio = 'c1;Bio;Bio;8a;s;;;2008-05-04';
+  const mathe = 'c2;Mathe;Mathe;8a;s;Demo;Mia;2008-05-05';
+  for (const rows of [[bio, mathe], [mathe, bio]]) {
+    const result = orchestrator.prepareCsvImport([HEADER_8, ...rows].join('\n'), base);
+    assert.ok(result.errors.some(error => error.fatal && /Geburtsdatum/.test(error.issues.join(' '))));
+  }
+});
+
 test('R04 – bestehendes Q4-Kennzeichen wird je Einschreibung genau einmal verglichen', () => {
   const { modules, orchestrator } = createSubject();
   const row = 'bio;Biologie GK;Biologie;;s1;Muster;Mia;2008-04-03;Sek II;GK;Q3/Q4;';

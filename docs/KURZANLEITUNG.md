@@ -240,6 +240,13 @@ die Notenverwaltung verwende CSV; für eine vollständige Sicherung ausschließl
 das verschlüsselte Backup. CSV- und Excel-Dateien können personenbezogene Daten
 im Klartext enthalten und müssen entsprechend geschützt werden.
 
+Fehlen in einer CSV-Zeile mit Schülerkennung die Namen, prüfe die angezeigte
+Zeilennummer. Ist die Kennung bereits gespeichert oder durch andere Zeilen
+eindeutig zugeordnet, kannst du die Kursanmeldung mit **Trotz Fehler übernehmen
+(mit Warnung)** bestätigen. **Fehlerhafte Zeilen überspringen** lässt die betroffenen
+Zeilen aus. Kann die Anwendung die Kennung nicht zuordnen, ergänze die Namen
+in der Datei und starte den Import erneut.
+
 Ändert ein CSV-Import das schriftliche 3. Prüfungsfach einer bereits
 eingeschriebenen Person, prüfe in der Vorschau den Namen, den Kurs und den
 Wechsel. Bei **Ja → Nein** zählen schriftliche Leistungen in Q4 nicht mehr mit,

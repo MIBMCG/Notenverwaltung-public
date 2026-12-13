@@ -4,7 +4,7 @@
     "algorithm": "sha256",
     "normalization": "UTF-8 text with CRLF and CR normalized to LF",
     "files": {
-      "Notenverwaltung.html": "9f0496b0d17672a6a43fc5c9c0a4922a48bdd08793a3867a3b635e8be5dc93b5",
+      "Notenverwaltung.html": "03b2fc4e83651d8cf449139ff9025bac65bcd9c38623a654b76964abb074dd4c",
       "src/document.html": "0ddc5e4d268e94aced3fc18c9ebb45448a0c225c057e37499bd79f0c43d2225c",
       "src/domain/assessment-column-order.js": "89ca319d2b86b41adc2a1af01bbf90f1fe18d3806c2ebbb638610e889e4e9174",
       "src/domain/assessments.js": "a31ea1cfa9472120403512a8ed95801c28c67ed13c9cbae67465ec3d451c68c2",
@@ -39,7 +39,7 @@
       "src/styles/legacy.css": "d03193a55a28d84936b209f76db6a308fef3fd14e01ddc0fc14d48a13a790799",
       "src/transfer/csv-decoding.js": "a4c4ea923c986d21ad0c4caabdb3639a004d379d89569e14f4bc7267e2ddf317",
       "src/transfer/csv-format.js": "a5a32acb2984e7c8518fbb645b51e0e1567b0d98f94520c4f2a2dea1846e37de",
-      "src/transfer/csv-import-orchestrator.js": "81261a05f1a9247f709300d6dc5dba50f1e533c0d739aeb57a12896e8ae1410f",
+      "src/transfer/csv-import-orchestrator.js": "0f6d1f896756f33095c9e3fea62135d7108584a8a484271a1d05678d71bc69bb",
       "src/transfer/csv-import-rules.js": "82f9d301267358bdf074538c0d4e293f2fab9bda3412af544942f4196d7bd35d",
       "src/transfer/exam-merge.js": "f4404d258a6949caa36f295de4ceab89ea7a3320a29edb440ac3610e1ccb70a4",
       "src/transfer/excel-export.js": "c45356529ed0314c9a4ed7d3d2f27ca622357a2734f5137d0c25b57e25119cad",
