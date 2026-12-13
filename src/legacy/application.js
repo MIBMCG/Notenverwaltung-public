@@ -1824,7 +1824,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
         let openingCorrection = false;
         let pendingTableChanges = 0;
         function syncCorrectionActions() {
-          for (const button of root.querySelectorAll('[data-correction-id]')) {
+          for (const button of root.querySelectorAll('[data-correction-id], [data-correction-tab]')) {
             button.disabled = pendingTableChanges > 0;
           }
         }
@@ -2087,6 +2087,11 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
           onReady: function () {
             if (!dashboardIsAllowed()) return;
             const navigation = pendingGradesheetNavigation;
+            // Während des Editorabschlusses kann eine weitere Tabellenänderung beginnen.
+            if (navigation?.sectionId === 'exam' && pendingTableChanges) {
+              pendingGradesheetNavigation = null;
+              return;
+            }
             if (navigation && Object.prototype.hasOwnProperty.call(navigation, 'courseId')) {
               currentCourseId = navigation.courseId;
             }
@@ -2556,6 +2561,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
         }
 
         function requestGradesheetNavigation(sectionId, statistics = null) {
+          if (sectionId === 'exam' && pendingTableChanges) return Promise.resolve(false);
           if (disposeCorrection && (currentSection === 'gradesheet' || root.querySelector('.exam-workspace')?.inert)) {
             return Promise.resolve(false);
           }
@@ -3161,6 +3167,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
           function makeBtn(entry) {
             const btn = document.createElement('button');
             btn.type = 'button';
+            if (entry.id === 'exam') btn.setAttribute('data-correction-tab', '');
             btn.appendChild(createUiIcon(entry.icon));
             const label = document.createElement('span');
             label.textContent = entry.label;

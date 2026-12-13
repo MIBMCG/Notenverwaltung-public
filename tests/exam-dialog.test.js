@@ -188,6 +188,43 @@ test('R02 – Leistung wird noch gespeichert', async () => {
   assert.equal(savedRow.points.a, 2);
 });
 
+for (const path of ['direkt', 'über Kurse', 'während des Editorabschlusses']) {
+  test(`R02 – Gutachtenreiter bleibt bei laufender Anlage gesperrt (${path})`, async () => {
+    const { app, exam, saved } = await fixture();
+    const tab = () => button(app.root, 'Klausuren & Gutachten');
+    const pending = delayFirstSave(app);
+    if (path === 'während des Editorabschlusses') tab().dispatch('click');
+    const creating = startCreation(app, exam);
+    await new Promise(setImmediate);
+    assert.ok(pending.release);
+    if (path === 'über Kurse') {
+      await click(app.root, 'Kurse');
+      await new Promise(setImmediate);
+      assert.equal(button(app.root, 'Kurse').getAttribute('aria-current'), 'page');
+    }
+    if (path !== 'während des Editorabschlusses') await tab().dispatch('click');
+    await new Promise(setImmediate);
+    assert.equal(app.root.querySelector('.exam-workspace')?.className ?? null, null);
+    assert.equal(tab().disabled, true);
+    if (path === 'über Kurse') pending.fail();
+    else pending.release();
+    await creating;
+    assert.equal(tab().disabled, false);
+    await tab().dispatch('click');
+    await new Promise(setImmediate);
+    const select = app.root.querySelectorAll('select').find(s => s.parentNode.textContent.startsWith('Schriftliche Leistung'));
+    select.value = exam.id;
+    await select.dispatch('change');
+    let saveDraft;
+    app.sandbox.setTimeout = (callback, delay) => {
+      if (delay === 250) saveDraft = callback;
+    };
+    await enter(app.root.querySelector('[data-task]'), '2');
+    await saveDraft();
+    assert.equal((await saved()).correction.rows[0].points.a, 2);
+  });
+}
+
 test('R02 – Abgelehnte Anlage gibt beide Gutachtenaktionen wieder frei', async () => {
   const { app, exam, open } = await fixture();
   const pending = delayFirstSave(app);

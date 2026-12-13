@@ -19400,7 +19400,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       let openingCorrection = false;
       let pendingTableChanges = 0;
       function syncCorrectionActions() {
-        for (const button2 of root.querySelectorAll("[data-correction-id]")) {
+        for (const button2 of root.querySelectorAll("[data-correction-id], [data-correction-tab]")) {
           button2.disabled = pendingTableChanges > 0;
         }
       }
@@ -19651,6 +19651,10 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
         onReady: function() {
           if (!dashboardIsAllowed()) return;
           const navigation = pendingGradesheetNavigation;
+          if (navigation?.sectionId === "exam" && pendingTableChanges) {
+            pendingGradesheetNavigation = null;
+            return;
+          }
           if (navigation && Object.prototype.hasOwnProperty.call(navigation, "courseId")) {
             currentCourseId = navigation.courseId;
           }
@@ -20120,6 +20124,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
         return requestGradesheetNavigation("stats", reference);
       }
       function requestGradesheetNavigation(sectionId, statistics = null) {
+        if (sectionId === "exam" && pendingTableChanges) return Promise.resolve(false);
         if (disposeCorrection && (currentSection === "gradesheet" || root.querySelector(".exam-workspace")?.inert)) {
           return Promise.resolve(false);
         }
@@ -20711,6 +20716,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
         function makeBtn(entry) {
           const btn = document.createElement("button");
           btn.type = "button";
+          if (entry.id === "exam") btn.setAttribute("data-correction-tab", "");
           btn.appendChild(createUiIcon(entry.icon));
           const label = document.createElement("span");
           label.textContent = entry.label;
