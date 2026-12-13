@@ -17479,11 +17479,16 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
     const assessments = raw.assessments.map((assessment) => {
       const { id: id2, term, date, termAssignment, scores } = assessment;
       const course = courses.get(assessment.courseId);
-      if (!Object.values(SCHEMA_MODES).includes(course?.schemaMode) || !scores || typeof scores !== "object" || Array.isArray(scores) || Object.values(scores).some((score) => !Object.values(SCORE_STATUS).includes(score?.status))) throw invalid2();
+      if (!Object.values(SCHEMA_MODES).includes(course?.schemaMode) || !scores || typeof scores !== "object" || Array.isArray(scores)) throw invalid2();
+      const settings = getSettingsForCourse(course, raw);
+      for (const score of Object.values(scores)) {
+        if (!Object.values(SCORE_STATUS).includes(score?.status)) throw invalid2();
+        if (course.schemaMode === SCHEMA_MODES.GRADES && score.status === SCORE_STATUS.VALID && String(score.valueRaw ?? "").trim() && !isValidRawForCourse(score.valueRaw, course, settings)) throw invalid2();
+      }
       if (typeof term === "string" && isCanonicalTerm(term)) return assessment;
       if (course.archivedAt || termAssignment !== "auto") throw invalid2();
       const parsed = calendarDate(date);
-      const boundaries = resolveSchoolYearBoundaries(parsed, course, getSettingsForCourse(course, raw));
+      const boundaries = resolveSchoolYearBoundaries(parsed, course, settings);
       if (!boundaries || term !== String(boundaries.schoolYearStartYear) + (parsed >= boundaries.h2Start ? "-H2" : "-H1")) {
         throw invalid2();
       }

@@ -8,8 +8,8 @@ const modules = loadModules();
 const { DomainModel } = modules;
 const repair = () => loadEsmGraph('src/ui/term-repair.js').exports;
 
-function damaged() {
-  const ctx = buildCourseState(modules, { schemaMode: 'uppersec' });
+function damaged(schemaMode = 'uppersec') {
+  const ctx = buildCourseState(modules, { schemaMode });
   const assessment = addAssessment(modules, ctx, {
     categoryId: ctx.categoryIds.written, date: '0207-03-11', term: '206-H2', termAssignment: 'auto'
   });
@@ -58,6 +58,20 @@ test('R01 – Reparatur nur an Kopie: eine gültige Null braucht keinen vorberec
   const copy = repairTermCopy(state, { [assessment.id]: '2027-03-11' });
   assert.deepEqual(structuredClone(copy.assessments[0].scores), before);
   assert.equal(DomainModel.ensureStateShape(copy).assessments[0].scores[students[0].id].valueNumeric, 0);
+});
+
+test('R01 – Reparatur nur an Kopie: ungültige Sek-I-Note sperrt die Reparatur, offene Noten bleiben erhalten', () => {
+  const { repairTermCopy } = repair();
+  const ctx = damaged('grades');
+  const { state, assessment, students } = ctx;
+  const other = addAssessment(modules, ctx, { categoryId: ctx.categoryIds.oral, term: '2026-H1' });
+  const dates = { [assessment.id]: '2027-03-11' };
+  setScore(modules, other, students[0].id, null);
+  setScore(modules, other, students[1].id, '19');
+  assert.throws(() => repairTermCopy(state, dates));
+  setScore(modules, other, students[1].id, '2+');
+  const copy = repairTermCopy(state, dates);
+  assert.deepEqual(structuredClone(copy.assessments[1].scores), structuredClone(other.scores));
 });
 
 test('R01 – Reparatur nur an Kopie: jede ID genau einmal, Kursstichtag und gültiges Zieljahr', () => {

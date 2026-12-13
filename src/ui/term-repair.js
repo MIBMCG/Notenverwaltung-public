@@ -1,6 +1,6 @@
 import { isCanonicalTerm } from '../domain/assessments.js';
 import { getSettingsForCourse } from '../domain/course-settings.js';
-import { getNumericScoreForEntry } from '../domain/grading.js';
+import { getNumericScoreForEntry, isValidRawForCourse } from '../domain/grading.js';
 import { ensureStateShape } from '../domain/migrations.js';
 import { SCHEMA_MODES, SCORE_STATUS } from '../domain/state.js';
 import { resolveAssessmentTermFromDateValue, resolveSchoolYearBoundaries } from '../domain/terms.js';
@@ -36,12 +36,17 @@ export function findRepairableTerms(raw) {
     const { id, term, date, termAssignment, scores } = assessment;
     const course = courses.get(assessment.courseId);
     if (!Object.values(SCHEMA_MODES).includes(course?.schemaMode) ||
-        !scores || typeof scores !== 'object' || Array.isArray(scores) ||
-        Object.values(scores).some(score => !Object.values(SCORE_STATUS).includes(score?.status))) throw invalid();
+        !scores || typeof scores !== 'object' || Array.isArray(scores)) throw invalid();
+    const settings = getSettingsForCourse(course, raw);
+    for (const score of Object.values(scores)) {
+      if (!Object.values(SCORE_STATUS).includes(score?.status)) throw invalid();
+      if (course.schemaMode === SCHEMA_MODES.GRADES && score.status === SCORE_STATUS.VALID &&
+          String(score.valueRaw ?? '').trim() && !isValidRawForCourse(score.valueRaw, course, settings)) throw invalid();
+    }
     if (typeof term === 'string' && isCanonicalTerm(term)) return assessment;
     if (course.archivedAt || termAssignment !== 'auto') throw invalid();
     const parsed = calendarDate(date);
-    const boundaries = resolveSchoolYearBoundaries(parsed, course, getSettingsForCourse(course, raw));
+    const boundaries = resolveSchoolYearBoundaries(parsed, course, settings);
     if (!boundaries || term !== String(boundaries.schoolYearStartYear) + (parsed >= boundaries.h2Start ? '-H2' : '-H1')) {
       throw invalid();
     }

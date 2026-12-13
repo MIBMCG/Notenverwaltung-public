@@ -4,7 +4,7 @@
     "algorithm": "sha256",
     "normalization": "UTF-8 text with CRLF and CR normalized to LF",
     "files": {
-      "Notenverwaltung.html": "45c5023a3ad589c20708ec7bebc8a6456bcf4cdb1ea4593a89048b1872ce7b2a",
+      "Notenverwaltung.html": "a6b84409e0d8272b00af37a48907b8c3457220fd1903e7cf225d698511f569b6",
       "src/document.html": "0ddc5e4d268e94aced3fc18c9ebb45448a0c225c057e37499bd79f0c43d2225c",
       "src/domain/assessment-column-order.js": "89ca319d2b86b41adc2a1af01bbf90f1fe18d3806c2ebbb638610e889e4e9174",
       "src/domain/assessments.js": "a31ea1cfa9472120403512a8ed95801c28c67ed13c9cbae67465ec3d451c68c2",
@@ -60,7 +60,7 @@
       "src/ui/persistence-boundary.js": "6278ec208b07d08b6466c5337a457ed49c148bbb98836029f0a4e30a932a78ca",
       "src/ui/recovery-dialog.js": "b367bfaf838e9e886910c69c1394b99ce8eceff283c147f6beb245982220bebe",
       "src/ui/state-commit.js": "6ade88a9e040b222f18e92e352fe1615a86e2309b85363e101b29a4da93b6b9c",
-      "src/ui/term-repair.js": "b7c6a495d7fdc060a79eed56ab883c84fd28a86e12a04ff91ebe1c6cfc816cfc"
+      "src/ui/term-repair.js": "18cc9f533215e2eb0bb97121e2168f6beb6efa8dfc510184aa7a354ffa562a3d"
     }
   },
   "anchorReferences": {
