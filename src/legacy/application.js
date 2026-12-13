@@ -8674,6 +8674,48 @@ ${buildPrintHeaderCss()}
             return term;
           }
 
+          function isManagedTerm(term, currentTerm) {
+            return !!term && !!currentTerm && (term === currentTerm || term === computeNextTerm(currentTerm));
+          }
+
+          // Zustimmung gilt nur für das geprüfte Ziel und den aktuellen Bearbeitungszeitraum.
+          function reviewAssessmentPeriod(input, choices, original = null, correctionOnly = false) {
+            function resolve(candidateCourse, candidate, assessment) {
+              if (currentCourseId !== course.id || candidateCourse.id !== course.id ||
+                  (assessment && assessment.courseId !== course.id)) {
+                throw new Error('Der ausgewählte Kurs hat sich geändert. Bitte die Notentabelle erneut öffnen.');
+              }
+              const term = resolveCandidateAssessmentTerm(input, choices, candidateCourse, candidate, assessment);
+              const currentTerm = resolveGradesheetTermFromDateValue(new Date(), candidateCourse, candidate);
+              if (correctionOnly) {
+                if (isAssessmentInManagementScope(assessment, candidate) || assessment.term !== original.term ||
+                    assessment.date !== original.date || assessment.termAssignment !== original.termAssignment) {
+                  throw new Error('Die Zuordnung hat sich geändert. Bitte die Leistung erneut auswählen.');
+                }
+                if (!isManagedTerm(term, currentTerm)) {
+                  throw Object.assign(new Error('Bitte ein Datum im aktuellen oder nächsten Halbjahr eingeben oder das Halbjahr manuell wählen.'), {
+                    assessmentField: input.automaticAssignment ? 'date' : 'term'
+                  });
+                }
+              }
+              return { term, currentTerm };
+            }
+            const preview = resolve(requireActiveCourse(state, course.id), state, original);
+            if (!isManagedTerm(preview.term, preview.currentTerm)) {
+              const label = formatTermLabel(preview.term);
+              if (!window.confirm('Die Leistung „' + input.title + '“ dem Halbjahr ' + label + ' zuordnen?\n\n' +
+                  'Dieses Halbjahr liegt außerhalb des aktuellen und nächsten Halbjahrs. Die Leistung lässt sich dort nicht regulär bearbeiten oder löschen. ' +
+                  'Unter „Leistungen verwalten → Zeitraum korrigieren“ kannst du die Leistung zurückholen.')) return null;
+            }
+            return function (candidateCourse, candidate, assessment = null) {
+              const actual = resolve(candidateCourse, candidate, assessment);
+              if (actual.term !== preview.term || actual.currentTerm !== preview.currentTerm) {
+                throw new Error('Das Halbjahr hat sich geändert. Bitte die Zuordnung erneut prüfen.');
+              }
+              return actual.term;
+            };
+          }
+
           function bindAssessmentFeedback(dateInput, termSelect, status) {
             status.id = dateInput.id + '-status';
             const fields = { date: dateInput, term: termSelect };
@@ -8700,9 +8742,7 @@ ${buildPrintHeaderCss()}
             };
           }
 
-          function editAssessment(assessment, triggerButton) {
-            assessment = DomainModel.findAssessmentById(state, assessment.id);
-            if (!isAssessmentInManagementScope(assessment)) return;
+          function createAssessmentDialog(heading) {
             const dialog = document.createElement('dialog');
             dialog.className = 'gradesheet-assessment-dialog';
             dialog.setAttribute('data-session-sensitive-overlay', 'true');
@@ -8710,9 +8750,16 @@ ${buildPrintHeaderCss()}
 
             const title = document.createElement("h3");
             title.id = 'gradesheet-assessment-dialog-title';
-            title.textContent = "Leistung bearbeiten";
+            title.textContent = heading;
             title.style.marginTop = "0";
             dialog.appendChild(title);
+            return dialog;
+          }
+
+          function editAssessment(assessment, triggerButton) {
+            assessment = DomainModel.findAssessmentById(state, assessment.id);
+            if (!isAssessmentInManagementScope(assessment)) return;
+            const dialog = createAssessmentDialog('Leistung bearbeiten');
 
             // Kategorie
             const catLabel = document.createElement("label");
@@ -8808,41 +8855,6 @@ ${buildPrintHeaderCss()}
             titleInput.style.marginTop = "0.3rem";
             dialog.appendChild(titleInput);
 
-            // Datum
-            const dateLabel = document.createElement("label");
-            dateLabel.textContent = "Datum:";
-            dateLabel.style.display = "block";
-            dateLabel.style.marginTop = "0.8rem";
-            dateLabel.style.fontWeight = "600";
-            dialog.appendChild(dateLabel);
-
-            const dateInput = document.createElement("input");
-            dateInput.id = 'gradesheet-edit-date';
-            dateLabel.htmlFor = dateInput.id;
-            dateInput.type = "date";
-            dateInput.value = assessment.date || "";
-            dateInput.style.marginTop = "0.3rem";
-            dialog.appendChild(dateInput);
-
-            const termLabel = document.createElement("label");
-            termLabel.textContent = "Halbjahr:";
-            termLabel.style.display = "block";
-            termLabel.style.marginTop = "0.8rem";
-            termLabel.style.fontWeight = "600";
-            dialog.appendChild(termLabel);
-
-            const termSelect = document.createElement('select');
-            termSelect.id = 'gradesheet-edit-term';
-            termLabel.htmlFor = termSelect.id;
-            termSelect.style.width = '100%';
-            termSelect.style.boxSizing = 'border-box';
-            termSelect.style.marginTop = '0.3rem';
-
-            const automaticTermOption = document.createElement('option');
-            automaticTermOption.value = 'auto';
-            automaticTermOption.textContent = 'Automatisch nach Datum';
-            termSelect.appendChild(automaticTermOption);
-
             const allowed = (allowedTerms && allowedTerms.length ? allowedTerms.slice() : []);
             if (allowed.length === 0) {
               const fallbackTerm = deriveTermFromDateValue(new Date(), course);
@@ -8865,12 +8877,8 @@ ${buildPrintHeaderCss()}
               return aNum - bNum;
             });
 
-            for (const t of termsArray) {
-              const opt = document.createElement('option');
-              const label = formatTermLabel(t, course.schemaMode, currentTermLocal).replace(/^\d{4}-/, '') + (t === currentTermLocal ? ' (aktuell)' : (t === prevTermLocal ? ' (vorher)' : (t === nextTermLocal ? ' (nächstes)' : '')));
-              opt.value = t; opt.textContent = label;
-              termSelect.appendChild(opt);
-            }
+            const { dateInput, termSelect } = appendAssessmentPeriodFields(dialog, 'gradesheet-edit', termsArray);
+            dateInput.value = assessment.date || '';
 
             // Vorauswahl: automatische Ableitung oder vorhandenes manuelles Halbjahr.
             const existingTerm = assessment.term || null;
@@ -8883,8 +8891,6 @@ ${buildPrintHeaderCss()}
             } else {
               termSelect.value = 'auto';
             }
-
-            dialog.appendChild(termSelect);
 
             // Gewicht
             const weightLabel = document.createElement("label");
@@ -8934,20 +8940,8 @@ ${buildPrintHeaderCss()}
             visibleHint.style.color = "var(--text-muted, #777)";
             dialog.appendChild(visibleHint);
 
-            // Buttons
-            const btnRow = document.createElement("div");
-            btnRow.className = 'gradesheet-assessment-dialog-actions';
-
-            const saveBtn = document.createElement("button");
-            saveBtn.textContent = "Speichern";
-            saveBtn.type = "button";
-            const saveStatus = document.createElement('div');
-            saveStatus.setAttribute('role', 'alert');
-            saveStatus.className = 'text-muted';
-            saveStatus.style.marginTop = '0.6rem';
-            const showSaveError = bindAssessmentFeedback(dateInput, termSelect, saveStatus);
-            saveBtn.addEventListener("click", () => withTableChange(async () => {
-              if (saveBtn.disabled) return;
+            trackDraftFields([titleInput, dateInput, catSelect, subcatSelect, termSelect, weightInput, visibleCheckbox]);
+            showAssessmentDialog(dialog, triggerButton, titleInput, dateInput, termSelect, async () => {
               const newTitle = titleInput.value.trim();
               if (!newTitle) {
                 window.alert("Bitte eine Bezeichnung eingeben.");
@@ -8986,38 +8980,88 @@ ${buildPrintHeaderCss()}
                 weight: newWeight,
                 visible: visibleCheckbox.checked
               };
+              const checkedTerm = reviewAssessmentPeriod(input, termsArray, requireManagedAssessment(state, assessmentId));
+              if (!checkedTerm) return;
+              await commitStateChange(function (candidate) {
+                const candidateAssessment = requireManagedAssessment(candidate, assessmentId);
+                const candidateCourse = requireActiveCourse(candidate, candidateAssessment.courseId);
+                const candidateCategory = (candidate.settings.categories || []).find(function (item) {
+                  return item.id === input.categoryId && item.active;
+                });
+                if (!candidateCategory) throw new Error('Die ausgewählte Kategorie ist nicht mehr verfügbar.');
+                if (candidateCategory.subcategories && candidateCategory.subcategories.length > 0 &&
+                    !candidateCategory.subcategories.some(function (item) { return item.id === input.subcategoryId; })) {
+                  throw new Error('Die ausgewählte Unterkategorie ist nicht mehr verfügbar.');
+                }
+                const candidateTerm = checkedTerm(candidateCourse, candidate, candidateAssessment);
+                candidateAssessment.categoryId = input.categoryId;
+                candidateAssessment.subcategoryId = input.subcategoryId;
+                candidateAssessment.title = input.title;
+                candidateAssessment.date = input.date;
+                candidateAssessment.term = candidateTerm;
+                candidateAssessment.termAssignment = input.automaticAssignment ? 'auto' : 'manual';
+                candidateAssessment.weight = input.weight;
+                candidateAssessment.visible = input.visible;
+              }, { render: false });
+              return assessmentId;
+            });
+          }
+
+          function appendAssessmentPeriodFields(dialog, prefix, choices) {
+            function appendField(field, id, labelText) {
+              const label = document.createElement('label');
+              label.textContent = labelText;
+              label.style.display = 'block';
+              label.style.marginTop = '0.8rem';
+              label.style.fontWeight = '600';
+              field.id = prefix + '-' + id;
+              label.htmlFor = field.id;
+              field.style.marginTop = '0.3rem';
+              dialog.appendChild(label);
+              dialog.appendChild(field);
+            }
+            const dateInput = document.createElement('input');
+            dateInput.type = 'date';
+            appendField(dateInput, 'date', 'Datum:');
+            const termSelect = document.createElement('select');
+            termSelect.style.width = '100%';
+            termSelect.style.boxSizing = 'border-box';
+            appendField(termSelect, 'term', 'Halbjahr:');
+            for (const term of ['auto', ...choices]) {
+              const option = document.createElement('option');
+              option.value = term;
+              const suffix = term === currentTermLocal ? ' (aktuell)' :
+                term === prevTermLocal ? ' (vorher)' : term === nextTermLocal ? ' (nächstes)' : '';
+              option.textContent = term === 'auto' ? 'Automatisch nach Datum' : formatTermLabel(term) + suffix;
+              termSelect.appendChild(option);
+            }
+            return { dateInput, termSelect };
+          }
+
+          function showAssessmentDialog(dialog, triggerButton, initialFocus, dateInput, termSelect, save) {
+            const btnRow = document.createElement("div");
+            btnRow.className = 'gradesheet-assessment-dialog-actions';
+            const saveStatus = document.createElement('div');
+            saveStatus.setAttribute('role', 'alert');
+            saveStatus.className = 'text-muted';
+            saveStatus.style.marginTop = '0.6rem';
+            const showSaveError = bindAssessmentFeedback(dateInput, termSelect, saveStatus);
+            const saveBtn = actionButton('Speichern', () => withTableChange(async () => {
+              if (saveBtn.disabled) return;
               saveBtn.disabled = true;
               cancelBtn.disabled = true;
               showSaveError();
               try {
-                await commitStateChange(function (candidate) {
-                  const candidateAssessment = requireManagedAssessment(candidate, assessmentId);
-                  const candidateCourse = requireActiveCourse(candidate, candidateAssessment.courseId);
-                  const candidateCategory = (candidate.settings.categories || []).find(function (item) {
-                    return item.id === input.categoryId && item.active;
-                  });
-                  if (!candidateCategory) throw new Error('Die ausgewählte Kategorie ist nicht mehr verfügbar.');
-                  if (candidateCategory.subcategories && candidateCategory.subcategories.length > 0 &&
-                      !candidateCategory.subcategories.some(function (item) { return item.id === input.subcategoryId; })) {
-                    throw new Error('Die ausgewählte Unterkategorie ist nicht mehr verfügbar.');
-                  }
-                  const candidateTerm = resolveCandidateAssessmentTerm(input, termsArray, candidateCourse, candidate, candidateAssessment);
-                  candidateAssessment.categoryId = input.categoryId;
-                  candidateAssessment.subcategoryId = input.subcategoryId;
-                  candidateAssessment.title = input.title;
-                  candidateAssessment.date = input.date;
-                  candidateAssessment.term = candidateTerm;
-                  candidateAssessment.termAssignment = input.automaticAssignment ? 'auto' : 'manual';
-                  candidateAssessment.weight = input.weight;
-                  candidateAssessment.visible = input.visible;
-                }, { render: false });
+                const assessmentId = await save();
+                if (!assessmentId || !dialog.parentNode) return;
                 render();
                 const replacement = Array.from(document.querySelectorAll('.gradesheet-assessment-action'))
                   .find(button => button.dataset.editAssessmentId === assessmentId);
                 const management = replacement?.closest('details') ||
                   document.querySelector('.gradesheet-assessment-management');
-                if (replacement && management) management.open = true;
-                closeDialog(replacement || management?.querySelector('summary'));
+                if (management) management.open = true;
+                closeDialog(replacement || management?.querySelectorAll('.gradesheet-correct-period')[0] ||
+                  management?.querySelectorAll('summary')[0]);
               } catch (error) {
                 showSaveError(error);
               } finally {
@@ -9044,11 +9088,66 @@ ${buildPrintHeaderCss()}
             btnRow.appendChild(saveBtn);
             dialog.appendChild(btnRow);
             dialog.appendChild(saveStatus);
-            trackDraftFields([titleInput, dateInput, catSelect, subcatSelect, termSelect, weightInput, visibleCheckbox]);
 
             document.body.appendChild(dialog);
             dialog.showModal();
-            titleInput.focus();
+            initialFocus.focus();
+          }
+
+          function correctAssessmentPeriod(triggerButton) {
+            const active = DomainModel.findCourseById(state, course.id);
+            if (currentCourseId !== course.id || !active || active.archivedAt) return;
+            const outside = DomainModel.listAssessmentsForCourse(state, course.id)
+              .filter(item => !isAssessmentInManagementScope(item));
+            if (!outside.length) return;
+            const dialog = createAssessmentDialog('Zeitraum korrigieren');
+            const hint = document.createElement('p');
+            hint.textContent = 'Korrigiere das Datum oder wähle das aktuelle oder nächste Halbjahr. Noten und Gutachten bleiben erhalten.';
+            dialog.appendChild(hint);
+            const label = document.createElement('label');
+            label.textContent = 'Leistung außerhalb des Bearbeitungszeitraums';
+            const select = document.createElement('select');
+            select.id = 'gradesheet-period-assessment';
+            label.htmlFor = select.id;
+            select.style.width = '100%';
+            for (const item of outside) {
+              const option = document.createElement('option');
+              option.value = item.id;
+              option.textContent = [item.title || 'Leistung', item.date, formatTermLabel(getTermValue(item, null))]
+                .filter(Boolean).join(' · ');
+              select.appendChild(option);
+            }
+            dialog.appendChild(label);
+            dialog.appendChild(select);
+            const choices = [currentTermLocal, nextTermLocal].filter(isCanonicalTerm);
+            const { dateInput, termSelect } = appendAssessmentPeriodFields(dialog, 'gradesheet-period', choices);
+            const selected = () => outside.find(item => item.id === select.value);
+            function loadPeriod() {
+              dateInput.value = selected()?.date || '';
+              termSelect.value = 'auto';
+              trackDraftFields([dateInput, termSelect]);
+            }
+            select.addEventListener('change', loadPeriod);
+            loadPeriod();
+            showAssessmentDialog(dialog, triggerButton, outside.length > 1 ? select : dateInput, dateInput, termSelect, async () => {
+              const original = selected();
+              if (!original) throw new Error('Bitte eine Leistung auswählen.');
+              const input = {
+                date: dateInput.value || null,
+                incompleteDate: dateInput.validity?.badInput,
+                selectedTerm: termSelect.value,
+                automaticAssignment: termSelect.value === 'auto'
+              };
+              const checkedTerm = reviewAssessmentPeriod(input, choices, original, true);
+              await commitStateChange(function (candidate) {
+                const item = requireAssessment(candidate, original.id);
+                const candidateCourse = requireActiveCourse(candidate, course.id);
+                item.term = checkedTerm(candidateCourse, candidate, item);
+                item.date = input.date;
+                item.termAssignment = input.automaticAssignment ? 'auto' : 'manual';
+              }, { render: false });
+              return original.id;
+            });
           }
 
           // Kein Kurs gewählt?
@@ -9170,7 +9269,7 @@ ${buildPrintHeaderCss()}
             if (!candidateCourse || candidateCourse.archivedAt) return false;
             const currentTerm = resolveGradesheetTermFromDateValue(new Date(), candidateCourse, candidateState);
             const assessmentTerm = getTermValue(assessment, null, candidateCourse, candidateState);
-            return !!currentTerm && (assessmentTerm === currentTerm || assessmentTerm === computeNextTerm(currentTerm));
+            return isManagedTerm(assessmentTerm, currentTerm);
           }
 
           function requireManagedAssessment(candidate, assessmentId) {
@@ -9988,6 +10087,8 @@ ${buildPrintHeaderCss()}
             addBtn.disabled = true;
             showAddError();
             try {
+              const checkedTerm = reviewAssessmentPeriod(input, termOpts);
+              if (!checkedTerm) return;
               await commitStateChange(function (candidate) {
                 const candidateCourse = requireActiveCourse(candidate, courseId);
                 const candidateCategory = (candidate.settings.categories || []).find(function (item) {
@@ -9998,7 +10099,7 @@ ${buildPrintHeaderCss()}
                     !candidateCategory.subcategories.some(function (item) { return item.id === input.subcategoryId; })) {
                   throw new Error('Die ausgewählte Unterkategorie ist nicht mehr verfügbar.');
                 }
-                const candidateTerm = resolveCandidateAssessmentTerm(input, termOpts, candidateCourse, candidate);
+                const candidateTerm = checkedTerm(candidateCourse, candidate);
                 const created = DomainModel.createAssessment({
                   courseId: candidateCourse.id,
                   categoryId: input.categoryId,
@@ -10132,6 +10233,17 @@ ${buildPrintHeaderCss()}
               assessmentList.appendChild(assessmentRow);
             }
             assessmentManagement.appendChild(assessmentList);
+          }
+          if (!course.archivedAt && managedAssessments.length < assessmentsAll.length) {
+            const periodGroup = document.createElement('div');
+            periodGroup.className = 'gradesheet-assessment-list';
+            const heading = document.createElement('h3');
+            heading.textContent = 'Leistungen aus anderen Halbjahren (' + (assessmentsAll.length - managedAssessments.length) + ')';
+            periodGroup.appendChild(heading);
+            const correct = actionButton('Zeitraum korrigieren', () => correctAssessmentPeriod(correct));
+            correct.className = 'gradesheet-correct-period';
+            periodGroup.appendChild(correct);
+            assessmentManagement.appendChild(periodGroup);
           }
           gradesheetHeader.appendChild(assessmentManagement);
 

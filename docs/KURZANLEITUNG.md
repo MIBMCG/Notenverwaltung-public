@@ -272,6 +272,8 @@ Browserdaten nicht. Für den Datenumzug ist die verschlüsselte Backup-Datei nö
 
 Wenn beim Anlegen oder Bearbeiten einer Leistung ein Hinweis zum Schuljahr erscheint, prüfe die Jahreszahl im Feld **Datum**. Das gilt auch bei manueller Halbjahreswahl. Korrigiere das Datum oder leere das Feld vollständig. Dein Entwurf bleibt dafür geöffnet. Bei automatischer Zuordnung ohne Datum gilt für eine neue Leistung das aktuelle Halbjahr, für eine bestehende das zuletzt gespeicherte.
 
+Liegt das Ziel außerhalb des aktuellen und nächsten Halbjahrs, prüfe die Rückfrage. Mit **Abbrechen** kannst du den Entwurf korrigieren. Hast du ein falsches Halbjahr bereits bestätigt, öffne im aktiven Kurs **Leistungen verwalten → Zeitraum korrigieren**. Wähle die Leistung, berichtige das Datum oder wähle das aktuelle oder nächste Halbjahr und klicke auf **Speichern**. Noten und Gutachten bleiben erhalten.
+
 Klicke auf den Titel einer Leistung, um die Verteilung und offene Bewertungen zu sehen. Bei manueller Sortierung kannst du eine Spalte am Kopf verschieben. Ein leeres Notenfeld bleibt offen. Gültige 0 Punkte zählen mit.
 
 1. Wähle bei einer schriftlichen Leistung **Gutachten** am Spaltenkopf oder in der Leistungsliste. Ist die Schaltfläche gerade deaktiviert, warte, bis die Tabelle die Änderung an den Leistungen oder der Spaltenfolge abgeschlossen hat. Unter **Einrichten** erfasst du Aufgaben und erreichbare Punkte. Prüfe Schlüssel und Sprachanteil und bestätige die Einrichtung.
