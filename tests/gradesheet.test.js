@@ -1206,6 +1206,35 @@ test('R12 – Zielhalbjahr außerhalb der Verwaltung', async () => {
   assert.equal(button(management(), 'Zeitraum korrigieren'), undefined);
 });
 
+test('C4 – Wechsel der Leistung in der Zeitraumkorrektur entfernt alte Feldfehler', async () => {
+  const { modules, document, render } = loadGradesheetRenderer({}, { dateImpl: fixedDateClass('2027-03-10') });
+  const ctx = buildCourseState(modules);
+  const prior = addAssessment(modules, ctx, { categoryId: ctx.categoryIds.oral, term: '2025-H1', date: '2025-11-11' });
+  const future = addAssessment(modules, ctx, { categoryId: ctx.categoryIds.oral, term: '2028-H1', date: '2028-11-11' });
+  Object.assign(modules.sandbox, { state: ctx.state, currentCourseId: ctx.course.id });
+  const container = document.createElement('main');
+  document.body.appendChild(container);
+  render(container);
+  const button = (root, text) => root.querySelectorAll('button').find(item => item.textContent === text);
+  await button(container, 'Zeitraum korrigieren').dispatch('click');
+  const dialog = document.querySelector('dialog');
+  const [select, term] = dialog.querySelectorAll('select');
+  const [date] = dialog.querySelectorAll('input');
+  for (const [field, next] of [[date, future], [term, prior]]) {
+    if (field === date) date.value = '0207-03-11';
+    else term.value = '206-H1';
+    await button(dialog, 'Speichern').dispatch('click');
+    assert.match(collectTextContent(dialog), /nicht gespeichert/);
+    assert.equal(field.attributes.get('aria-invalid'), 'true');
+    select.value = next.id;
+    await select.dispatch('change');
+    assert.equal(date.value, next.date);
+    assert.equal(term.value, 'auto');
+    assert.doesNotMatch(collectTextContent(dialog), /nicht gespeichert/);
+    assert.equal(field.attributes.get('aria-invalid'), 'false');
+  }
+});
+
 test('R12 – Rückkorrektur prüft das Ziel und den aktiven Kurs beim Speichern erneut', async () => {
   let saves = 0;
   const { modules, document, render } = loadGradesheetRenderer({

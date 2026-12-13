@@ -328,7 +328,7 @@ Speichervorgang verhindert den Wechsel und bleibt zur Korrektur sichtbar.
 
 Die Schaltflächen **Bearbeiten** und **Löschen** stehen für Leistungen im aktuellen und im unmittelbar folgenden Halbjahr zur Verfügung. Beim Anlegen oder Verschieben in ein anderes Halbjahr zeigt die Anwendung das Ziel an und fragt vor dem Speichern nach. Bei Abbruch bleibt der Entwurf erhalten. Auch eine weiter vorausliegende Leistung lässt sich nach Bestätigung anlegen.
 
-Unter **Leistungen verwalten → Zeitraum korrigieren** lässt sich eine Leistung eines aktiven Kurses aus einem anderen Halbjahr in das aktuelle oder nächste Halbjahr zurückholen. Nur Datum, Halbjahr und Zuordnungsmodus können sich dabei ändern. Noten, Gutachten und Festsetzungen bleiben erhalten. Die Anwendung prüft Kurs und Ziel beim Speichern erneut.
+Unter **Leistungen verwalten → Zeitraum korrigieren** lässt sich eine Leistung eines aktiven Kurses aus einem anderen Halbjahr in das aktuelle oder nächste Halbjahr zurückholen. Beim Wechsel der Leistung im Dialog verschwinden Fehlermeldungen und Feldmarkierungen der vorigen Auswahl. Nur Datum, Halbjahr und Zuordnungsmodus können sich dabei ändern. Noten, Gutachten und Festsetzungen bleiben erhalten. Die Anwendung prüft Kurs und Ziel beim Speichern erneut.
 
 Ein Leistungsnachweis enthaelt:
 

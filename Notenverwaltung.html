@@ -26080,7 +26080,7 @@ ${buildPrintHeaderCss()}
           }
           return { dateInput: dateInput2, termSelect: termSelect2 };
         }
-        function showAssessmentDialog(dialog, triggerButton, initialFocus, dateInput2, termSelect2, save) {
+        function showAssessmentDialog(dialog, triggerButton, initialFocus, dateInput2, termSelect2, save, assessmentSelect = null) {
           const btnRow = document.createElement("div");
           btnRow.className = "gradesheet-assessment-dialog-actions";
           const saveStatus = document.createElement("div");
@@ -26088,6 +26088,7 @@ ${buildPrintHeaderCss()}
           saveStatus.className = "text-muted";
           saveStatus.style.marginTop = "0.6rem";
           const showSaveError = bindAssessmentFeedback(dateInput2, termSelect2, saveStatus);
+          assessmentSelect?.addEventListener("change", () => showSaveError());
           const saveBtn = actionButton("Speichern", () => withTableChange(async () => {
             if (saveBtn.disabled) return;
             saveBtn.disabled = true;
@@ -26182,7 +26183,7 @@ ${buildPrintHeaderCss()}
               item.termAssignment = input.automaticAssignment ? "auto" : "manual";
             }, { render: false });
             return original.id;
-          });
+          }, select2);
         }
         if (!currentCourseId) {
           const p = document.createElement("p");

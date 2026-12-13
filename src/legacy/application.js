@@ -9028,7 +9028,7 @@ ${buildPrintHeaderCss()}
             return { dateInput, termSelect };
           }
 
-          function showAssessmentDialog(dialog, triggerButton, initialFocus, dateInput, termSelect, save) {
+          function showAssessmentDialog(dialog, triggerButton, initialFocus, dateInput, termSelect, save, assessmentSelect = null) {
             const btnRow = document.createElement("div");
             btnRow.className = 'gradesheet-assessment-dialog-actions';
             const saveStatus = document.createElement('div');
@@ -9036,6 +9036,7 @@ ${buildPrintHeaderCss()}
             saveStatus.className = 'text-muted';
             saveStatus.style.marginTop = '0.6rem';
             const showSaveError = bindAssessmentFeedback(dateInput, termSelect, saveStatus);
+            assessmentSelect?.addEventListener('change', () => showSaveError());
             const saveBtn = actionButton('Speichern', () => withTableChange(async () => {
               if (saveBtn.disabled) return;
               saveBtn.disabled = true;
@@ -9137,7 +9138,7 @@ ${buildPrintHeaderCss()}
                 item.termAssignment = input.automaticAssignment ? 'auto' : 'manual';
               }, { render: false });
               return original.id;
-            });
+            }, select);
           }
 
           // Kein Kurs gewählt?
