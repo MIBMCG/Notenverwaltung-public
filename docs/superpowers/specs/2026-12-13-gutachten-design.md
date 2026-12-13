@@ -1,6 +1,6 @@
 # Gutachten aus der Notentabelle
 
-Entwurf zur Freigabe vom 13.12.2026 auf Grundlage der Notenverwaltung 1.8.0.
+Freigegebener Entwurf vom 13.12.2026 auf Grundlage der Notenverwaltung 1.8.0.
 
 ## Ziel und gewählter Ansatz
 
