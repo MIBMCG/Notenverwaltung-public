@@ -73,6 +73,8 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
     const importCandidate = DomainModel.ensureStateShape(JSON.parse(JSON.stringify(baseState)));
     const norm = value => (value || '').trim();
     const normLower = value => norm(value).toLowerCase();
+    const hasSeparateHomeClass = transferHeader.columnCount >= 13;
+    const readHomeClass = parts => norm(parts[hasSeparateHomeClass ? 12 : 3]);
 
     const csvStudentIdentities = new Map();
     for (const row of dataLines) {
@@ -88,8 +90,12 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
         displayFirstName: transferHeader.columnCount === 14 ? String(parts[6] ?? '') : norm(parts[6])
       };
       const consolidated = csvStudentIdentities.get(csvStudentKey) || {
-        lastName: '', firstName: '', birthDate: '', displayLastName: '', displayFirstName: ''
+        lastName: '', firstName: '', birthDate: '', displayLastName: '', displayFirstName: '',
+        incompleteName: false, homeClasses: new Set()
       };
+      if (!incoming.lastName || !incoming.firstName) consolidated.incompleteName = true;
+      const homeClass = readHomeClass(parts);
+      if (homeClass) consolidated.homeClasses.add(homeClass);
       for (const key of ['lastName', 'firstName', 'birthDate']) {
         if (!consolidated[key] && incoming[key]) consolidated[key] = incoming[key];
       }
@@ -126,6 +132,11 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
       // Without a name, only an explicit ID can establish a match. Empty
       // fields alone would be compatible with every unkeyed local student.
       if (!identity.lastName && !identity.firstName && !byExplicitId.has(key)) continue;
+      // Only incomplete identities need a class inferred across accepted rows.
+      // Conflicting course classes remain specific to their enrollments.
+      if (identity.incompleteName) {
+        identity.homeClass = identity.homeClasses.size === 1 ? [...identity.homeClasses][0] : '';
+      }
       const signature = identityKey(identity);
       collect(csvKeysByIdentity, signature, key);
       const exact = byExplicitId.get(key) || legacyExact.get(signature);
@@ -193,8 +204,7 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
       const normalizedFirstName = norm(firstName);
       const birthDateRaw = norm(parts[7]);
       const birthDate = normalizeCsvDate(birthDateRaw);
-      const hasSeparateHomeClass = transferHeader.columnCount >= 13;
-      const homeClass = hasSeparateHomeClass ? norm(parts[12]) : classLabel;
+      const enrollmentClass = readHomeClass(parts);
       const csvContext = parseCsvTransferContextFields(parts.slice(8, 12));
       const csvContextKey = csvCourseKey ? 'id:' + normLower(csvCourseKey) :
         JSON.stringify([normLower(courseName), normLower(subject), hasSeparateHomeClass ? normLower(classLabel) : '']);
@@ -288,6 +298,7 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
       let studentId = null;
       let pendingCreatedStudentUpdate = null;
       const consolidatedIdentity = csvStudentIdentities.get(csvStudentKey) || {};
+      const homeClass = consolidatedIdentity.homeClass ?? enrollmentClass;
       if (csvStudentKey) {
         const identityConflicts = validateCsvStudentIdentity(consolidatedIdentity, { lastName, firstName, birthDate });
         if (identityConflicts.length > 0) {
@@ -373,18 +384,15 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
             if (original && from !== to) writtenExamChanges.push({ courseId, studentId, from, to });
           }
         }
-        const enrollmentCreated = DomainModel.enrollStudentInCourse(importCandidate, courseId, studentId, null);
+        const enrollmentCreated = DomainModel.enrollStudentInCourse(importCandidate, courseId, studentId, null, enrollmentClass);
         if (csvContext.writtenExamSubjectQ4Specified && !writtenFlagConflict) {
           DomainModel.setWrittenExamSubjectQ4(importCandidate, courseId, studentId, csvContext.writtenExamSubjectQ4);
         }
         if (enrollmentCreated) {
           createdEnrollments++;
           createdEnrollmentKeys.add(enrollmentKey);
-          if (homeClass) {
-            const course = importCandidate.courses.find(item => item.id === courseId);
-            const enrollment = course && (course.enrollments || []).find(item => item.studentId === studentId);
-            if (enrollment) enrollment.homeClassAtEnrollment = homeClass;
-          }
+        } else if (consolidatedIdentity.incompleteName && enrollmentClass && createdEnrollmentKeys.has(enrollmentKey)) {
+          DomainModel.findEnrollment(importCandidate, courseId, studentId).homeClassAtEnrollment = enrollmentClass;
         }
       } else if (studentId && !courseId) {
         errors.push({ line: lineNum, issues: ['Kein Kurs ermittelt oder angegeben; die Person wurde nicht eingeschrieben.'] });
@@ -399,10 +407,9 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
           peopleByIdentity.set(before, peopleByIdentity.get(before).filter(item => item !== student));
           collect(peopleByIdentity, after, student);
         }
-        if (courseId && student.homeClass && createdEnrollmentKeys.has(JSON.stringify([courseId, studentId]))) {
-          const course = importCandidate.courses.find(item => item.id === courseId);
-          const enrollment = course && (course.enrollments || []).find(item => item.studentId === studentId);
-          if (enrollment) enrollment.homeClassAtEnrollment = student.homeClass;
+        if (!consolidatedIdentity.incompleteName && courseId && student.homeClass &&
+            createdEnrollmentKeys.has(JSON.stringify([courseId, studentId]))) {
+          DomainModel.findEnrollment(importCandidate, courseId, studentId).homeClassAtEnrollment = student.homeClass;
         }
       }
 

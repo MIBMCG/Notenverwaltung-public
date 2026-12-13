@@ -36,6 +36,69 @@ test('R09 – namenlose Zeile mit bekannter ID', () => {
   }
 });
 
+for (const matheClass of ['', '8b']) {
+  test(`R09 – Stammklasse bei namenloser Bio-Zeile und Mathe-Klasse ${matheClass || 'leer'} in beiden Reihenfolgen`, () => {
+    const { modules, orchestrator } = createSubject();
+    const base = modules.DomainModel.createEmptyState();
+    const bio = 'c1;Bio;Bio;8a;s;;;';
+    const mathe = `c2;Mathe;Mathe;${matheClass};s;Demo;Mia;`;
+    for (const rows of [[bio, mathe], [mathe, bio]]) {
+      const csv = [HEADER_8, ...rows].join('\n');
+      const line = rows.indexOf(bio) + 2;
+      const result = orchestrator.prepareCsvImport(csv, base);
+      assert.deepEqual(clone(result.errors), [{ line, issues: ['Vorname oder Nachname fehlt.'] }]);
+      const { students, courses } = result.importCandidate;
+      assert.deepEqual(clone(courses.map(course => [
+        course.name, course.classLabel, course.enrollments[0].homeClassAtEnrollment
+      ]).sort()), [['Bio', '8a', '8a'], ['Mathe', matheClass, matheClass || '8a']]);
+      assert.equal(students[0].homeClass, matheClass ? '' : '8a');
+
+      const skipped = orchestrator.prepareCsvImport(csv, base, { excludeStartLines: [line] });
+      assert.deepEqual(clone(skipped.errors), []);
+      assert.equal(skipped.importCandidate.students[0].homeClass, matheClass);
+      assert.equal(skipped.importCandidate.courses[0].enrollments[0].homeClassAtEnrollment, matheClass || null);
+    }
+  });
+}
+
+test('R09 – ein fehlender Name und eine doppelte Anmeldung erhalten die explizite Klasse je Kurs', () => {
+  const { modules, orchestrator } = createSubject();
+  const bio = 'c1;Bio;Bio;8a;s;;Mia;';
+  const mathe = 'c2;Mathe;Mathe;8b;s;Demo;Mia;';
+  const blank = 'c2;Mathe;Mathe;;s;Demo;Mia;';
+  for (const rows of [[blank, bio, mathe], [mathe, bio, blank]]) {
+    const result = orchestrator.prepareCsvImport([HEADER_8, ...rows].join('\n'), modules.DomainModel.createEmptyState());
+    assert.deepEqual(clone(result.errors), [{ line: 3, issues: ['Vorname oder Nachname fehlt.'] }]);
+    assert.equal(result.createdEnrollments, 2);
+    assert.equal(result.importCandidate.students[0].homeClass, '');
+    assert.deepEqual(clone(result.importCandidate.courses.map(course => [
+      course.name, course.enrollments[0].homeClassAtEnrollment
+    ]).sort()), [['Bio', '8a'], ['Mathe', '8b']]);
+  }
+});
+
+test('R09 – getrennte Stammklasse hat Vorrang, lokale Angaben und bestehende Einschreibungen bleiben erhalten', () => {
+  const { modules, orchestrator } = createSubject();
+  const domain = modules.DomainModel;
+  const base = domain.createEmptyState();
+  domain.addStudentToState(base, domain.createStudent({ id: 's', lastName: 'Demo', firstName: 'Mia', homeClass: '10a' }));
+  domain.addCourseToState(base, domain.createCourse({ id: 'c1', name: 'Bio', subject: 'Bio', classLabel: '8a' }));
+  domain.enrollStudentInCourse(base, 'c1', 's', null, '7a');
+  const before = clone(base);
+  const bio = 'c1;Bio;Bio;8a;s;;;;Sek I;;;;';
+  const mathe = 'c2;Mathe;Mathe;8b;s;Demo;Mia;;Sek I;;;;9c';
+  for (const rows of [[bio, mathe], [mathe, bio]]) {
+    const csv = [HEADER_13, ...rows].join('\n');
+    const fresh = orchestrator.prepareCsvImport(csv, domain.createEmptyState()).importCandidate;
+    assert.equal(fresh.students[0].homeClass, '9c');
+    assert.deepEqual(clone(fresh.courses.map(course => course.enrollments[0].homeClassAtEnrollment)), ['9c', '9c']);
+    const existing = orchestrator.prepareCsvImport(csv, base).importCandidate;
+    assert.equal(existing.students[0].homeClass, '10a');
+    assert.deepEqual(clone(existing.courses.map(course => course.enrollments[0].homeClassAtEnrollment)), ['7a', '9c']);
+  }
+  assert.deepEqual(clone(base), before);
+});
+
 test('R09 – unbekannte ID ohne Namen beansprucht keine Person über leere Felder oder ein Geburtsdatum', () => {
   const { modules, orchestrator } = createSubject();
   const domain = modules.DomainModel;
