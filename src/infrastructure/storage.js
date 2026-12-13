@@ -3,7 +3,7 @@ import {
 } from './encryption.js';
 
 import { createEnvelope, unlockEnvelope, reencryptState, inspectEnvelope, normalizeRecoveryCode, disposeEnvelopeSession } from './recovery-envelope.js';
-import { prepareSingleArchiveImport } from '../transfer/import-validation.js';
+import { assertImportPreserved, prepareSingleArchiveImport } from '../transfer/import-validation.js';
 import { validateImportedState, validateRawTermResults, validateRawUpperSecContexts } from '../transfer/import-validation.js';
 
 export function createStorage({ DomainModel, createInitialState, sessionCoordinator }) {
@@ -977,7 +977,8 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
           validateRawTermResults(raw);
           validateRawUpperSecContexts(raw);
           validateImportedState(raw);
-          const state = DomainModel.ensureStateShape(raw);
+          const state = DomainModel.ensureStateShape(JSON.parse(JSON.stringify(raw)));
+          assertImportPreserved(raw, state);
           validateImportedState(state);
           return state;
         } catch (_) { throw _stateContentError(); }

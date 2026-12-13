@@ -3,6 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadDashboardUi, findByText, findByAttribute } = require('./harness/dashboard-app');
+const { buildHistoricalArchive } = require('./harness/fixtures');
+const { loadModules } = require('./harness/load');
 
 function createState(DomainModel, prefix) {
   const state = DomainModel.createEmptyState();
@@ -82,6 +84,60 @@ async function createImportHarness(prepareState = () => {}, protection = 'V1') {
     loadedState() { return app.Storage.loadState(); }
   };
 }
+
+for (const format of ['JSON', 'V1', 'V2']) {
+  test(`R06 – historische Kennungen im Archiv · ${format}`, async () => {
+    const target = await createImportHarness(undefined, format === 'V2' ? 'V2' : 'V1');
+    const { Storage, password, storage } = target.app;
+    const raw = buildHistoricalArchive(loadModules());
+    const before = raw.assessments.find(a => a.correction).correction.rows[0];
+    const iso = raw.courses[0].archivedAt;
+    const bytes = storage.getItem('notenverwaltung_v1_state_enc');
+    const importArchive = async marker => {
+      raw.courses[0].archivedAt = marker;
+      const text = format === 'JSON' ? JSON.stringify(raw) : format === 'V1'
+        ? await Storage.exportStateEncrypted(password, raw) : await Storage.encryptForBackup(JSON.stringify(raw));
+      target.setDialogs({ passwords: [password], confirms: [true, true] });
+      await target.importFile({ name: 'Archiv.json', text });
+    };
+    for (const marker of [Date.parse(iso), 0]) {
+      await importArchive(marker);
+      assert.equal(target.confirmations.length, 0, 'Keine Vorschau eines beschädigten Archivs');
+      assert.match(target.alerts.at(-1), /fehlgeschlagen/);
+      assert.equal(storage.getItem('notenverwaltung_v1_state_enc'), bytes);
+      assert.equal(JSON.stringify(await target.loadedState()), target.initialSnapshot);
+    }
+    await importArchive(iso);
+    assert.equal(target.confirmations.length, 2, target.alerts.join('\n'));
+    const result = plain(await target.loadedState());
+    assert.equal(result.courses[0].archivedAt, iso);
+    assert.equal(result.assessments.length, 2);
+    const after = result.assessments.find(a => a.correction).correction.rows[0];
+    assert.deepEqual(after.lastAccepted, before.lastAccepted);
+  });
+}
+
+test('R06 – eine Migration mit verändertem Gutachten stoppt vor Merge und vor V2-Freigabe', async () => {
+  const target = await createImportHarness(undefined, 'V2');
+  const { Storage, DomainModel, password, storage } = target.app;
+  const bytes = storage.getItem('notenverwaltung_v1_state_enc');
+  const text = JSON.stringify(buildHistoricalArchive(loadModules()));
+  const encrypted = await Storage.encryptForBackup(text);
+  const migrate = DomainModel.ensureStateShape;
+  DomainModel.ensureStateShape = raw => {
+    const state = migrate(raw);
+    const exam = state.assessments.find(a => a.correction);
+    if (exam) exam.correction.rows[0].lastAccepted.comment = 'Abweichung';
+    return state;
+  };
+  target.merge.checked = true;
+  target.setDialogs({ confirms: [true] });
+  await target.importFile({ name: 'Archiv.json', text });
+  assert.equal(target.confirmations.length, 0);
+  assert.match(target.alerts.at(-1), /Korrektur/);
+  await assert.rejects(Storage.importStateEncryptedFromText(encrypted, password), { code: 'STATE_CONTENT_INVALID' });
+  assert.equal(storage.getItem('notenverwaltung_v1_state_enc'), bytes);
+});
 
 test('structured backup file replaces the persisted state only after both confirmations', async () => {
   const harness = await createImportHarness();

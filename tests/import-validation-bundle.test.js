@@ -9,7 +9,7 @@ const { loadModules } = require('./harness/load.js');
 const { buildCourseState } = require('./harness/fixtures.js');
 
 const htmlPath = path.join(__dirname, '..', 'Notenverwaltung.html');
-const validatorNames = ['validateImportedState', 'validateRawTermResults', 'validateRawUpperSecContexts'];
+const validatorNames = ['assertImportPreserved', 'validateImportedState', 'validateRawTermResults', 'validateRawUpperSecContexts'];
 
 function extractAsyncFunction(lines, name) {
   const opener = new RegExp(`^(\\s*)async function ${name}\\s*\\(`);
@@ -45,6 +45,7 @@ function loadArtifactCommit({ htmlLines = readSourceLines(htmlPath), initialStat
   const modules = loadModules();
   const validations = [
     extractArtifactConstants(htmlLines),
+    extractFunction(htmlLines, 'sameExamData'),
     extractFunction(htmlLines, 'validateRawCorrections'),
     ...['effectiveCourseYear', 'courseYearScope', 'courseImportScope'].map(name => extractFunction(htmlLines, name)),
     validatorNames.map(name => extractFunction(htmlLines, name)).join('\n\n')

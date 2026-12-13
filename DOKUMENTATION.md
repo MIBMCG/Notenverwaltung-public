@@ -995,6 +995,10 @@ Der JSON-Import kann:
 - Raw-verschluesselte Backups laden.
 - importierte Daten optional mit dem aktuellen Datenbestand zusammenfuehren.
 
+Für archivierte Kurse muss das Archivdatum als Kalenderdatum oder ISO-Zeitstempel in Textform vorliegen. Eine Zahl oder ein Archiv-Snapshot ohne Archivdatum führt zum Abbruch. Bei aktiven Kursen darf `archivedAt` fehlen oder `null` sein. Ein früherer Archivverlauf bleibt nach der Reaktivierung zulässig.
+
+Vor der Vorschau prüft die Anwendung an einer Kopie, ob alle Leistungen ihre Kennung und Kurszuordnung behalten und die Korrekturen einschließlich bestätigter Gutachten unverändert bleiben. Erst danach ordnet sie beim Zusammenführen die Daten den lokalen Kursen zu. Bei einem Fehler bleibt der lokale Bestand erhalten.
+
 Vollstaendiges Ersetzen uebernimmt die gesicherten globalen Halbjahres-/Semestergrenzen und Bezeichnungen fuer Sek I und Sek II. Fehlt eine ganze Einstellungsgruppe (`halfYearSettings` oder `halfYearNames`) oder darin ein Stufeneintrag (`seckI` oder `seckII`), werden die entsprechenden lokalen Stufeneintraege soweit vorhanden ergaenzt. Einzelne fehlende Felder innerhalb eines vorhandenen Stufeneintrags ergaenzt weiterhin die bestehende Migration nach ihren Standardregeln. Beim Zusammenfuehren bleiben die lokal eingestellten globalen Zeitraeume und Bezeichnungen erhalten.
 
 ## 8. Debug- und Test-Hooks

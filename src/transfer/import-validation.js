@@ -1,8 +1,10 @@
 import { columnModes } from '../domain/assessment-column-order.js';
+import { sameExamData } from '../domain/exam-marking.js';
 import { validateRawCorrections } from '../domain/exam-sheet.js';
 import { SCHEMA_MODES, UPPERSEC_COURSE_TYPES, QUALIFICATION_YEARS } from '../domain/state.js';
 import { normalizeAssessmentTerm } from '../domain/assessments.js';
 import { courseImportScope, courseYearScope } from '../domain/courses.js';
+import { parseCalendarDate, parseInstant } from '../formatting/date-time.js';
 import { validateCsvStudentIdentity } from './csv-import-rules.js';
 
 // On the import copy, complete only period groups absent from legacy backups.
@@ -25,7 +27,7 @@ export function supplementMissingImportPeriods(raw, currentState) {
 // file. Keep full-backup validation strict when no archive file was selected.
 export function prepareSingleArchiveImport(state, legacyArchiveFile) {
   const course = state?.courses?.length === 1 && state.courses[0];
-  if (!course?.archivedAt || !course.archiveSnapshot) return { state };
+  if (typeof course?.archivedAt !== 'string' || !course.archivedAt || !course.archiveSnapshot) return { state };
   const predecessor = legacyArchiveFile && course.carriedForwardFromCourseId || state.archiveExport?.predecessorId;
   if (typeof predecessor !== 'string' || !predecessor.trim() || predecessor === course.id ||
       (course.carriedForwardFromCourseId != null && (!legacyArchiveFile || course.carriedForwardFromCourseId !== predecessor))) return { state };
@@ -43,7 +45,7 @@ export function repairLegacyWeightReferences(candidate) {
   let templateCount = 0;
   let subcategoryCount = 0;
   for (const course of candidate.courses) {
-    if (!course || course.archivedAt) continue;
+    if (!course || course.archivedAt != null) continue;
     activeIds.add(course.id);
     if (typeof course.weightTemplateId === 'string' && course.weightTemplateId.trim() &&
         !templates.some(template => template?.id === course.weightTemplateId)) {
@@ -64,6 +66,24 @@ export function repairLegacyWeightReferences(candidate) {
   if (templateCount) notices.push(templateCount + ' Kurs(e) mit gelöschter Vorlage verwenden Gleichverteilung.');
   if (subcategoryCount) notices.push(subcategoryCount + ' Leistung(en) mit gelöschter Unterkategorie bleiben in der Hauptkategorie.');
   return notices.length ? '\n' + notices.join('\n') : '';
+}
+
+// Compare the source with the migrated copy before a merge can remap IDs.
+// Legacy period defaults are allowed to change independently of corrections.
+export function assertImportPreserved(before, after) {
+  const migrated = new Map(after.assessments.map(assessment => [assessment.id, assessment]));
+  if (migrated.size !== before.assessments.length || migrated.size !== after.assessments.length) {
+    throw new Error('Bei der Übernahme würden Leistungen verloren gehen oder hinzukommen.');
+  }
+  for (const assessment of before.assessments) {
+    const target = migrated.get(assessment.id);
+    if (!target || target.courseId !== assessment.courseId) {
+      throw new Error('Bei der Übernahme würde sich die Kennung oder Kurszuordnung einer Leistung ändern.');
+    }
+    if (!sameExamData(assessment.correction, target.correction)) {
+      throw new Error('Bei der Übernahme würden sich Korrekturdaten oder bestätigte Gutachten ändern.');
+    }
+  }
 }
 
 export function validateImportedState(candidate) {
@@ -89,6 +109,15 @@ export function validateImportedState(candidate) {
   requireUniqueIds(candidate.assessments, 'Leistungen');
   const owners = new Map(candidate.assessments.map(a => [a.id, a.courseId]));
   for (const course of candidate.courses) {
+    const { archivedAt } = course;
+    if (archivedAt != null && (typeof archivedAt !== 'string' ||
+        (!parseCalendarDate(archivedAt) && !parseInstant(archivedAt)))) {
+      throw new Error('Ein Kurs enthält ein ungültiges Archivdatum.');
+    }
+    if (archivedAt == null && (course.archiveSnapshot != null || course.archiveRestoreReferences != null ||
+        course.archiveReason || course.archiveNote || course.archiveRetentionUntil)) {
+      throw new Error('Ein Kurs enthält Archivdaten ohne Archivdatum.');
+    }
     if (course.assessmentColumnOrder === undefined) continue;
     const order = course.assessmentColumnOrder;
     const ids = order?.manualIds === undefined ? [] : order.manualIds;

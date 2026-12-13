@@ -41,7 +41,7 @@ import {
   createUniqueWorksheetNames,
   createExcelWorkbookBlob
 } from '../transfer/excel-export.js';
-import { prepareSingleArchiveImport, repairLegacyWeightReferences, supplementMissingImportPeriods, validateImportedState, validateRawTermResults, validateRawUpperSecContexts } from '../transfer/import-validation.js';
+import { assertImportPreserved, prepareSingleArchiveImport, repairLegacyWeightReferences, supplementMissingImportPeriods, validateImportedState, validateRawTermResults, validateRawUpperSecContexts } from '../transfer/import-validation.js';
 import { createImportMerge } from '../transfer/import-merge.js';
 import { createDashboardTransition } from '../ui/dashboard-transition.js';
 import { createPersistenceBoundary } from '../ui/persistence-boundary.js';
@@ -15156,7 +15156,9 @@ ${buildPrintHeaderCss()}
             function prepareIncomingState(currentState) {
               const raw = JSON.parse(JSON.stringify(parsedState));
               supplementMissingImportPeriods(raw, currentState);
-              return DomainModel.ensureStateShape(raw);
+              const migrated = DomainModel.ensureStateShape(raw);
+              assertImportPreserved(parsedState, migrated);
+              return migrated;
             }
             const incoming = prepareIncomingState(state);
             validateImportedState(incoming);

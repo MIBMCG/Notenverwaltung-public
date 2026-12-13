@@ -82,4 +82,22 @@ function buildQ4GradeCase(modules, categoryOverrides = {}) {
   return { ...ctx, written, oral, studentId, category, term };
 }
 
-module.exports = { buildCourseState, addAssessment, setScore, buildQ4GradeCase };
+function buildHistoricalArchive(modules) {
+  const { loadEsmGraph } = require('./load-esm-graph.js');
+  const { createSheet, createRow } = loadEsmGraph('src/domain/exam-sheet.js').exports;
+  const { suggestProfile } = loadEsmGraph('src/domain/exam-marking.js').exports;
+  const { previewTransfer, applyTransfer } = loadEsmGraph('src/domain/exam-transfer.js').exports;
+  const { state, course, written, studentId } = buildQ4GradeCase(modules);
+  course.subject = 'Bio';
+  course.enrollments[0].writtenExamSubjectQ4 = true;
+  written.correction = createSheet(suggestProfile(course, 'Q4'));
+  written.correction.tasks.push({ id: 'a', title: 'Aufgabe', max: 2 });
+  written.correction.rows.push({ ...createRow(studentId), points: { a: 2 }, comment: 'Sicher gelöst', language: 15 });
+  applyTransfer(state, previewTransfer(state, written.id, [studentId]), '2027-04-06T10:00:00.000Z');
+  modules.DomainModel.archiveCourse(state, course.id);
+  // The target has its own category IDs. Archived assessments retain the original IDs.
+  const merged = modules.ImportMerge.mergeImportedStateIntoCurrent(modules.DomainModel.createEmptyState(), state);
+  return JSON.parse(JSON.stringify(merged.state));
+}
+
+module.exports = { buildCourseState, addAssessment, setScore, buildQ4GradeCase, buildHistoricalArchive };
