@@ -4,10 +4,10 @@ Für die Weiterentwicklung mit dem aktuellen Stand von **main** beginnen. Der [A
 
 ## Anwendung nutzen
 
-Version **1.8.0 vom 10.12.2026** ergänzt Klausurkorrektur, Gutachtendruck und die Statistik in der Notentabelle.
-Das Anwendungspaket findest du auf der [Release-Seite für 1.8.0](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.8.0).
-Die [Release-Hinweise](docs/releases/1.8.0.md) erklären den Umstieg;
-der technische Prüfstand und die Grenzen stehen in der [Abnahme](docs/ABNAHME.md).
+Version **1.8.1 vom 13.12.2026** öffnet Gutachten direkt aus der Notentabelle und verbessert den Schutz deiner Daten beim Speichern und Importieren.
+Das Anwendungspaket findest du auf der [Release-Seite für 1.8.1](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.8.1).
+Die [Release-Hinweise](docs/releases/1.8.1.md) erklären den Umstieg.
+Den Prüfstand und die Grenzen findest du in der [Abnahme](docs/ABNAHME.md).
 
 Das vollständige Anwendungspaket in einen festen Ordner entpacken und
 `Notenverwaltung.html` im Browser öffnen. Für die Nutzung

@@ -1,5 +1,14 @@
 # Änderungen
 
+## 1.8.1 – 13.12.2026
+
+- Gutachten direkt aus der Notentabelle öffnen, den Korrekturfortschritt sehen und nach dem Schließen an derselben Stelle weiterarbeiten.
+- Ungültige Leistungsdaten vor dem Speichern abfangen. Betroffene ältere Bestände lassen sich unter bestimmten Voraussetzungen an einer verschlüsselten Kopie reparieren.
+- Bei der Reaktivierung eines Archivs und beim CSV-Import Änderungen an Halbjahreszuordnungen und der Q4-Klausurpflicht vorab prüfen.
+- Kurszuordnungen beim Gerätewechsel erhalten und die Jahresnote in Sek I auch bei ausschließlich in H1 bewerteten Leistungen in H2 ausgeben.
+
+[Patchnotes, Aktualisierung und Reparaturhinweise](docs/releases/1.8.1.md)
+
 ## 1.8.0 – 10.12.2026
 
 - Schriftliche Arbeiten aufgabenweise oder pro Person korrigieren, Noten gezielt übernehmen und Gutachten mit dem Schulprofil drucken.

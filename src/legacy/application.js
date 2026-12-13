@@ -66,9 +66,9 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
     // Sichtbare Programmversion. Unabhängig von state.version, das nur das Datenformat bezeichnet.
     const APP_RELEASE = Object.freeze({
-  version: "1.8.0",
-  dateIso: "2026-12-10",
-  dateLabel: "10.12.2026"
+  version: "1.8.1",
+  dateIso: "2026-12-13",
+  dateLabel: "13.12.2026"
     });
 
     // ------------------------------------------------------

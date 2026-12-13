@@ -1,8 +1,14 @@
 # Aktueller Arbeitsstand
 
+## 1.8.1 · 13. Dezember 2026
+
+Die [Änderungen in 1.8.1](docs/releases/1.8.1.md) umfassen den geführten Gutachtendialog und alle 14 Korrekturen zu Eingabe, Wertung, Zeiträumen, Import und Berichten. Die [Nachprüfung](docs/superpowers/reports/2026-12-13-review-korrekturen.md) dokumentiert 1.854 bestandene Tests am Entwicklungsstand `628f29b`. Die [Prüfgrenzen](docs/ABNAHME.md) gelten auch für die Erprobung auf Tablets und den Papierausdruck.
+
+Die Veröffentlichung läuft über `codex/release-1.8.1`. Der ursprüngliche Zweig `codex/review-korrekturen-2026-12-13` bleibt erhalten. CI, Tag und Download am endgültigen Commit gemäß [Freigabecheckliste](docs/quality/release-checklist.md) prüfen. Nach der Integration auf `main` weiterarbeiten.
+
 ## 1.8.0 · 10. Dezember 2026
 
-Nach der Integration auf main weiterarbeiten. [Änderungen](docs/releases/1.8.0.md), [Review und Gegenproben](docs/quality/2026-12-10-review.md) und [Prüfgrenzen](docs/ABNAHME.md) beschreiben diese Fassung. Die folgenden Übergaben sind historisch.
+[Änderungen](docs/releases/1.8.0.md), [Review und Gegenproben](docs/quality/2026-12-10-review.md) und [Prüfgrenzen](docs/ABNAHME.md) beschreiben diese frühere Fassung.
 
 ## Übergabe vom 9. Dezember 2026
 

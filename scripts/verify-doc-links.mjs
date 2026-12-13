@@ -12,6 +12,7 @@ export const DEFAULT_DOCS = Object.freeze([
   'docs/releases/1.3.0.md', 'docs/releases/1.4.0.md',
   'docs/releases/1.5.0.md', 'docs/releases/1.5.1.md', 'docs/releases/1.6.0.md',
   'docs/releases/1.7.0.md', 'docs/releases/1.7.1.md', 'docs/releases/1.7.2.md', 'docs/releases/1.7.3.md',
+  'docs/releases/1.8.1.md', 'docs/superpowers/reports/2026-12-13-review-korrekturen.md',
   'docs/releases/1.8.0.md', 'docs/quality/2026-12-10-review.md', 'docs/quality/password-recovery-verification.md',
   'docs/ui/concepts/README.md'
 ]);

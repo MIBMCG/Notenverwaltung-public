@@ -1,6 +1,6 @@
-# Weiterarbeit ab Version 1.8.0
+# Weiterarbeit ab Version 1.8.1
 
-Zuerst lokale Änderungen prüfen, dann den aktuellen Stand von main abrufen. [Arbeitsstand](../ARBEITSSTAND.md) und [Release-Hinweise](releases/1.8.0.md) haben Vorrang. Die folgende frühere Anleitung dokumentiert den Entwicklungsbranch vor der Freigabe.
+Zuerst lokale Änderungen prüfen, dann den aktuellen Stand von main abrufen. [Arbeitsstand](../ARBEITSSTAND.md) und [Release-Hinweise](releases/1.8.1.md) haben Vorrang. Die folgende frühere Anleitung dokumentiert den Entwicklungsbranch vor der Freigabe.
 
 # Auf dem Laptop weiterarbeiten · 10. Dezember 2026
 
