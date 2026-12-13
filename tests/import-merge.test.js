@@ -116,6 +116,69 @@ test('merge resolves a unique external student key and the original CSV remains 
   assert.throws(() => merge(incoming, base), /Schüler|Person/);
 });
 
+test('R07 – CSV von A nach B, Sicherung zurück nach A', () => {
+  const modules = loadModules();
+  const merge = loadImportMerge(modules);
+  const a = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
+  const b = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
+  b.course.importKey = a.course.id;
+  b.students[0].importKey = a.students[0].id;
+  const original = addAssessment(modules, a, { categoryId: a.categoryIds.written, title: 'Klausur' });
+  const exam = addAssessment(modules, b, { categoryId: b.categoryIds.written, title: 'Klausur' });
+  setScore(modules, original, a.students[0].id, '0');
+  setScore(modules, exam, b.students[0].id, '13');
+
+  const { state, summary } = merge(a.state, b.state);
+  assert.equal(summary.coursesAdded, 0);
+  assert.equal(state.courses.length, 1);
+  assert.equal(state.courses[0].id, a.course.id);
+  assert.equal(state.courses[0].importKey, null);
+  const returned = merge(b.state, state);
+  assert.equal(returned.summary.coursesAdded, 0);
+  assert.equal(returned.state.courses.length, 1);
+  assert.equal(returned.state.courses[0].id, b.course.id);
+  assert.equal(returned.state.courses[0].importKey, a.course.id);
+  for (const [merged, local] of [[state, a], [returned.state, b]]) {
+    assert.equal(merged.assessments.length, 2);
+    for (const [assessment, raw] of [[original, '0'], [exam, '13']]) {
+      const item = merged.assessments.find(entry => entry.id === assessment.id);
+      assert.equal(item.courseId, local.course.id);
+      assert.equal(item.scores[local.students[0].id].valueRaw, raw);
+    }
+  }
+});
+
+test('R07 – Kreuzvergleich von Kurs-ID und Importschlüssel bleibt auf Schuljahr, Schema und Archivstatus begrenzt', () => {
+  const modules = loadModules();
+  const merge = loadImportMerge(modules);
+  for (const difference of ['year', 'schema', 'archive']) {
+    const a = buildCourseState(modules, { studentCount: 0 });
+    const b = buildCourseState(modules, { studentCount: 0, schemaMode: difference === 'schema' ? 'uppersec' : 'grades' });
+    a.course.schoolYearStartYear = 2026;
+    b.course.schoolYearStartYear = difference === 'year' ? 2025 : 2026;
+    b.course.importKey = a.course.id;
+    if (difference === 'archive') modules.DomainModel.archiveCourse(a.state, a.course.id);
+    assert.equal(merge(a.state, b.state).state.courses.length, 2, difference);
+    assert.equal(merge(b.state, a.state).state.courses.length, 2, difference);
+  }
+});
+
+test('R07 – zwei Ansprüche auf dasselbe Ziel oder mehrere Treffer brechen die Übernahme unverändert ab', () => {
+  const modules = loadModules();
+  const merge = loadImportMerge(modules);
+  const local = modules.DomainModel.createEmptyState();
+  const incoming = modules.DomainModel.createEmptyState();
+  const course = (id, importKey) => modules.DomainModel.createCourse({ id, name: 'Bio', importKey });
+  local.courses.push(course('kurs-a', 'extern'));
+  incoming.courses.push(course('kurs-b', 'KURS-A'), course('kurs-c', 'extern'));
+  const localBefore = structuredClone(local);
+  const localAfter = structuredClone(localBefore);
+  assert.throws(() => merge(localAfter, incoming), /mehrere eingehende Kurse.*denselben Zielkurs/i);
+  assert.deepEqual(localAfter, localBefore);
+  assert.throws(() => merge(incoming, localAfter), /Kursidentität.*widersprüchlich/i);
+  assert.deepEqual(localAfter, localBefore);
+});
+
 test('C1: imported active Q4 courses keep their written role when category IDs are mapped', () => {
   const modules = loadModules();
   const base = modules.DomainModel.createEmptyState();

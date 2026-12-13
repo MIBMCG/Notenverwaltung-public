@@ -9871,35 +9871,41 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       }
       studentTargetIds.set(student.id, target2 ? target2.id : student.id);
     }
-    const norm = (value) => String(value || "").trim().toLowerCase();
-    const scopedImportKey = (state, course) => course && course.importKey ? norm(course.importKey) + "|" + courseImportScope(state, course) : "";
+    const scopedKey = (value, scope) => value.trim().toLowerCase() + "|" + scope;
     const baseCoursesById = new Map(base.courses.map((course) => [course.id, course]));
-    const baseCoursesByImportKey = /* @__PURE__ */ new Map();
+    const baseIdsByCsvId = /* @__PURE__ */ new Map();
+    const baseIdByImportKey = /* @__PURE__ */ new Map();
     for (const course of base.courses) {
-      const key = scopedImportKey(base, course);
-      if (key) baseCoursesByImportKey.set(key, course);
+      const scope = courseImportScope(base, course);
+      const key = scopedKey(course.id, scope);
+      if (!baseIdsByCsvId.has(key)) baseIdsByCsvId.set(key, []);
+      baseIdsByCsvId.get(key).push(course.id);
+      if (course.importKey) baseIdByImportKey.set(scopedKey(course.importKey, scope), course.id);
     }
     const courseTargetIds = /* @__PURE__ */ new Map();
-    const claimedBaseTargets = /* @__PURE__ */ new Map();
+    const claimedBaseTargets = /* @__PURE__ */ new Set();
     for (const course of incoming.courses) {
       const idTarget = baseCoursesById.get(course.id) || null;
       if (idTarget && courseYearScope(base, idTarget) !== courseYearScope(incoming, course)) {
         throw new Error("Die Kurs-ID " + course.id + " widerspricht dem strukturellen Kurskontext im vorhandenen Bestand.");
       }
-      const key = scopedImportKey(incoming, course);
-      const importKeyTarget = key ? baseCoursesByImportKey.get(key) || null : null;
-      if (idTarget && importKeyTarget && idTarget !== importKeyTarget) {
+      const scope = courseImportScope(incoming, course);
+      const key = course.importKey && scopedKey(course.importKey, scope);
+      const matches = new Set([
+        idTarget?.id,
+        baseIdByImportKey.get(scopedKey(course.id, scope)),
+        baseIdByImportKey.get(key),
+        ...baseIdsByCsvId.get(key) || []
+      ].filter(Boolean));
+      if (matches.size > 1) {
         throw new Error("Die Kursidentität " + course.id + " ist zwischen ID und externer Kurskennung widersprüchlich.");
       }
-      const target2 = idTarget || importKeyTarget;
-      if (target2) {
-        const previousClaim = claimedBaseTargets.get(target2.id);
-        if (previousClaim && previousClaim !== course.id) {
-          throw new Error("Mehrere eingehende Kurse beanspruchen denselben Zielkurs " + target2.id + ".");
-        }
-        claimedBaseTargets.set(target2.id, course.id);
+      const [targetId] = matches;
+      if (claimedBaseTargets.has(targetId)) {
+        throw new Error("Mehrere eingehende Kurse beanspruchen denselben Zielkurs " + targetId + ".");
       }
-      courseTargetIds.set(course.id, target2 ? target2.id : course.id);
+      if (targetId) claimedBaseTargets.add(targetId);
+      courseTargetIds.set(course.id, targetId || course.id);
     }
     const baseAssessmentsById = new Map(base.assessments.map((assessment) => [assessment.id, assessment]));
     for (const assessment of incoming.assessments) {
@@ -16088,7 +16094,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
           if (course.importKey && norm(course.importKey) !== norm(target2.importKey || "")) {
             summary.archiveConflicts++;
           }
-        } else if (!target2.importKey && course.importKey && (!importKeyOwner || importKeyOwner === target2)) {
+        } else if (!target2.importKey && course.importKey && course.importKey !== target2.id && (!importKeyOwner || importKeyOwner === target2)) {
           target2.importKey = course.importKey;
           coursesByImportKey.set(incomingImportKey, target2);
         }

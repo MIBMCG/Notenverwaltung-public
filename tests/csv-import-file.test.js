@@ -179,6 +179,37 @@ test('B1: a transferred CSV and the original roster update the same people in an
   assert.deepEqual(after.courses.map(course => course.enrollments), before.courses.map(course => course.enrollments));
 });
 
+test('R07 – CSV von A nach B, Sicherung zurück nach A', async () => {
+  const modules = loadModules();
+  const ctx = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
+  ctx.course.upperSecContext = { courseType: 'basic', qualificationYear: 'q3-q4' };
+  const a = await harness(ctx.state);
+  findByAttribute(a.app.root, 'id', 'transfer-course-select').value = '__all__';
+  await a.button('CSV für Import exportieren').dispatch('click');
+  const file = { name: 'transfer.csv', text: await a.csvBlobs[0].text() };
+  const b = await harness();
+  await b.select(file);
+  const backup = await b.state();
+  assert.equal(backup.courses[0].importKey, ctx.course.id);
+  assert.notEqual(backup.courses[0].id, ctx.course.id);
+  const exam = backup.assessments[0];
+  setScore(modules, exam, backup.courses[0].enrollments[0].studentId, '13');
+  const { state, summary } = modules.ImportMerge.mergeImportedStateIntoCurrent(await a.state(), backup);
+  assert.equal(summary.coursesAdded, 0);
+  assert.equal(state.courses.length, 1);
+  const imported = state.assessments.find(item => item.id === exam.id);
+  assert.equal(imported.courseId, ctx.course.id);
+  assert.equal(imported.scores[ctx.students[0].id].valueRaw, '13');
+
+  const replay = await harness(state);
+  await replay.select(file);
+  assert.equal(replay.saves(), 1, replay.alerts.join('\n'));
+  const after = await replay.state();
+  assert.equal(after.courses.length, 1);
+  assert.equal(after.courses[0].enrollments.length, 1);
+  assert.equal(after.courses[0].enrollments[0].studentId, ctx.students[0].id);
+});
+
 test('B3: reimported CSV course cannot overwrite an archive identity by archiving, rollover or restoration', async () => {
   const h = await harness();
   const { app } = h;

@@ -342,39 +342,44 @@ export function validateMergeIdentityPreflight(base, incoming) {
     studentTargetIds.set(student.id, target ? target.id : student.id);
   }
 
-  const norm = value => String(value || '').trim().toLowerCase();
-  const scopedImportKey = (state, course) => course && course.importKey
-    ? norm(course.importKey) + '|' + courseImportScope(state, course)
-    : '';
-
+  // Internal IDs match exactly. Once an ID passes through CSV it becomes a
+  // case-insensitive import key, so keep every matching ID within its scope.
+  const scopedKey = (value, scope) => value.trim().toLowerCase() + '|' + scope;
   const baseCoursesById = new Map(base.courses.map(course => [course.id, course]));
-  const baseCoursesByImportKey = new Map();
+  const baseIdsByCsvId = new Map();
+  const baseIdByImportKey = new Map();
   for (const course of base.courses) {
-    const key = scopedImportKey(base, course);
-    if (key) baseCoursesByImportKey.set(key, course);
+    const scope = courseImportScope(base, course);
+    const key = scopedKey(course.id, scope);
+    if (!baseIdsByCsvId.has(key)) baseIdsByCsvId.set(key, []);
+    baseIdsByCsvId.get(key).push(course.id);
+    if (course.importKey) baseIdByImportKey.set(scopedKey(course.importKey, scope), course.id);
   }
 
   const courseTargetIds = new Map();
-  const claimedBaseTargets = new Map();
+  const claimedBaseTargets = new Set();
   for (const course of incoming.courses) {
     const idTarget = baseCoursesById.get(course.id) || null;
     if (idTarget && courseYearScope(base, idTarget) !== courseYearScope(incoming, course)) {
       throw new Error('Die Kurs-ID ' + course.id + ' widerspricht dem strukturellen Kurskontext im vorhandenen Bestand.');
     }
-    const key = scopedImportKey(incoming, course);
-    const importKeyTarget = key ? (baseCoursesByImportKey.get(key) || null) : null;
-    if (idTarget && importKeyTarget && idTarget !== importKeyTarget) {
+    const scope = courseImportScope(incoming, course);
+    const key = course.importKey && scopedKey(course.importKey, scope);
+    const matches = new Set([
+      idTarget?.id,
+      baseIdByImportKey.get(scopedKey(course.id, scope)),
+      baseIdByImportKey.get(key),
+      ...(baseIdsByCsvId.get(key) || [])
+    ].filter(Boolean));
+    if (matches.size > 1) {
       throw new Error('Die Kursidentität ' + course.id + ' ist zwischen ID und externer Kurskennung widersprüchlich.');
     }
-    const target = idTarget || importKeyTarget;
-    if (target) {
-      const previousClaim = claimedBaseTargets.get(target.id);
-      if (previousClaim && previousClaim !== course.id) {
-        throw new Error('Mehrere eingehende Kurse beanspruchen denselben Zielkurs ' + target.id + '.');
-      }
-      claimedBaseTargets.set(target.id, course.id);
+    const [targetId] = matches;
+    if (claimedBaseTargets.has(targetId)) {
+      throw new Error('Mehrere eingehende Kurse beanspruchen denselben Zielkurs ' + targetId + '.');
     }
-    courseTargetIds.set(course.id, target ? target.id : course.id);
+    if (targetId) claimedBaseTargets.add(targetId);
+    courseTargetIds.set(course.id, targetId || course.id);
   }
 
   const baseAssessmentsById = new Map(base.assessments.map(assessment => [assessment.id, assessment]));
