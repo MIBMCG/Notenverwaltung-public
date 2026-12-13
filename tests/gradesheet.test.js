@@ -1445,6 +1445,138 @@ async function saveAssessmentEdit(dialog) {
   await save.dispatch('click');
 }
 
+for (const profile of ['V1', 'V2']) {
+  test('R01 – Datum und Neustart: Anlegen und Bearbeiten mit ' + profile, async () => {
+    const dateImpl = fixedDateClass('2026-11-18');
+    const storage = localStorageStub();
+    const writer = loadModules({ storage, dateImpl });
+    await writer.sessionReady;
+    const ctx = buildCourseState(writer, { schemaMode: 'uppersec', studentCount: 1 });
+    configureQ1Q2Course(writer, ctx.course);
+    // Öffnen soll keinen zusätzlichen Schreibvorgang für „Fortsetzen“ auslösen.
+    ctx.state.lastGradesheetCourseId = ctx.course.id;
+    const password = 'Synthetisches-Testpasswort-2026';
+    if (profile === 'V1') await writer.Storage.enableEncryption(password, ctx.state);
+    else {
+      const enrollment = await writer.Storage.prepareRecoveryEnrollment({ password, state: ctx.state });
+      await writer.Storage.confirmPreparedProtection(enrollment.token, enrollment.recoveryCode);
+      await writer.Storage.commitPreparedProtection(enrollment.token);
+    }
+    await writer.Storage.lockSession();
+    async function start() {
+      const app = await loadDashboardUi({ dateImpl, storage, lockManager: writer.lockManager, useExistingStorage: true });
+      await app.UiShell.init('app');
+      await openGradesheetCourse(app, ctx.course.id);
+      await app.Storage.flushPendingWrites();
+      return app;
+    }
+    const app = await start();
+    async function rejectInvalidDates(controls, submit) {
+      const original = storage.getItem('notenverwaltung_v1_state_enc');
+      const title = controls.title.value;
+      for (const [value, term] of [['0207-03-11', 'auto'], ['1000-03-11', '2026-H1'], ['', 'auto']]) {
+        controls.date.value = value;
+        controls.date.validity = { badInput: !value };
+        controls.term.value = term;
+        await controls.date.dispatch('change');
+        await submit();
+        assert.ok(storage.getItem('notenverwaltung_v1_state_enc') === original, 'Fehler darf nicht schreiben');
+        assert.equal(app.document.getElementById(controls.date.id), controls.date);
+        assert.equal(controls.title.value, title);
+        assert.equal(controls.date.value, value);
+        assert.equal(controls.term.value, term);
+        assert.equal(controls.date.getAttribute('aria-invalid'), 'true');
+        const hint = app.document.getElementById(controls.date.getAttribute('aria-describedby'));
+        assert.match(hint.textContent, /Datum.*Schuljahr/i);
+        assert.ok(controls.term.children.every(option => option.value === 'auto' || /^\d{4}-H[12]$/.test(option.value)));
+      }
+      controls.date.validity = { badInput: false };
+      controls.date.value = '2027-03-11';
+      await controls.date.dispatch('change');
+      assert.equal(controls.date.getAttribute('aria-invalid'), 'false');
+      controls.term.value = '206-H2';
+      await submit();
+      assert.ok(storage.getItem('notenverwaltung_v1_state_enc') === original, 'Ungültiges Ziel darf nicht schreiben');
+      assert.equal(controls.term.getAttribute('aria-invalid'), 'true');
+      assert.equal(app.document.activeElement, controls.term);
+      assert.equal(controls.title.value, title);
+      controls.term.value = 'auto';
+    }
+
+    const create = findAssessmentCreationControls(app.root);
+    create.category.value = ctx.categoryIds.written;
+    create.title.value = 'März';
+    await rejectInvalidDates(create, () => create.add.dispatch('click'));
+    await create.add.dispatch('click');
+    const created = (await app.Storage.loadCurrentSessionState()).assessments[0];
+    assert.deepEqual([created.date, created.term, created.termAssignment], ['2027-03-11', '2026-H2', 'auto']);
+
+    const dialog = await openAssessmentEditDialog(app, 'März');
+    const edit = {
+      title: app.document.getElementById('gradesheet-edit-title'),
+      date: app.document.getElementById('gradesheet-edit-date'),
+      term: app.document.getElementById('gradesheet-edit-term')
+    };
+    edit.title.value = 'Manuell';
+    await rejectInvalidDates(edit, () => saveAssessmentEdit(dialog));
+    edit.term.value = '2026-H1';
+    await saveAssessmentEdit(dialog);
+    const undated = findAssessmentCreationControls(app.root);
+    undated.category.value = ctx.categoryIds.written;
+    undated.title.value = 'Ohne Datum';
+    await undated.add.dispatch('click');
+    await app.Storage.lockSession();
+
+    const restarted = await start();
+    const saved = await restarted.Storage.loadCurrentSessionState();
+    assert.deepEqual(Array.from(saved.assessments, item => [item.title, item.date, item.term, item.termAssignment]), [
+      ['Manuell', '2027-03-11', '2026-H1', 'manual'],
+      ['Ohne Datum', null, '2026-H1', 'auto']
+    ]);
+    await restarted.Storage.lockSession();
+  });
+}
+
+test('R01 – Datum und Neustart: manueller Eintrag prüft das Datum mit den Stichtagen des aktuellen Kandidaten', async () => {
+  let writes = 0;
+  const { modules, document, render } = loadGradesheetRenderer({ persistState() { writes++; } });
+  const ctx = buildCourseState(modules);
+  const period = ctx.state.settings.halfYearSettings.seckI;
+  period.schoolYearStartMonth = 8;
+  period.schoolYearStartDay = 1;
+  Object.assign(modules.sandbox, { state: ctx.state, currentCourseId: ctx.course.id });
+  const container = document.createElement('main');
+  render(container);
+  const controls = findAssessmentCreationControls(container);
+  controls.title.value = 'Entwurf';
+  controls.category.value = ctx.categoryIds.written;
+  controls.date.value = '1000-08-11';
+  await controls.date.dispatch('change');
+  assert.ok(controls.term.children.some(option => option.value === '1000-H1'));
+  controls.term.value = '2025-H2';
+  const pending = controls.add.dispatch('click');
+  period.schoolYearStartMonth = 9;
+  await pending;
+  assert.equal(writes, 0);
+  assert.equal(controls.date.attributes.get('aria-invalid'), 'true');
+});
+
+test('R01 – Datum und Neustart: ungültige Zielsemester fehlen in den Vorschlägen beider Formulare', async () => {
+  const { modules, document, render } = loadGradesheetRenderer();
+  const ctx = buildCourseState(modules);
+  const current = addAssessment(modules, ctx, { categoryId: ctx.categoryIds.written, term: '2025-H2' });
+  addAssessment(modules, ctx, { categoryId: ctx.categoryIds.written, term: '206-H2' });
+  Object.assign(modules.sandbox, { state: ctx.state, currentCourseId: ctx.course.id });
+  const container = document.createElement('main');
+  document.body.appendChild(container);
+  render(container);
+  await collectElements(container, el => el.dataset?.editAssessmentId === current.id)[0].dispatch('click');
+  for (const id of ['gradesheet-new-term', 'gradesheet-edit-term']) {
+    const select = collectElements(document.body, el => el.id === id)[0];
+    assert.equal(select.children.some(option => option.value === '206-H2'), false, id);
+  }
+});
+
 test('A2: reine Titeländerung bewahrt die Zuordnung einer undatierten Leistung zum nächsten Halbjahr', async () => {
   const { app, assessmentId } = await createUndatedUpperSecAssessment();
   // The editor permits the current and upcoming terms. Open it with Q1 upcoming.

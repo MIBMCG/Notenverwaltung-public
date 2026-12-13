@@ -248,6 +248,8 @@ Browserdaten nicht. Für den Datenumzug ist die verschlüsselte Backup-Datei nö
 
 ## Notentabelle und Klausurkorrektur
 
+Wenn beim Anlegen oder Bearbeiten einer Leistung ein Hinweis zum Schuljahr erscheint, prüfe die Jahreszahl im Feld **Datum**. Das gilt auch bei manueller Halbjahreswahl. Korrigiere das Datum oder leere das Feld vollständig. Dein Entwurf bleibt dafür geöffnet. Bei automatischer Zuordnung ohne Datum gilt für eine neue Leistung das aktuelle Halbjahr, für eine bestehende das zuletzt gespeicherte.
+
 Klicke auf den Titel einer Leistung, um die Verteilung und offene Bewertungen zu sehen. Bei manueller Sortierung kannst du eine Spalte am Kopf verschieben. Ein leeres Notenfeld bleibt offen. Gültige 0 Punkte zählen mit.
 
 1. Wähle bei einer schriftlichen Leistung **Gutachten** am Spaltenkopf oder in der Leistungsliste. Unter **Einrichten** erfasst du Aufgaben und erreichbare Punkte. Prüfe Schlüssel und Sprachanteil und bestätige die Einrichtung.

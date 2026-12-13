@@ -842,6 +842,8 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
         if (!_sessionPassword) {
           throw new Error('Kein Sitzungspasswort vorhanden. Es wurde nichts gespeichert.');
         }
+        // Die Migration prüft eine eigene Kopie. Nur den ursprünglichen JSON-Text verschlüsseln.
+        _parseStoredState(json);
         const password = _sessionPassword;
         const encrypted = await _encryptLocalJson(json, password, expectedGeneration);
         _writeStorageTransaction([
@@ -870,6 +872,7 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
             error.code = 'STORAGE_SESSION_NOT_INITIALIZED';
             throw error;
           }
+          _parseStoredState(json);
           const salt = crypto.getRandomValues(new Uint8Array(16));
           const saltB64 = _bufToBase64(salt.buffer);
           const key = await _guardAsync(_deriveKey(password, salt.buffer), expectedGeneration);

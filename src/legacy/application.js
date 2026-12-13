@@ -7,6 +7,7 @@ import { createGradingLogic } from '../domain/grading-logic.js';
 import { createInitialState } from '../domain/initial-state.js';
 import { createInitialAssessmentsForCourse } from '../domain/initial-assessments.js';
 import { getSettingsForCourse } from '../domain/course-settings.js';
+import { isCanonicalTerm } from '../domain/assessments.js';
 import { parseAssessmentDateValue, resolveAssessmentTermFromDateValue } from '../domain/terms.js';
 import {
   parseCalendarDate,
@@ -8604,6 +8605,54 @@ ${buildPrintHeaderCss()}
           // Zwischenspeicher für erlaubte Halbjahre in Add/Edit-Dialogen (wird nach Term-Ermittlung befüllt)
           let allowedTerms = [];
 
+          function resolveCandidateAssessmentTerm(input, choices, candidateCourse, candidate, existing = null) {
+            const date = input.date ? parseHalfYearDateValue(input.date) : null;
+            const dateTerm = date ? resolveGradesheetTermFromDateValue(date, candidateCourse, candidate) : null;
+            if (input.incompleteDate || (input.date && !isCanonicalTerm(dateTerm))) {
+              throw Object.assign(new Error('Bitte das Datum prüfen. Das Schuljahr muss mit einer vierstelligen Jahreszahl beginnen. Alternativ das Datum ganz leeren.'), {
+                assessmentField: 'date'
+              });
+            }
+            let term = input.selectedTerm;
+            if (input.automaticAssignment) {
+              // Ohne neues Datum bleibt die gespeicherte Zuordnung auch nach Stichtagsänderungen erhalten.
+              const keepExisting = existing && (!input.date ||
+                (existing.termAssignment === 'auto' && existing.date === input.date && existing.term));
+              term = keepExisting ? existing.term :
+                dateTerm || resolveGradesheetTermFromDateValue(new Date(), candidateCourse, candidate);
+            }
+            if (!isCanonicalTerm(term) || (!input.automaticAssignment && !choices.includes(term))) {
+              throw Object.assign(new Error('Bitte ein gültiges Halbjahr auswählen.'), { assessmentField: 'term' });
+            }
+            return term;
+          }
+
+          function bindAssessmentFeedback(dateInput, termSelect, status) {
+            status.id = dateInput.id + '-status';
+            const fields = { date: dateInput, term: termSelect };
+            for (const field of Object.values(fields)) {
+              field.setAttribute('aria-describedby', status.id);
+              field.addEventListener('input', clearFieldError);
+              field.addEventListener('change', clearFieldError);
+            }
+            let invalidField = null;
+            function clearFieldError(event) {
+              if (!invalidField || invalidField !== event.target) return;
+              invalidField.setAttribute('aria-invalid', 'false');
+              status.textContent = '';
+              invalidField = null;
+            }
+            return function (error) {
+              if (invalidField) invalidField.setAttribute('aria-invalid', 'false');
+              invalidField = fields[error?.assessmentField];
+              status.textContent = error ? 'Die Leistung wurde nicht gespeichert. Bitte prüfen und erneut versuchen. ' + error.message : '';
+              if (invalidField) {
+                invalidField.setAttribute('aria-invalid', 'true');
+                invalidField.focus();
+              }
+            };
+          }
+
           function editAssessment(assessment, triggerButton) {
             assessment = DomainModel.findAssessmentById(state, assessment.id);
             if (!isAssessmentInManagementScope(assessment)) return;
@@ -8763,7 +8812,7 @@ ${buildPrintHeaderCss()}
             if (currentTermLocal) allPossibleTerms.add(currentTermLocal);
             if (nextTermLocal) allPossibleTerms.add(nextTermLocal);
 
-            const termsArray = Array.from(allPossibleTerms).sort((a, b) => {
+            const termsArray = Array.from(allPossibleTerms).filter(isCanonicalTerm).sort((a, b) => {
               const aNum = parseInt(a.split('-')[0]) * 10 + (a.endsWith('H1') ? 1 : 2);
               const bNum = parseInt(b.split('-')[0]) * 10 + (b.endsWith('H1') ? 1 : 2);
               return aNum - bNum;
@@ -8849,6 +8898,7 @@ ${buildPrintHeaderCss()}
             saveStatus.setAttribute('role', 'alert');
             saveStatus.className = 'text-muted';
             saveStatus.style.marginTop = '0.6rem';
+            const showSaveError = bindAssessmentFeedback(dateInput, termSelect, saveStatus);
             saveBtn.addEventListener("click", async function() {
               if (saveBtn.disabled) return;
               const newTitle = titleInput.value.trim();
@@ -8869,13 +8919,8 @@ ${buildPrintHeaderCss()}
                 }
               }
 
-              // Term-Auswahl validieren (kein Freitext)
               const selTerm = termSelect.value ? String(termSelect.value).trim() : '';
               const automaticAssignment = selTerm === 'auto';
-              if (!automaticAssignment && (!selTerm || termsArray.indexOf(selTerm) === -1)) {
-                window.alert('Bitte eine gültige Vorauswahl wählen.');
-                return;
-              }
               const newWeight = parseFloat(weightInput.value.replace(",", "."));
               if (!Number.isFinite(newWeight) || newWeight < 0) {
                 window.alert("Das Gewicht muss eine Zahl größer oder gleich 0 sein.");
@@ -8888,6 +8933,7 @@ ${buildPrintHeaderCss()}
                 subcategoryId: newSubcatId,
                 title: newTitle,
                 date: dateInput.value || null,
+                incompleteDate: dateInput.validity?.badInput,
                 selectedTerm: selTerm,
                 automaticAssignment: automaticAssignment,
                 weight: newWeight,
@@ -8895,7 +8941,7 @@ ${buildPrintHeaderCss()}
               };
               saveBtn.disabled = true;
               cancelBtn.disabled = true;
-              saveStatus.textContent = '';
+              showSaveError();
               try {
                 await commitStateChange(function (candidate) {
                   const candidateAssessment = requireManagedAssessment(candidate, assessmentId);
@@ -8908,15 +8954,7 @@ ${buildPrintHeaderCss()}
                       !candidateCategory.subcategories.some(function (item) { return item.id === input.subcategoryId; })) {
                     throw new Error('Die ausgewählte Unterkategorie ist nicht mehr verfügbar.');
                   }
-                  let candidateTerm = input.selectedTerm;
-                  if (input.automaticAssignment) {
-                    const changed = candidateAssessment.termAssignment !== 'auto' ||
-                      candidateAssessment.date !== input.date || !candidateAssessment.term;
-                    candidateTerm = input.date && changed
-                      ? GradingLogic.resolveAssessmentTermFromDateValue(parseHalfYearDateValue(input.date), candidateCourse, candidate.settings)
-                      : candidateAssessment.term;
-                  }
-                  if (!candidateTerm) throw new Error('Das Halbjahr konnte nicht bestimmt werden.');
+                  const candidateTerm = resolveCandidateAssessmentTerm(input, termsArray, candidateCourse, candidate, candidateAssessment);
                   candidateAssessment.categoryId = input.categoryId;
                   candidateAssessment.subcategoryId = input.subcategoryId;
                   candidateAssessment.title = input.title;
@@ -8934,7 +8972,7 @@ ${buildPrintHeaderCss()}
                 if (replacement && management) management.open = true;
                 closeDialog(replacement || management?.querySelector('summary'));
               } catch (error) {
-                saveStatus.textContent = 'Die Leistung wurde nicht gespeichert. Bitte prüfen und erneut versuchen. ' + error.message;
+                showSaveError(error);
               } finally {
                 saveBtn.disabled = false;
                 cancelBtn.disabled = false;
@@ -9113,11 +9151,10 @@ ${buildPrintHeaderCss()}
 
           function buildAllowedTerms(curr, prev, next, assessmentsList) {
             const set = new Set();
-            const add = (t) => { if (t) set.add(t); };
+            const add = (t) => { if (isCanonicalTerm(t)) set.add(t); };
             add(curr); add(prev); add(next);
             (assessmentsList || []).forEach(a => {
-              const t = getTermValue(a, null);
-              if (t) set.add(t);
+              add(getTermValue(a, null));
             });
             if (set.size === 0) {
               add(deriveTermFromDateValue(new Date(), course));
@@ -9762,7 +9799,7 @@ ${buildPrintHeaderCss()}
           const termOpts = (allowedTerms && allowedTerms.length ? allowedTerms.slice() : []);
           if (termOpts.length === 0) {
             const fallbackTerm = deriveTermFromDateValue(new Date(), course);
-            if (fallbackTerm) termOpts.push(fallbackTerm);
+            if (isCanonicalTerm(fallbackTerm)) termOpts.push(fallbackTerm);
           }
 
           function updateTermOptions() {
@@ -9771,7 +9808,7 @@ ${buildPrintHeaderCss()}
             if (dateInput.value) {
               const calculatedDate = parseHalfYearDateValue(dateInput.value);
               const calculatedTerm = calculatedDate ? deriveTermFromDateValue(calculatedDate, course) : null;
-              if (calculatedTerm) {
+              if (isCanonicalTerm(calculatedTerm)) {
                 // Füge den berechneten Term zu den Optionen hinzu, falls nicht vorhanden
                 if (!termOpts.includes(calculatedTerm)) {
                   termOpts.push(calculatedTerm);
@@ -9849,6 +9886,7 @@ ${buildPrintHeaderCss()}
           const addStatus = document.createElement('div');
           addStatus.setAttribute('role', 'alert');
           addStatus.className = 'text-muted';
+          const showAddError = bindAssessmentFeedback(dateInput, termSelect, addStatus);
 
           addBtn.addEventListener("click", async function () {
             if (addBtn.disabled) return;
@@ -9885,36 +9923,20 @@ ${buildPrintHeaderCss()}
               return;
             }
 
-            if (!selTerm) {
-              window.alert('Bitte ein Halbjahr auswählen.');
-              return;
-            }
-            if (!automaticAssignment && termOpts.indexOf(selTerm) === -1) {
-              window.alert('Bitte eine gültige Halbjahresauswahl verwenden.');
-              return;
-            }
-            const assignmentDate = dateInput.value ? parseHalfYearDateValue(dateInput.value) : new Date();
-            const resolvedTerm = automaticAssignment
-              ? deriveTermFromDateValue(assignmentDate, course)
-              : selTerm;
-            if (!resolvedTerm) {
-              window.alert('Das Halbjahr konnte nicht automatisch bestimmt werden.');
-              return;
-            }
-
             const courseId = course.id;
             const input = {
               categoryId: catId,
               subcategoryId: subcatId,
               title: label,
               date: dateInput.value || null,
+              incompleteDate: dateInput.validity?.badInput,
               selectedTerm: selTerm,
               automaticAssignment: automaticAssignment,
               weight: weightVal,
               visible: visibleCheckbox.checked
             };
             addBtn.disabled = true;
-            addStatus.textContent = '';
+            showAddError();
             try {
               await commitStateChange(function (candidate) {
                 const candidateCourse = requireActiveCourse(candidate, courseId);
@@ -9926,11 +9948,7 @@ ${buildPrintHeaderCss()}
                     !candidateCategory.subcategories.some(function (item) { return item.id === input.subcategoryId; })) {
                   throw new Error('Die ausgewählte Unterkategorie ist nicht mehr verfügbar.');
                 }
-                const candidateDate = input.date ? parseHalfYearDateValue(input.date) : new Date();
-                const candidateTerm = input.automaticAssignment
-                  ? GradingLogic.resolveAssessmentTermFromDateValue(candidateDate, candidateCourse, candidate.settings)
-                  : input.selectedTerm;
-                if (!candidateTerm) throw new Error('Das Halbjahr konnte nicht bestimmt werden.');
+                const candidateTerm = resolveCandidateAssessmentTerm(input, termOpts, candidateCourse, candidate);
                 const created = DomainModel.createAssessment({
                   courseId: candidateCourse.id,
                   categoryId: input.categoryId,
@@ -9954,7 +9972,7 @@ ${buildPrintHeaderCss()}
               if (dateInput.value) updateTermOptions();
               render();
             } catch (error) {
-              addStatus.textContent = 'Die Leistung wurde nicht gespeichert. Bitte prüfen und erneut versuchen. ' + error.message;
+              showAddError(error);
             } finally {
               addBtn.disabled = false;
             }

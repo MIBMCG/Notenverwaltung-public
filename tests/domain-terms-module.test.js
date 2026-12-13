@@ -43,6 +43,27 @@ function summarizeScope(scope) {
   };
 }
 
+for (const date of ['0207-03-11', '1000-03-11', '2027-03-11']) {
+  test('R01 – Datum und Neustart: darstellbares Schuljahr für ' + date, () => {
+    const { terms } = loadTermsAt();
+    for (const schemaMode of ['grades', 'uppersec']) {
+      const term = terms.resolveAssessmentTermFromDateValue(terms.parseAssessmentDateValue(date), { schemaMode }, {});
+      if (date === '2027-03-11') assert.equal(term, '2026-H2');
+      else assert.equal(term, null);
+    }
+  });
+}
+
+test('R01 – Datum und Neustart: ein neuer Schuljahresbeginn darf kein ungültiges Ziel vorschlagen', () => {
+  const { terms } = loadTermsAt();
+  const settings = { halfYearSettings: { seckI: { schoolYearStartMonth: 8, schoolYearStartDay: 1 } } };
+  const state = {
+    settings, courses: [{ id: 'a', schemaMode: 'grades' }],
+    assessments: [{ courseId: 'a', term: '1000-H1', date: '1000-08-11', termAssignment: 'auto' }]
+  };
+  assert.throws(() => terms.previewPeriodChanges(state, {}), /Schuljahr/);
+});
+
 test('date resolver preserves local boundary times, leap years, and invalid-date handling', () => {
   const { FixedDate, legacy, terms } = loadTermsAt();
   const settings = {};

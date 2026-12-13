@@ -15,4 +15,16 @@ async function openStorageSession(options = {}) {
   sessions.set(storage, modules);
   return modules;
 }
-module.exports = { openStorageSession };
+
+// Beschädigte Altbestände für Lesetests direkt anlegen. Die echte Einrichtung weist sie ab.
+async function createLocalEncryptedFixture(modules, storage, json, password) {
+  const portable = await modules.Storage._encryptJsonWithSalt(json, password);
+  const [saltB64, ivB64, cipherB64] = portable.split(':');
+  const payload = `${ivB64}:${cipherB64}`;
+  storage.setItem('notenverwaltung_v1_salt', saltB64);
+  storage.setItem('notenverwaltung_v1_encrypted', '1');
+  storage.setItem('notenverwaltung_v1_state_enc', payload);
+  return payload;
+}
+
+module.exports = { openStorageSession, createLocalEncryptedFixture };

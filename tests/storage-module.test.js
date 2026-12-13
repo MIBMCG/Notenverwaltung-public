@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { bundleEsmGraph, loadEsmGraph } = require('./harness/load-esm-graph.js');
 const { loadModules, localStorageStub } = require('./harness/load.js');
-const { openStorageSession } = require('./harness/storage-session');
+const { openStorageSession, createLocalEncryptedFixture } = require('./harness/storage-session');
 const { buildCourseState } = require('./harness/fixtures.js');
 
 const { createLockManagerStub } = require('./harness/shared-session');
@@ -199,7 +199,7 @@ test('R02: encrypted local load rejects malformed archive snapshots without any 
     await t.test(`snapshot ${JSON.stringify(snapshot)}`, async () => {
       const storage = localStorageStub();
       const { writer, state, course } = await buildEncryptedArchiveFixture(storage, snapshot, 151 + index);
-      await writer.Storage.enableEncryption(LOCAL_PASSWORD, state);
+      await createLocalEncryptedFixture(writer, storage, JSON.stringify(state), LOCAL_PASSWORD);
       const originalPayload = storage.getItem(STORAGE_KEY_ENC_PAYLOAD);
       const originalSalt = storage.getItem(STORAGE_KEY_SALT);
       let writes = 0;
@@ -265,11 +265,7 @@ test('R19: encrypted local load rejects unknown dated, undated, and archived ter
       if (fixture.archived) writer.DomainModel.archiveCourse(state, course.id, 'manual', {});
       assessment.term = '2025-H3';
 
-      const portable = await writer.Storage._encryptJsonWithSalt(JSON.stringify(state), LOCAL_PASSWORD);
-      const [salt, iv, cipher] = portable.split(':');
-      storage.setItem(STORAGE_KEY_SALT, salt);
-      storage.setItem(STORAGE_KEY_ENC_PAYLOAD, `${iv}:${cipher}`);
-      storage.setItem('notenverwaltung_v1_encrypted', '1');
+      await createLocalEncryptedFixture(writer, storage, JSON.stringify(state), LOCAL_PASSWORD);
       const originalPayload = storage.getItem(STORAGE_KEY_ENC_PAYLOAD);
       const originalSalt = storage.getItem(STORAGE_KEY_SALT);
       let writes = 0;

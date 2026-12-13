@@ -444,6 +444,10 @@ Beispiele:
 
 Fuer Sek II koennen die Halbjahre in der UI als Q-Phasen dargestellt werden, die interne Speicherung bleibt jedoch im H-Format.
 
+Beim Anlegen und Bearbeiten einer Leistung muss das Datum zu einem Schuljahr mit vierstelligem Anfangsjahr gehören. Bei einem Schuljahresbeginn im August fällt der 11.03.1000 beispielsweise ins Jahr 999/1000. Die Anwendung weist ein solches Datum auch bei manueller Halbjahreswahl zurück. Der Entwurf bleibt zur Korrektur geöffnet. Die Prüfung verwendet die beim Speichern wirksamen Stichtage.
+
+Vor der Einrichtung und vor jedem Speichern prüft V1 eine separate Kopie des JSON-Texts wie beim Neustart. Erst nach erfolgreicher Prüfung verschlüsselt die Anwendung den ursprünglichen Text. V2 behält seine weitergehende Inhaltsprüfung. Bei einem Fehler bleibt der bisherige Bestand unverändert.
+
 Jede Leistung speichert die Herkunft ihrer Halbjahreszuordnung. Bei `termAssignment: "auto"` bestimmen das Leistungsdatum und die wirksamen Stichtage das Halbjahr. Bleibt das Datum beim Anlegen leer, speichert die Anwendung das dann aktuelle Halbjahr. Dieses bleibt beim Öffnen, bei einer Titeländerung und bei geänderten Stichtagen erhalten. Wird später ein Datum eingetragen, berechnet die Anwendung das Halbjahr anhand dieses Datums. Wird das Datum wieder entfernt, gilt das zuletzt gespeicherte Halbjahr. `termAssignment: "manual"` bezeichnet eine ausdrückliche Auswahl im Editor. Sie bleibt bei Neustart und Stichtagsänderungen erhalten. Archivierte Kurse behalten ihre gespeicherten Zuordnungen unabhängig von der Herkunft.
 
 Vorhandene kanonische Halbjahre ohne Herkunftsmerkmal werden bei der Migration vorsichtig als `manual` uebernommen, weil ihre fruehere Entstehung nicht sicher feststellbar ist. Fehlt das Halbjahr, darf es nach den bestehenden Regeln abgeleitet und als `auto` markiert werden. Eindeutig korrigierbare Altwerte werden getrimmt und grossgeschrieben, zum Beispiel ` 2025-h2 ` zu `2025-H2`. Unbekannte Werte wie `2025-H3` gelten als Integritaetsfehler; die Anwendung loescht sie nicht und ordnet sie keinem vermuteten Halbjahr zu.
