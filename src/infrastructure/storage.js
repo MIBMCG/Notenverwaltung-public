@@ -969,14 +969,15 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
         error.code = code;
         return error;
       }
-      function _parseRecoveryState(json, legacyArchiveFile = false) {
+      function _parseRecoveryState(json, { legacyArchiveFile = false, fromBackup = false } = {}) {
         try {
           const parsed = JSON.parse(json);
           const raw = legacyArchiveFile ? prepareSingleArchiveImport(parsed, true).state : parsed;
           if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('root');
           validateRawTermResults(raw);
           validateRawUpperSecContexts(raw);
-          validateImportedState(raw);
+          // Lokale Altbestände bleiben auch bei fehlendem Semester lesbar.
+          validateImportedState(raw, { localRead: !fromBackup });
           const state = DomainModel.ensureStateShape(JSON.parse(JSON.stringify(raw)));
           assertImportPreserved(raw, state);
           validateImportedState(state);
@@ -1037,11 +1038,11 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
         if (entry.session) disposeEnvelopeSession(entry.session);
         entry.session = entry.password = entry.code = entry.json = null;
       }
-      async function _openChecked(text, access, preparation, legacyArchiveFile = false) {
+      async function _openChecked(text, access, preparation, options) {
         const opened = await unlockEnvelope(text,access).catch(error => { _assertPreparation(preparation); throw error; });
         try {
           _assertPreparation(preparation);
-          _parseRecoveryState(opened.stateJson, legacyArchiveFile);
+          _parseRecoveryState(opened.stateJson, options);
           return opened;
         } catch (error) { disposeEnvelopeSession(opened.session); throw error; }
       }
@@ -1124,7 +1125,7 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
           if (!candidates.length) throw _encryptedFormatError();
           for (let index=0;index<candidates.length;index++) {
             let opened;
-            try { opened = await _openChecked(candidates[index],{kind:'recovery',value:code},context); }
+            try { opened = await _openChecked(candidates[index],{kind:'recovery',value:code},context,{fromBackup:source === 'backup'}); }
             catch (error) { if (error.code === 'AUTH' && index < candidates.length-1) continue; throw error; }
             try {
               _assertPreparation(context);
@@ -1213,7 +1214,7 @@ export function createStorage({ DomainModel, createInitialState, sessionCoordina
       }
       async function _importV2(text,access,legacyArchiveFile = false) {
         const context = _capturePreparation();
-        const opened = await _openChecked(text,access,context,legacyArchiveFile);
+        const opened = await _openChecked(text,access,context,{legacyArchiveFile,fromBackup:true});
         try {
           _assertPreparation(context);
           // _openChecked has validated both the raw and migrated state. As for

@@ -15142,10 +15142,10 @@ ${buildPrintHeaderCss()}
             parsedState = archiveImport.state;
             validateRawTermResults(parsedState);
             validateRawUpperSecContexts(parsedState);
-            validateImportedState(parsedState);
             function prepareIncomingState(currentState) {
               const raw = JSON.parse(JSON.stringify(parsedState));
               supplementMissingImportPeriods(raw, currentState);
+              validateImportedState(raw);
               const migrated = DomainModel.ensureStateShape(raw);
               assertImportPreserved(parsedState, migrated);
               return migrated;

@@ -20,6 +20,30 @@ function assertRejectedWithoutMutation(validator, candidate, expected) {
   assert.equal(JSON.stringify(candidate), JSON.stringify(before));
 }
 
+test('R01 – Ein vorhandenes Datum ohne darstellbares Schuljahr darf beim Import kein Ersatzsemester erhalten', () => {
+  const modules = loadModules();
+  const { validateImportedState } = loadValidators();
+  const ctx = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
+  const { state, course, categoryIds, students } = ctx;
+  const recent = addAssessment(modules, ctx, { categoryId: categoryIds.oral, term: '2026-H2' });
+  const legacy = addAssessment(modules, ctx, { categoryId: categoryIds.oral });
+  setScore(modules, recent, students[0].id, '14');
+  setScore(modules, legacy, students[0].id, '2');
+  for (const date of ['0207-03-11', '1000-03-11', '2027-02-29']) {
+    legacy.date = date;
+    assertRejectedWithoutMutation(validateImportedState, state, /Leistungsdatum.*Schuljahr/);
+    assert.throws(() => modules.ImportMerge.mergeImportedStateIntoCurrent(modules.DomainModel.createEmptyState(), state),
+      /Leistungsdatum.*Schuljahr/);
+  }
+  course.termCutoffs = { h2StartMonth: 3, h2StartDay: 15 };
+  for (const [date, expected] of [[null, '2026-H2'], ['', '2026-H2'], ['1000-09-11', '1000-H1'],
+    ['2027-03-11', '2026-H1'], ['2027-03-15', '2026-H2']]) {
+    legacy.date = date;
+    assert.equal(validateImportedState(state), true);
+    assert.equal(modules.DomainModel.ensureStateShape(cloned(state)).assessments[1].term, expected);
+  }
+});
+
 test('R13 – unbekanntes Kursschema', () => {
   const modules = loadModules();
   const { validateImportedState } = loadValidators();

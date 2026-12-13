@@ -3,6 +3,8 @@ import { sameExamData } from '../domain/exam-marking.js';
 import { validateRawCorrections } from '../domain/exam-sheet.js';
 import { SCHEMA_MODES, UPPERSEC_COURSE_TYPES, QUALIFICATION_YEARS } from '../domain/state.js';
 import { normalizeAssessmentTerm } from '../domain/assessments.js';
+import { getSettingsForCourse } from '../domain/course-settings.js';
+import { parseAssessmentDateValue, resolveAssessmentTermFromDateValue } from '../domain/terms.js';
 import { courseImportScope, courseYearScope } from '../domain/courses.js';
 import { parseCalendarDate, parseInstant } from '../formatting/date-time.js';
 import { validateCsvStudentIdentity } from './csv-import-rules.js';
@@ -86,7 +88,7 @@ export function assertImportPreserved(before, after) {
   }
 }
 
-export function validateImportedState(candidate) {
+export function validateImportedState(candidate, { localRead = false } = {}) {
   if (!candidate || typeof candidate !== 'object') throw new Error('Die Datei enthält keinen gültigen Datenbestand.');
   if (!Array.isArray(candidate.students) || !Array.isArray(candidate.courses) || !Array.isArray(candidate.assessments) || !candidate.settings || typeof candidate.settings !== 'object') {
     throw new Error('Erforderliche Bereiche students, courses, assessments oder settings fehlen.');
@@ -282,6 +284,12 @@ export function validateImportedState(candidate) {
     }
     if (!courseIds.has(assessment.courseId)) throw new Error('Eine Leistung verweist auf einen unbekannten Kurs.');
     const parentCourse = candidate.courses.find(c => c.id === assessment.courseId);
+    if (!localRead && missingTerm && assessment.date != null && String(assessment.date).trim() !== '') {
+      const date = parseAssessmentDateValue(assessment.date);
+      if (!date || !resolveAssessmentTermFromDateValue(date, parentCourse, getSettingsForCourse(parentCourse, candidate))) {
+        throw new Error('Das Leistungsdatum ergibt kein darstellbares Schuljahr. Bitte Datum und Stichtage prüfen.');
+      }
+    }
     const assessmentCategories = parentCourse && parentCourse.archivedAt ? parentCourse.archiveSnapshot.categories : candidate.settings.categories;
     const assessmentCategory = assessmentCategories.find(category => category.id === assessment.categoryId);
     if (!assessmentCategory) throw new Error('Eine Leistung verweist auf eine unbekannte Kategorie.');

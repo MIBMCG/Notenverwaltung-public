@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const { readSourceLines, extractFunction } = require('./harness/extract.js');
 const { loadModules } = require('./harness/load.js');
-const { buildCourseState } = require('./harness/fixtures.js');
+const { buildCourseState, addAssessment } = require('./harness/fixtures.js');
 
 const htmlPath = path.join(__dirname, '..', 'Notenverwaltung.html');
 const validatorNames = ['assertImportPreserved', 'validateImportedState', 'validateRawTermResults', 'validateRawUpperSecContexts'];
@@ -33,7 +33,7 @@ function extractArtifactConstants(lines) {
 
 function artifactLinesWithProvenanceValidator() {
   const lines = readSourceLines(htmlPath);
-  const line = lines.findIndex(item => /^  function validateImportedState\(candidate\) \{/.test(item));
+  const line = lines.findIndex(item => /^  function validateImportedState\(candidate, \{ localRead = false \} = \{\}\) \{/.test(item));
   assert.ok(line >= 0, 'das gebaute Artefakt muss den gemeinsamen Validator enthalten');
   lines.splice(line + 1, 0,
     '    if (candidate && candidate.__artifactProvenance) throw new Error("artifact-validator-used");'
@@ -47,6 +47,9 @@ function loadArtifactCommit({ htmlLines = readSourceLines(htmlPath), initialStat
     extractArtifactConstants(htmlLines),
     extractFunction(htmlLines, 'sameExamData'),
     extractFunction(htmlLines, 'validateRawCorrections'),
+    ...['normalizeAssessmentTerm', 'getSettingsForCourse', 'yearOffset', 'createUpperSecPeriods',
+      'completeUpperSecPeriods', 'resolveSchoolYearBoundaries', 'resolveAssessmentTermFromDateValue']
+      .map(name => extractFunction(htmlLines, name)),
     ...['effectiveCourseYear', 'courseYearScope', 'courseImportScope'].map(name => extractFunction(htmlLines, name)),
     validatorNames.map(name => extractFunction(htmlLines, name)).join('\n\n')
   ].join('\n\n');
@@ -101,6 +104,18 @@ function loadArtifactCommit({ htmlLines = readSourceLines(htmlPath), initialStat
     state: modules.sandbox.__getImportedState
   };
 }
+
+test('R01 – Import prüft die für Altdaten ergänzte Schuljahresgrenze vor der Migration', async () => {
+  const modules = loadModules();
+  const local = modules.DomainModel.createEmptyState();
+  local.settings.halfYearSettings.seckII.schoolYearStartMonth = 10;
+  const ctx = buildCourseState(modules, { schemaMode: 'uppersec' });
+  delete ctx.state.settings.halfYearSettings.seckII;
+  addAssessment(modules, ctx, { categoryId: ctx.categoryIds.oral, date: '1000-09-11' });
+  const importer = loadArtifactCommit({ initialState: local });
+  await assert.rejects(() => importer.commit(ctx.state, 'JSON-Datei'), /Leistungsdatum.*Schuljahr/);
+  assert.equal(importer.saves.length, 0);
+});
 
 test('artifact JSON commit rejects invalid raw data before confirmation, saving, or visible state changes', async () => {
   const modules = loadModules();
