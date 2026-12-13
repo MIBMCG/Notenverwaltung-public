@@ -77,6 +77,48 @@ test('R09 – ein fehlender Name und eine doppelte Anmeldung erhalten die expliz
   }
 });
 
+test('R09 – widersprüchliche Stammklassen derselben Anmeldung sind bei unvollständigen Namen fatal', () => {
+  const { modules, orchestrator } = createSubject();
+  const domain = modules.DomainModel;
+  const local = domain.createEmptyState();
+  domain.addStudentToState(local, domain.createStudent({ id: 's', lastName: 'Demo', firstName: 'Mia', homeClass: '10a' }));
+  domain.addCourseToState(local, domain.createCourse({ id: 'c1', name: 'Bio', subject: 'Bio', classLabel: '8a' }));
+  domain.enrollStudentInCourse(local, 'c1', 's', null, '7a');
+  const incomplete = 'c1;Bio;Bio;8a;s;;;;Sek I;;;;9b';
+  const complete = 'c1;Bio;Bio;8a;s;Demo;Mia;;Sek I;;;;9c';
+  for (const base of [domain.createEmptyState(), local]) {
+    const before = clone(base);
+    for (const rows of [[incomplete, complete], [complete, incomplete]]) {
+      const csv = [HEADER_13, ...rows].join('\n');
+      const result = orchestrator.prepareCsvImport(csv, base);
+      const fatal = result.errors.filter(error => error.fatal);
+      assert.equal(fatal.length, 1);
+      assert.equal(fatal[0].line, 3);
+      assert.match(fatal[0].issues.join(' '), /Widersprüchliche Angaben zur Stammklasse/);
+      assert.doesNotMatch(fatal[0].issues.join(' '), /9b|9c|Demo|Mia/);
+      const skipped = orchestrator.prepareCsvImport(csv, base, { excludeStartLines: [rows.indexOf(incomplete) + 2] });
+      assert.deepEqual(clone(skipped.errors), []);
+      assert.equal(skipped.importCandidate.courses[0].enrollments[0].homeClassAtEnrollment, base === local ? '7a' : '9c');
+      assert.deepEqual(clone(base), before);
+    }
+  }
+});
+
+test('R09 – identische oder ergänzbare Stammklassen dürfen dieselbe Anmeldung wiederholen', () => {
+  const { modules, orchestrator } = createSubject();
+  const complete = 'c1;Bio;Bio;8a;s;Demo;Mia;;Sek I;;;;9c';
+  for (const value of ['', '9c']) {
+    const incomplete = 'c1;Bio;Bio;8a;s;;;;Sek I;;;;' + value;
+    for (const rows of [[incomplete, complete], [complete, incomplete]]) {
+      const csv = [HEADER_13, ...rows].join('\n');
+      const result = orchestrator.prepareCsvImport(csv, modules.DomainModel.createEmptyState());
+      assert.deepEqual(clone(result.errors), [{ line: rows.indexOf(incomplete) + 2, issues: ['Vorname oder Nachname fehlt.'] }]);
+      assert.equal(result.createdEnrollments, 1);
+      assert.equal(result.importCandidate.courses[0].enrollments[0].homeClassAtEnrollment, '9c');
+    }
+  }
+});
+
 test('R09 – getrennte Stammklasse hat Vorrang, lokale Angaben und bestehende Einschreibungen bleiben erhalten', () => {
   const { modules, orchestrator } = createSubject();
   const domain = modules.DomainModel;

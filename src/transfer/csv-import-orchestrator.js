@@ -174,6 +174,7 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
     const createdWithoutId = [];
     const createdEnrollmentKeys = new Set();
     const csvCourseContexts = new Map();
+    const csvEnrollmentClasses = new Map();
     const csvEnrollmentWrittenFlags = new Map();
     const writtenExamChanges = [];
 
@@ -371,6 +372,14 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
 
       if (courseId && studentId) {
         const enrollmentKey = JSON.stringify([courseId, studentId]);
+        if (consolidatedIdentity.incompleteName && enrollmentClass) {
+          const previousClass = csvEnrollmentClasses.get(enrollmentKey);
+          if (previousClass && previousClass !== enrollmentClass) {
+            errors.push({ line: lineNum, issues: ['Widersprüchliche Angaben zur Stammklasse für dieselbe Einschreibung.'], fatal: true });
+            continue;
+          }
+          csvEnrollmentClasses.set(enrollmentKey, enrollmentClass);
+        }
         let writtenFlagConflict = false;
         if (csvContext.writtenExamSubjectQ4Specified) {
           if (csvEnrollmentWrittenFlags.has(enrollmentKey) && csvEnrollmentWrittenFlags.get(enrollmentKey) !== csvContext.writtenExamSubjectQ4) {

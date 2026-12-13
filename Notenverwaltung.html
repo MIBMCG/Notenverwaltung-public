@@ -11582,6 +11582,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       const createdWithoutId = [];
       const createdEnrollmentKeys = /* @__PURE__ */ new Set();
       const csvCourseContexts = /* @__PURE__ */ new Map();
+      const csvEnrollmentClasses = /* @__PURE__ */ new Map();
       const csvEnrollmentWrittenFlags = /* @__PURE__ */ new Map();
       const writtenExamChanges = [];
       for (const row of dataLines) {
@@ -11766,6 +11767,14 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
         }
         if (courseId && studentId) {
           const enrollmentKey = JSON.stringify([courseId, studentId]);
+          if (consolidatedIdentity.incompleteName && enrollmentClass) {
+            const previousClass = csvEnrollmentClasses.get(enrollmentKey);
+            if (previousClass && previousClass !== enrollmentClass) {
+              errors.push({ line: lineNum, issues: ["Widersprüchliche Angaben zur Stammklasse für dieselbe Einschreibung."], fatal: true });
+              continue;
+            }
+            csvEnrollmentClasses.set(enrollmentKey, enrollmentClass);
+          }
           let writtenFlagConflict = false;
           if (csvContext.writtenExamSubjectQ4Specified) {
             if (csvEnrollmentWrittenFlags.has(enrollmentKey) && csvEnrollmentWrittenFlags.get(enrollmentKey) !== csvContext.writtenExamSubjectQ4) {
