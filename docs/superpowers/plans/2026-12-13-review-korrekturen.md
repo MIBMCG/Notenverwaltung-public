@@ -10,7 +10,7 @@
 
 **Grundlage** · Lokales Projektreview R01–R14 (`Review_2026-12-13/Code-Review.md`), [Entwurf zum Gutachtendialog](../specs/2026-12-13-gutachten-design.md), [Fachregeln](../../../DOKUMENTATION.md). Der Reviewordner liegt lokal neben dem Repository. Die Testfälle sind unten auch ohne diesen Ordner beschrieben.
 
-**Stand** · Die 15 Aufgaben sind lokal umgesetzt und einzeln geprüft. Die Ergebnisse stehen im [Prüfbericht](../reports/2026-12-13-review-korrekturen.md).
+**Stand** · Die 15 Aufgaben und der ergänzende R09-Test sind lokal umgesetzt und geprüft. Der Gesamtlauf mit 1.854 Tests und die Browserprüfungen sind abgeschlossen. Die Ergebnisse stehen im [Prüfbericht](../reports/2026-12-13-review-korrekturen.md).
 
 ## Entscheidung und Reihenfolge
 
@@ -231,8 +231,8 @@ Die lokalen Diagnoseprogramme sind ergänzende Beispiele. Falls der Reviewordner
 
 Die folgenden Schritte prüfen die gemeinsame Fassung. Die 1.742 bestandenen Tests des Reviews sind der Ausgangswert. Die neuen Regressionstests kommen hinzu. Die 21 separat ausgeführten Paketprüfungen sind bereits Teil der Gesamtsuite.
 
-- [ ] **Nach jedem Paket** den Diff gegen den jeweiligen Ausgangsstand prüfen. Für jeden bearbeiteten Befund in `docs/superpowers/reports/2026-12-13-review-korrekturen.md` neu festhalten, welcher Test vorher scheiterte, was danach beobachtet wurde und welcher Commit geprüft wurde. Restprobleme getrennt nennen. Für den Umsetzungsbericht ausschließlich synthetische Beispiele verwenden.
-- [ ] **Gesamtlauf** im Projektordner mit installierten Abhängigkeiten aus `package-lock.json`. In einer frischen Prüfumgebung vorher `npm ci`. Alle Befehle müssen mit Exitcode 0 enden. Bei einem Fehler den betroffenen Schritt prüfen und den vollständigen Lauf nach der Korrektur wiederholen.
+- [x] **Nach jedem Paket** den Diff gegen den jeweiligen Ausgangsstand prüfen. Für jeden bearbeiteten Befund in `docs/superpowers/reports/2026-12-13-review-korrekturen.md` neu festhalten, welcher Test vorher scheiterte, was danach beobachtet wurde und welcher Commit geprüft wurde. Restprobleme getrennt nennen. Für den Umsetzungsbericht ausschließlich synthetische Beispiele verwenden.
+- [x] **Gesamtlauf** im Projektordner mit installierten Abhängigkeiten aus `package-lock.json`. In einer frischen Prüfumgebung vorher `npm ci`. Alle Befehle müssen mit Exitcode 0 enden. Bei einem Fehler den betroffenen Schritt prüfen und den vollständigen Lauf nach der Korrektur wiederholen.
 
 ```powershell
 npm run build
@@ -246,9 +246,9 @@ git diff --check
 git status --short --branch
 ```
 
-- [ ] **Windows prüfen.** Falls ausschließlich Snapshot-Tests an Verknüpfungen oder dem Temp-Pfad scheitern, das Protokoll behalten und denselben vollständigen Lauf in einer dafür geeigneten Windows-Umgebung wiederholen. Keine Tests ausblenden.
-- [ ] **Browserabnahme** mit der gebauten Datei in einem isolierten Profil. V1 und V2 nach gültigem und abgelehntem Speichern neu starten. Einen Q4-Reimport abbrechen und bestätigen, eine Archivreaktivierung mit verschobener Grenze durchführen und danach Notentabelle, Schülerbericht und Excel-Ausgabe vergleichen.
-- [ ] **Dialogabnahme** bei 320, 375, 820 und 1280 CSS-Pixeln. Beide Einstiege, gleiche Leistungstitel, langsames Speichern, mehrfaches Escape, Tastaturfokus, Suchfilter, eingeklapptes Folgesemester und erneutes Öffnen durchspielen. Die Sitzung bei offener Sprachmatrix und offenem Druckfenster sperren. Danach müssen beide geschlossen und persönliche Inhalte verborgen sein.
-- [ ] **Druckkontrolle** mit verändertem Kommentar. Aktueller Druck zeigt den Entwurf der Rückmeldung, bestätigter Nachdruck den gespeicherten Stand. Beim Sammeldruck nur ausgewählte Personen ausgeben. H2-Jahresbericht aus D5 in der Druckansicht prüfen.
-- [ ] **Nachweise auswerten.** Die lokalen Diagnoseskripte aus dem Review beschreiben den alten Ablauf. Ihr Exitcode kann auch bei reproduziertem Fehler 0 sein. Geänderte Dialoge bei der Nachprüfung in separaten Kopien berücksichtigen. Die ursprünglichen Belege unverändert lassen.
-- [ ] **Entscheidung dokumentieren.** R01 erst schließen, wenn A1 und A2 nachgewiesen sind. Den Dialog mit den Ergebnissen zu R02, R03, R11 und R14 beurteilen. Für die Gesamtfreigabe alle 14 IDs einzeln als behoben oder noch offen ausweisen. Echte Tablet- und Papierproben getrennt als durchgeführt oder ausstehend kennzeichnen. Der Abschlussbericht löst keine Veröffentlichung aus.
+- [x] **Windows prüfen.** Falls ausschließlich Snapshot-Tests an Verknüpfungen oder dem Temp-Pfad scheitern, das Protokoll behalten und denselben vollständigen Lauf in einer dafür geeigneten Windows-Umgebung wiederholen. Keine Tests ausblenden.
+- [x] **Browserabnahme** mit der gebauten Datei in einem isolierten Profil. V1 und V2 nach gültigem und abgelehntem Speichern neu starten. Einen Q4-Reimport abbrechen und bestätigen, eine Archivreaktivierung mit verschobener Grenze durchführen und danach Notentabelle, Schülerbericht und Excel-Ausgabe vergleichen.
+- [x] **Dialogabnahme** bei 320, 375, 820 und 1280 CSS-Pixeln. Beide Einstiege, gleiche Leistungstitel, langsames Speichern, mehrfaches Escape, Tastaturfokus, Suchfilter, eingeklapptes Folgesemester und erneutes Öffnen durchspielen. Die Sitzung bei offener Sprachmatrix und offenem Druckfenster sperren. Danach müssen beide geschlossen und persönliche Inhalte verborgen sein.
+- [x] **Druckkontrolle** mit verändertem Kommentar. Aktueller Druck zeigt den Entwurf der Rückmeldung, bestätigter Nachdruck den gespeicherten Stand. Beim Sammeldruck nur ausgewählte Personen ausgeben. H2-Jahresbericht aus D5 in der Druckansicht prüfen.
+- [x] **Nachweise auswerten.** Die lokalen Diagnoseskripte aus dem Review beschreiben den alten Ablauf. Ihr Exitcode kann auch bei reproduziertem Fehler 0 sein. Geänderte Dialoge bei der Nachprüfung in separaten Kopien berücksichtigen. Die ursprünglichen Belege unverändert lassen.
+- [x] **Entscheidung dokumentieren.** R01 erst schließen, wenn A1 und A2 nachgewiesen sind. Den Dialog mit den Ergebnissen zu R02, R03, R11 und R14 beurteilen. Für die Gesamtfreigabe alle 14 IDs einzeln als behoben oder noch offen ausweisen. Echte Tablet- und Papierproben getrennt als durchgeführt oder ausstehend kennzeichnen. Der Abschlussbericht löst keine Veröffentlichung aus.
