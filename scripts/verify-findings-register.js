@@ -27,6 +27,8 @@ const REQUIRED_SOURCE_PATHS = [
   'src/ui/exam-workspace.js',
   'src/ui/exam-report.js',
   'src/ui/exam-editor.js',
+  'src/ui/exam-guidance.js',
+  'src/ui/exam-progress.js',
   'src/transfer/exam-merge.js',
   'src/domain/exam-transfer.js',
   'src/domain/exam-sheet.js',

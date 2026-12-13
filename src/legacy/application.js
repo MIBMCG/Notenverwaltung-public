@@ -1734,7 +1734,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
             appearanceControlElements.note.textContent = systemReducedMotion && systemReducedMotion.matches
               ? 'Die Systemeinstellung reduziert Bewegung; Effekte bleiben ausgeschaltet.'
               : currentAppearance.family === 'classic'
-                ? 'Klassisch bleibt ruhig. Die gewählte Bewegungsstufe gilt für Modern und Aurora.'
+                ? 'Klassisch bleibt ruhig. Die Bedienhilfe für Gutachten kann Aktionen zweimal farbig hervorheben, wenn Bewegung erlaubt ist.'
                 : currentAppearance.motion === 'off'
                   ? 'Ohne Bewegung: Alle Inhalte und Kursinformationen bleiben erreichbar.'
                   : 'Effekte laufen nur kurz nach einer direkten Interaktion.';

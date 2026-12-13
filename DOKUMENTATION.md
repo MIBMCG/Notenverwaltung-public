@@ -258,7 +258,7 @@ Wichtige Aufgaben:
 - Theme-Umschaltung hell/dunkel.
 - Kopfbereich mit Logo, Kursauswahl, Backup und Reset.
 - Navigation zwischen den Bereichen.
-- Rendering der Kursverwaltung, Stammdaten, Notentabelle, Statistik, Einstellungen, Import/Export und Klausurnotenrechner.
+- Rendering der Kursverwaltung, Stammdaten, Notentabelle, Statistik, Einstellungen, Import/Export sowie Klausuren und Gutachten.
 - Reaktion auf Session-Sperre.
 - Neuberechnung von Leistungs-Halbjahren nach geaenderten Halbjahreseinstellungen.
 
@@ -270,7 +270,7 @@ Hauptbereiche der Navigation:
 - `stats`: Statistik
 - `settings`: Einstellungen
 - `import`: Import / Export
-- `exam`: Klausurnotenrechner
+- `exam`: Klausuren & Gutachten mit Schnellrechner
 
 ## 4. Zentrale Funktionalitaeten
 
@@ -544,11 +544,11 @@ gibt die Objekt-URL nach dem gestarteten Download auch im Fehlerfall wieder
 frei. Eine speicherintensive Einbettung des gesamten Backups in eine
 `data:`-URL findet nicht statt.
 
-### 4.11 Klausurnotenrechner
+### 4.11 Klausuren & Gutachten
 
 #### Eine schriftliche Leistung korrigieren
 
-1. In der Notentabelle **Korrigieren** wählen oder im Klausurnotenrechner Kurs und Leistung auswählen. Die Schaltfläche erscheint nur bei aktiven schriftlichen Kategorien. In Sek II gilt die zugeordnete schriftliche Kategorie. In Sek I erkennt die App zusätzlich die Namen „Schriftlich“, „Schriftliche Leistungen“, „Klassenarbeit“, „Klassenarbeiten“, „Klausur“ und „Klausuren“.
+1. In der Notentabelle am Spaltenkopf oder in der Leistungsliste **Gutachten** wählen. Der Dialog öffnet den Bogen der gewählten Leistung. Im Reiter **Klausuren & Gutachten** lassen sich Kurs und Leistung frei wählen. Dort steht auch der Schnellrechner bereit. Die Schaltfläche in der Tabelle erscheint nur bei aktiven schriftlichen Kategorien. In Sek II gilt die zugeordnete schriftliche Kategorie. In Sek I erkennt die App zusätzlich die Namen „Schriftlich“, „Schriftliche Leistungen“, „Klassenarbeit“, „Klassenarbeiten“, „Klausur“ und „Klausuren“.
 2. Bei einer neuen Leistung steht die erste Aufgabe sofort bereit. Titel und maximale Bewertungseinheiten (BE) eingeben. Enter im letzten BE-Feld ergänzt eine weitere Aufgabe. Bei Teilaufgaben nur die Einzelzeilen eintragen, damit jede BE genau einmal zählt. Für alle Personen gilt derselbe Bogen, auch beim Nachschreiben. Mit **Einrichtung übernehmen** starten. Beim eigenen Schema fasst **Schema bestätigen und starten** die Prüfung von Schlüssel und Gewichtung mit dem Start zusammen.
 3. In der **Kursübersicht** alle Aufgaben oder eine einzelne Spalte bearbeiten. Enter geht zur nächsten Person, Umschalt+Enter zurück. Die Farbe jeder Eingabe folgt dem erreichten Anteil gemäß gewähltem Schlüssel. Der Prozentwert steht am Feld. Leer bleibt offen, eingegebene 0 BE sind bewertet.
 4. Über den Namen zur **Einzelkorrektur** wechseln. Dort lassen sich die Sprachnote, ein Kommentar und in Sek II optional Rückmeldungen zu Normen, Ausdruck und Aufbau sowie äußerer Form eintragen. Die Matrix dient der Orientierung. Die Lehrkraft vergibt die Sprachnote selbst und entscheidet je Person, ob die ausgewählten Texte mitgedruckt werden.
@@ -557,9 +557,15 @@ frei. Eine speicherintensive Einbettung des gesamten Backups in eine
 
 Übernimm eine geänderte Auswahl im Sprachdialog ausdrücklich oder verwirf sie. Die automatische Sperre bleibt auch bei offenem Dialog aktiv. Bei ungültigen BE erscheint das Ergebnis erst wieder nach der Korrektur.
 
-**Farben und nächste Schritte.** Petrol bzw. Türkis hebt die nächste Aktion hervor. Gelb markiert noch benötigte Angaben wie maximale BE, Sprachnote oder Endnote. Die Farben der erreichten BE zeigen weiterhin die Leistung an. In Sek I mit Sprachanteil setzt bereits die Auswahl die Endnote im Bogen fest. Ändert sich die Bewertungsgrundlage, prüfe die Endnote erneut.
+**Fortschritt im Kurs** zeigt die vollständigen Korrekturen und die weiterhin passenden übernommenen Noten. Auch bei einer Teilauswahl zählen alle bewertbaren Arbeiten einschließlich 0 BE und 0 NP. Fehlende, entschuldigte, abgemeldete und für diese Leistung nicht vorgesehene Personen zählen nicht mit. Änderungen an der Rückmeldung lassen den Notenstand unverändert. **Nächste offene Arbeit** springt zur nächsten Arbeit mit fehlenden Pflichtangaben und sucht am Kursende von vorn weiter.
 
-**Bereits angelegte Bögen** bleiben im Klausurnotenrechner auch nach einer Änderung der Kategorie erreichbar. Dort kannst du sie weiter bearbeiten. Für die Übernahme der Note muss die Leistung wieder einer aktiven schriftlichen Kategorie zugeordnet sein.
+**Bedienhilfe** lässt sich im Kopf des Bogens je Browser einstellen. Bei **Hinweise mit Puls** wird die nächste mögliche Aktion nach einer Eingabe zweimal kurz farbig hervorgehoben. Bei reduzierter oder ausgeschalteter Bewegung entfällt der Puls. **Nur Hinweise** zeigt die Texte ohne Bewegung. **Hilfe aus** blendet diese Texte aus. Pflichtfelder, Speicherstatus und Fehlermeldungen bleiben sichtbar.
+
+Blau kennzeichnet Navigation und Einrichtung, Grün die Notenübernahme und Violett die Sprachmatrix und den Druck. Orange markiert offene Angaben. Rot steht für Fehler, Entfernen und Verwerfen. Die Farben der erreichten BE zeigen weiterhin die Leistung an. In Sek I mit Sprachanteil setzt bereits die Auswahl die Endnote im Bogen fest. Ändert sich die Bewertungsgrundlage, prüfe die Endnote erneut.
+
+Mit **Schließen** oder **Escape** kehrst du zur gefilterten Notentabelle zurück. Ein offener Unterdialog schließt zuerst. Bei einer offenen Einrichtung die Änderungen übernehmen oder verwerfen. Korrigiere ungültige Eingaben vor dem Schließen. Bei einem Speicherfehler bleibt der Entwurf sichtbar. Wähle **Erneut versuchen**. **Ungespeicherte Änderungen verwerfen** verwirft nach Bestätigung nur die noch ungespeicherten Bearbeitungen des Bogens.
+
+**Bereits angelegte Bögen** bleiben im Reiter **Klausuren & Gutachten** auch nach einer Änderung der Kategorie erreichbar. Dort kannst du sie weiter bearbeiten. Für die Übernahme der Note muss die Leistung wieder einer aktiven schriftlichen Kategorie zugeordnet sein.
 
 **Gutachten drucken.** Einzelgutachten, Sammeldruck und Nachdruck verwenden den aktuell gespeicherten Schulnamen und das Logo aus **Einstellungen → Schule und Logo**. Bei der Auswahl „Logo aus Programmordner verwenden“ wird nur die Datei `Logo.png` verwendet. Fehlt sie oder ist das Logo ausgeschaltet, erscheint das Gutachten ohne Bild. Auch beim Nachdruck stammen Name und Logo der Schule aus dem heutigen Schulprofil. Die Bewertung stammt aus dem bestätigten Stand.
 
@@ -1219,7 +1225,7 @@ Erwartung: `15.3`, `3abc` und der Leerwert werden rot markiert und nicht gespeic
 
 Erwartung: Neue Profile ergeben jeweils exakt 100 Prozent. Die alte 67/33-Vorlage behaelt ID, Gewichte und Kursverweise und wird nur als pruefpflichtiger Altbestand gekennzeichnet. Kein bestehender Kurs wechselt automatisch die Vorlage.
 
-### Klausurnotenrechner
+### Schnellrechner für Notenschlüssel
 
 1. Im Sek-I-Modus die Stufe `1+` an der eingestellten Grenze pruefen.
 2. Eine Grenze auf `101`, `-1`, denselben Wert wie die vorherige Stufe und anschliessend hoeher als die vorherige Stufe setzen.

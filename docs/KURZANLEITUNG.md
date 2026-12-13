@@ -250,10 +250,14 @@ Browserdaten nicht. Für den Datenumzug ist die verschlüsselte Backup-Datei nö
 
 Klicke auf den Titel einer Leistung, um die Verteilung und offene Bewertungen zu sehen. Bei manueller Sortierung kannst du eine Spalte am Kopf verschieben. Ein leeres Notenfeld bleibt offen. Gültige 0 Punkte zählen mit.
 
-1. Wähle bei einer schriftlichen Leistung **Korrigieren**. Erfasse Aufgaben und erreichbare Punkte. Prüfe den Schlüssel und den Anteil der Sprache.
-2. Trage die Punkte in der Kursübersicht oder in der Einzelkorrektur ein. Prüfe die Sprachnote und entscheide, welche Sprachtexte mitgedruckt werden dürfen.
-3. Der Bogen speichert den Entwurf. Mit **Übernehmen und weiter** überträgst du eine vollständige Note und wechselst zur nächsten Person. Kontrolliere beim Überschreiben die Vorschau.
-4. Markiere für einen Teildruck die gewünschten Personen. Ohne Markierung berücksichtigt der Sammeldruck den gesamten Kurs. Bei Namensgleichheit notiere die Zuordnung der Bogennummern vor dem Druck vertraulich. Sie gilt nur für diesen Ausdruck. Prüfe vor der Weitergabe Namen, aktuelle Kommentare und Seiten. PDF-Dateien liegen außerhalb des verschlüsselten Bestands.
+1. Wähle bei einer schriftlichen Leistung **Gutachten** am Spaltenkopf oder in der Leistungsliste. Unter **Einrichten** erfasst du Aufgaben und erreichbare Punkte. Prüfe Schlüssel und Sprachanteil und bestätige die Einrichtung.
+2. Trage die Punkte in der **Kursübersicht** ein. Ein Klick auf den Namen öffnet die **Einzelkorrektur**. Prüfe die Sprachnote und entscheide, welche Sprachtexte mitgedruckt werden dürfen. **Nächste offene Arbeit** führt zur nächsten unvollständigen Korrektur.
+3. Der Bogen speichert den Entwurf automatisch. Vergleiche das berechnete Ergebnis mit der Tabellennote. Mit **Note übernehmen** bleibst du bei der Person. **Übernehmen und weiter** überträgt die Note und öffnet die nächste Arbeit. Kontrolliere beim Überschreiben die Vorschau.
+4. **Gutachten drucken** druckt den aktuellen Stand, auch als Entwurf. **Letzten bestätigten Stand drucken** verwendet die gespeicherte Rückmeldung der letzten Übernahme. Die Auswahl in der Kursübersicht gilt für Sammelübernahme und Sammeldruck. Ohne Markierung wird der ganze Kurs geprüft. Der Sammeldruck umfasst bestätigte, weiterhin passende Noten. Bei Namensgleichheit notiere die Zuordnung der Bogennummern vor dem Druck vertraulich. Sie gilt nur für diesen Ausdruck. Prüfe vor der Weitergabe Namen, aktuelle Kommentare und Seiten. PDF-Dateien liegen außerhalb des verschlüsselten Bestands.
+
+Mit **Schließen** kehrst du zur Notentabelle zurück. Im Reiter **Klausuren & Gutachten** kannst du den gleichen Bogen öffnen, Kurs und Leistung wechseln und den Schnellrechner verwenden.
+
+Oben wählst du **Hinweise mit Puls**, **Nur Hinweise** oder **Hilfe aus**. Die Auswahl bleibt in diesem Browser gespeichert. Pflichtfelder und Fehler bleiben immer sichtbar.
 
 In neuen Beständen beginnt das zweite Halbjahr der Oberstufe am 1. Januar. Prüfe bei bestehenden Beständen unter **Einstellungen → Schuljahr und Zeiträume** die Stichtage. Beim Zusammenführen zweier Sicherungen können unterschiedliche Stichtage oder Gewichte die Auswertung verändern. Brich bei Unklarheiten ab und bewahre beide Originale auf.
 
