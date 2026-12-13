@@ -11,6 +11,29 @@ const HEADER_13 = `${HEADER_12};Stammklasse`;
 const HEADER_14 = `${HEADER_13};CSV-Schutz`;
 const clone = value => JSON.parse(JSON.stringify(value));
 
+test('R04 – bestehendes Q4-Kennzeichen wird je Einschreibung genau einmal verglichen', () => {
+  const { modules, orchestrator } = createSubject();
+  const row = 'bio;Biologie GK;Biologie;;s1;Muster;Mia;2008-04-03;Sek II;GK;Q3/Q4;';
+  const prepare = (base, ...rows) => orchestrator.prepareCsvImport([HEADER_12, ...rows].join('\n'), base);
+  const initial = prepare(modules.DomainModel.createEmptyState(), row + 'Ja', row + 'Ja');
+  const base = initial.importCandidate;
+  const courseId = base.courses[0].id;
+  const studentId = base.students[0].id;
+  const changed = prepare(base, row, row + 'Nein', row + 'Nein');
+  const changes = changed.writtenExamChanges;
+  assert.equal(changes.length, 1);
+  assert.deepEqual(clone(changes), [{ courseId, studentId, from: true, to: false }]);
+  assert.equal(base.courses[0].enrollments[0].writtenExamSubjectQ4, true);
+  assert.deepEqual(clone(prepare(changed.importCandidate, row + 'Ja').writtenExamChanges),
+    [{ courseId, studentId, from: false, to: true }]);
+  for (const result of [initial, prepare(base, row), prepare(base, row + 'Ja'),
+    prepare(base, row.replace('s1;Muster', 's2;Beispiel') + 'Ja')]) {
+    assert.deepEqual(clone(result.errors), []);
+    assert.deepEqual(clone(result.writtenExamChanges), []);
+  }
+  assert.ok(prepare(base, row + 'Nein', row + 'Ja').errors.some(issue => issue.fatal));
+});
+
 test('ID-free CSV with explicit course classes keeps the same separate enrollments in either order', () => {
   const { modules, orchestrator } = createSubject();
   const rows = [';Bio;Biologie;8a;one;Muster;Mia;;Sek I;;;;8c',

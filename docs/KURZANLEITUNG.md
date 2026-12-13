@@ -240,6 +240,13 @@ die Notenverwaltung verwende CSV; für eine vollständige Sicherung ausschließl
 das verschlüsselte Backup. CSV- und Excel-Dateien können personenbezogene Daten
 im Klartext enthalten und müssen entsprechend geschützt werden.
 
+Ändert ein CSV-Import das schriftliche 3. Prüfungsfach einer bereits
+eingeschriebenen Person, prüfe in der Vorschau den Namen, den Kurs und den
+Wechsel. Bei **Ja → Nein** zählen schriftliche Leistungen in Q4 nicht mehr mit,
+bei **Nein → Ja** zählen sie wieder. Die Noten bleiben gespeichert.
+**Änderungen übernehmen** speichert den gesamten ausgewählten Import.
+**Abbrechen** verwirft ihn einschließlich neuer Anmeldungen.
+
 ## Auf ein anderes Gerät umziehen
 
 1. Erstelle auf dem Quellgerät aus dem richtigen Browserprofil ein neues Backup

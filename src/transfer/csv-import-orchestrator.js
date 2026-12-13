@@ -161,6 +161,7 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
     const createdEnrollmentKeys = new Set();
     const csvCourseContexts = new Map();
     const csvEnrollmentWrittenFlags = new Map();
+    const writtenExamChanges = [];
 
     for (const row of dataLines) {
       const lineNum = row.line;
@@ -357,7 +358,11 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
             errors.push({ line: lineNum, issues: ['Ungültiger CSV-Kurskontext: Widersprüchliche Angaben zum 3. Pruefungsfach für dieselbe Einschreibung.'], fatal: true });
             writtenFlagConflict = true;
           } else if (!csvEnrollmentWrittenFlags.has(enrollmentKey)) {
-            csvEnrollmentWrittenFlags.set(enrollmentKey, csvContext.writtenExamSubjectQ4);
+            const to = csvContext.writtenExamSubjectQ4;
+            csvEnrollmentWrittenFlags.set(enrollmentKey, to);
+            const original = DomainModel.findEnrollment(baseState, courseId, studentId);
+            const from = original?.writtenExamSubjectQ4 === true;
+            if (original && from !== to) writtenExamChanges.push({ courseId, studentId, from, to });
           }
         }
         const enrollmentCreated = DomainModel.enrollStudentInCourse(importCandidate, courseId, studentId, null);
@@ -402,6 +407,7 @@ export function createCsvImportOrchestrator({ DomainModel, now = () => new Date(
       createdCourses,
       createdStudents,
       createdEnrollments,
+      writtenExamChanges,
       legacyFormulaProtectionHint,
       skippedStartLines,
       appliedStartLines

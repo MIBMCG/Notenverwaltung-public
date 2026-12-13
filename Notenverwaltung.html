@@ -11525,6 +11525,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       const createdEnrollmentKeys = /* @__PURE__ */ new Set();
       const csvCourseContexts = /* @__PURE__ */ new Map();
       const csvEnrollmentWrittenFlags = /* @__PURE__ */ new Map();
+      const writtenExamChanges = [];
       for (const row of dataLines) {
         const lineNum = row.line;
         const rawParts = Array.isArray(row.fields) ? row.fields : [];
@@ -11707,7 +11708,11 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
               errors.push({ line: lineNum, issues: ["Ungültiger CSV-Kurskontext: Widersprüchliche Angaben zum 3. Pruefungsfach für dieselbe Einschreibung."], fatal: true });
               writtenFlagConflict = true;
             } else if (!csvEnrollmentWrittenFlags.has(enrollmentKey)) {
-              csvEnrollmentWrittenFlags.set(enrollmentKey, csvContext.writtenExamSubjectQ4);
+              const to = csvContext.writtenExamSubjectQ4;
+              csvEnrollmentWrittenFlags.set(enrollmentKey, to);
+              const original = DomainModel2.findEnrollment(baseState, courseId, studentId);
+              const from = original?.writtenExamSubjectQ4 === true;
+              if (original && from !== to) writtenExamChanges.push({ courseId, studentId, from, to });
             }
           }
           const enrollmentCreated = DomainModel2.enrollStudentInCourse(importCandidate, courseId, studentId, null);
@@ -11749,6 +11754,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
         createdCourses,
         createdStudents,
         createdEnrollments,
+        writtenExamChanges,
         legacyFormulaProtectionHint,
         skippedStartLines,
         appliedStartLines
@@ -31794,21 +31800,21 @@ ${buildPrintHeaderCss()}
             legacyFormulaHint.style.display = prepared.legacyFormulaProtectionHint ? "block" : "none";
           }
           let {
-            importCandidate,
             transferHeader,
             errors,
             createdCourses,
             createdStudents,
             createdEnrollments,
+            writtenExamChanges,
             skippedStartLines,
             legacyFormulaProtectionHint
           } = prepared;
           function formatCsvImportSummary(outcome) {
-            let summary = "CSV-Import abgeschlossen:\nNeue Kurse: " + createdCourses + "\nNeue Schüler:innen: " + createdStudents + "\nAnmeldungen (Kurszuordnungen): " + createdEnrollments;
+            let summary = "CSV-Import abgeschlossen:\nNeue Kurse: " + createdCourses + "\nNeue Schüler:innen: " + createdStudents + "\nAnmeldungen (Kurszuordnungen): " + createdEnrollments + "\nGeänderte Q4-Kennzeichen: " + writtenExamChanges.length;
             if (transferHeader.columnCount === 8) {
               summary += "\nHinweis: Keine Sek-II-Angaben übertragen; bei vorhandenen Zielkursen wurde der bestehende Kurskontext beibehalten, neue Kurse wurden als Sek I angelegt.";
             }
-            if (outcome === "skipped") {
+            if (outcome === "skipped" || outcome === "success" && skippedStartLines.length > 0) {
               summary += "\nHinweis: Fehlerhafte Zeilen wurden übersprungen (" + skippedStartLines.length + ").";
             } else if (outcome === "accepted") {
               summary += "\nWarnung: Fehlerhafte Zeilen wurden übernommen (" + errors.length + ").";
@@ -31827,26 +31833,37 @@ ${buildPrintHeaderCss()}
             error.excludeStartLines = nextExcludedStartLines;
             return error;
           }
-          async function commitCsvOutcome(outcome, expectedEpoch = previewEpoch) {
+          const replayExcludedStartLines = [...new Set(excludeStartLines.concat(
+            prepared.errors.filter((issue) => !isFatalCsvImportIssue(issue)).map((issue) => issue.line)
+          ))];
+          function previewBaseChanged() {
+            return state !== previewStateReference || JSON.stringify(state) !== previewStateContent;
+          }
+          function replayWithoutWarnings(base) {
+            const replay = CsvImportOrchestrator.prepareCsvImport(csvText2, base, { excludeStartLines: replayExcludedStartLines });
+            if (replay.errorMessage || replay.errors.length > 0) throw createCsvRefreshError(replayExcludedStartLines);
+            return replay;
+          }
+          async function commitCsvOutcome(outcome, expectedEpoch = previewEpoch, confirmedChanges = []) {
             if (uiStateEpoch !== expectedEpoch) throw createStateCommitAbortedError();
             let actualPrepared = null;
             const noValidRows = { code: "CSV_NO_VALID_ROWS" };
             try {
               await commitStateChange(function(currentCandidate) {
                 if (uiStateEpoch !== expectedEpoch) throw createStateCommitAbortedError();
-                if ((requireFreshDecision || prepared.errors.length > 0) && (state !== previewStateReference || JSON.stringify(state) !== previewStateContent)) {
-                  throw createCsvRefreshError(excludeStartLines);
+                const refreshLines = outcome === "skipped" && confirmedChanges.length ? replayExcludedStartLines : excludeStartLines;
+                if ((requireFreshDecision || prepared.errors.length || confirmedChanges.length) && previewBaseChanged()) {
+                  throw createCsvRefreshError(refreshLines);
                 }
                 const currentPreview = CsvImportOrchestrator.prepareCsvImport(csvText2, currentCandidate, { excludeStartLines });
                 if (currentPreview.errorMessage || JSON.stringify(currentPreview.errors) !== JSON.stringify(prepared.errors)) {
-                  throw createCsvRefreshError(excludeStartLines);
+                  throw createCsvRefreshError(refreshLines);
                 }
                 if (currentPreview.errors.some(isFatalCsvImportIssue)) throw createCsvRefreshError(excludeStartLines);
                 if (outcome === "success" && currentPreview.errors.length > 0) throw createCsvRefreshError(excludeStartLines);
-                const replayExcludedStartLines = outcome === "skipped" ? [...new Set(excludeStartLines.concat(prepared.errors.filter((issue) => !isFatalCsvImportIssue(issue)).map((issue) => issue.line)))] : excludeStartLines;
-                actualPrepared = outcome === "skipped" ? CsvImportOrchestrator.prepareCsvImport(csvText2, currentCandidate, { excludeStartLines: replayExcludedStartLines }) : currentPreview;
-                if (actualPrepared.errorMessage || actualPrepared.errors.some(isFatalCsvImportIssue) || outcome === "skipped" && actualPrepared.errors.length > 0) {
-                  throw createCsvRefreshError(replayExcludedStartLines);
+                actualPrepared = outcome === "skipped" ? replayWithoutWarnings(currentCandidate) : currentPreview;
+                if (JSON.stringify(actualPrepared.writtenExamChanges) !== JSON.stringify(confirmedChanges)) {
+                  throw createCsvRefreshError(outcome === "skipped" ? replayExcludedStartLines : excludeStartLines);
                 }
                 if (outcome === "skipped" && actualPrepared.appliedStartLines.length === 0) throw noValidRows;
                 const actualCandidate = DomainModel.ensureStateShape(JSON.parse(JSON.stringify(actualPrepared.importCandidate)));
@@ -31862,11 +31879,99 @@ ${buildPrintHeaderCss()}
             createdCourses = actualPrepared.createdCourses;
             createdStudents = actualPrepared.createdStudents;
             createdEnrollments = actualPrepared.createdEnrollments;
+            writtenExamChanges = actualPrepared.writtenExamChanges;
             skippedStartLines = actualPrepared.skippedStartLines;
             legacyFormulaProtectionHint = actualPrepared.legacyFormulaProtectionHint;
             currentCourseId = DomainModel.listActiveCourses(state)[0]?.id || null;
             render();
             return { noValidRows: false };
+          }
+          function showCsvConfirmationIfNeeded(outcome) {
+            if (outcome !== "success" && previewBaseChanged()) throw createCsvRefreshError(excludeStartLines);
+            const preview = outcome === "skipped" ? replayWithoutWarnings(state) : prepared;
+            const changes = preview.writtenExamChanges;
+            if (!changes.length && !(requireFreshDecision && outcome === "success")) return false;
+            const dialog = document.createElement("dialog");
+            dialog.className = "gradesheet-preview";
+            dialog.style.width = "min(38rem, calc(100% - 1rem))";
+            const title = document.createElement("h3");
+            title.id = "csv-confirmation-title";
+            title.textContent = changes.length ? "CSV-Import · 3. Prüfungsfach in Q4 schriftlich?" : "CSV-Vorschau nach Neuberechnung";
+            dialog.setAttribute?.("aria-labelledby", title.id);
+            dialog.appendChild(title);
+            const info = document.createElement("p");
+            info.textContent = changes.length ? "Prüfe die Änderungen vor dem Import. Vorhandene Noten bleiben gespeichert. Abbrechen verwirft den gesamten Import." : "Diese Datei wurde nach der letzten Entscheidung neu berechnet und enthält jetzt keine Warnungen. Prüfe die neue Vorschau und bestätige den Import erneut.";
+            dialog.appendChild(info);
+            if (changes.length) {
+              const list = document.createElement("ul");
+              list.style.maxHeight = "40vh";
+              list.style.overflow = "auto";
+              list.tabIndex = 0;
+              for (const change of changes) {
+                const course = DomainModel.findCourseById(state, change.courseId);
+                const person = DomainModel.findStudentById(state, change.studentId);
+                const item = document.createElement("li");
+                item.textContent = person.firstName + " " + person.lastName + " · " + course.name + (course.classLabel ? " (" + course.classLabel + ")" : "") + (change.to ? " · Nein → Ja. Schriftliche Leistungen zählen in Q4 mit." : " · Ja → Nein. Schriftliche Leistungen zählen in Q4 nicht mit.");
+                list.appendChild(item);
+              }
+              dialog.appendChild(list);
+            }
+            const counts = document.createElement("p");
+            counts.textContent = "Neue Kurse: " + preview.createdCourses + ", neue Schüler:innen: " + preview.createdStudents + ", Anmeldungen: " + preview.createdEnrollments + ".";
+            dialog.appendChild(counts);
+            const applyButton = document.createElement("button");
+            applyButton.type = "button";
+            applyButton.textContent = changes.length ? "Änderungen übernehmen" : "CSV-Vorschau übernehmen";
+            const cancelButton = document.createElement("button");
+            cancelButton.type = "button";
+            cancelButton.textContent = changes.length ? "Abbrechen" : "Schließen";
+            let settled = false;
+            function closePreview() {
+              if (settled) return;
+              settled = true;
+              if (dialog.open) dialog.close?.();
+              document.body.removeChild(dialog);
+            }
+            dialog.__closeForSessionLock = closePreview;
+            applyButton.addEventListener("click", async function() {
+              if (settled || applyButton.disabled) return;
+              applyButton.disabled = true;
+              cancelButton.disabled = true;
+              try {
+                await commitCsvOutcome(outcome, previewEpoch, changes);
+                closePreview();
+                if (uiStateEpoch === previewEpoch) window.alert(formatCsvImportSummary(outcome));
+              } catch (error) {
+                if (isStateCommitAborted(error) || uiStateEpoch !== previewEpoch) {
+                  closePreview();
+                  return;
+                }
+                if (error && error.code === "CSV_PREVIEW_STALE") {
+                  closePreview();
+                  importCsvText(csvText2, { requireFreshDecision: true, excludeStartLines: error.excludeStartLines });
+                  return;
+                }
+                applyButton.disabled = false;
+                cancelButton.disabled = false;
+                window.alert("CSV-Import konnte nicht gespeichert werden. Der bisherige Datenbestand bleibt erhalten. " + error.message);
+              }
+            });
+            function cancelPreview() {
+              if (settled || cancelButton.disabled) return;
+              closePreview();
+              if (uiStateEpoch === previewEpoch) window.alert("Import abgebrochen. Keine Änderungen wurden übernommen.");
+            }
+            cancelButton.addEventListener("click", cancelPreview);
+            dialog.addEventListener("cancel", (event) => {
+              event.preventDefault();
+              cancelPreview();
+            });
+            dialog.appendChild(cancelButton);
+            dialog.appendChild(applyButton);
+            document.body.appendChild(dialog);
+            if (dialog.showModal) dialog.showModal();
+            else dialog.open = true;
+            return true;
           }
           const fatalErrors = errors.filter(isFatalCsvImportIssue);
           if (fatalErrors.length > 0) {
@@ -32104,6 +32209,10 @@ ${buildPrintHeaderCss()}
                   return;
                 }
                 try {
+                  if (showCsvConfirmationIfNeeded("skipped")) {
+                    settleStaleDecision();
+                    return;
+                  }
                   const result = await commitCsvOutcome("skipped", decisionEpoch);
                   decisionState = "settled";
                   try {
@@ -32115,7 +32224,7 @@ ${buildPrintHeaderCss()}
                   } catch (e) {
                   }
                 } catch (ex) {
-                  if (ex && ex.code === "CSV_PREVIEW_STALE") {
+                  if (uiStateEpoch === decisionEpoch && ex && ex.code === "CSV_PREVIEW_STALE") {
                     settleStaleDecision();
                     importCsvText(csvText2, { requireFreshDecision: true, excludeStartLines: ex.excludeStartLines });
                     return;
@@ -32142,6 +32251,10 @@ ${buildPrintHeaderCss()}
                   return;
                 }
                 try {
+                  if (showCsvConfirmationIfNeeded("accepted")) {
+                    settleStaleDecision();
+                    return;
+                  }
                   await commitCsvOutcome("accepted", decisionEpoch);
                   decisionState = "settled";
                   try {
@@ -32153,7 +32266,7 @@ ${buildPrintHeaderCss()}
                   } catch (e) {
                   }
                 } catch (ex) {
-                  if (ex && ex.code === "CSV_PREVIEW_STALE") {
+                  if (uiStateEpoch === decisionEpoch && ex && ex.code === "CSV_PREVIEW_STALE") {
                     settleStaleDecision();
                     importCsvText(csvText2, { requireFreshDecision: true, excludeStartLines: ex.excludeStartLines });
                     return;
@@ -32273,85 +32386,7 @@ ${buildPrintHeaderCss()}
               }
               console.warn("CSV-Import-Fehlerdialog konnte nicht angezeigt werden. Anzahl:", errors.length);
             }
-          } else if (requireFreshDecision) {
-            const overlay = document.createElement("div");
-            overlay.style.position = "fixed";
-            overlay.style.inset = "0";
-            overlay.style.background = "rgba(0,0,0,0.45)";
-            overlay.style.display = "flex";
-            overlay.style.alignItems = "center";
-            overlay.style.justifyContent = "center";
-            overlay.style.zIndex = "100200";
-            const dialog = document.createElement("div");
-            dialog.style.background = "var(--bg-card, #fff)";
-            dialog.style.padding = "1rem";
-            dialog.style.borderRadius = "8px";
-            dialog.style.maxWidth = "92%";
-            const title = document.createElement("h3");
-            title.textContent = "CSV-Vorschau nach Neuberechnung";
-            dialog.appendChild(title);
-            const info = document.createElement("p");
-            info.textContent = "Diese Datei wurde nach der letzten Entscheidung neu berechnet und enthält jetzt keine Warnungen. Prüfe die neue Vorschau und bestätige den Import erneut.";
-            dialog.appendChild(info);
-            const counts = document.createElement("p");
-            counts.textContent = "Neue Kurse: " + createdCourses + ", neue Schüler:innen: " + createdStudents + ", Anmeldungen: " + createdEnrollments + ".";
-            dialog.appendChild(counts);
-            const applyButton = document.createElement("button");
-            applyButton.type = "button";
-            applyButton.textContent = "CSV-Vorschau übernehmen";
-            const cancelButton = document.createElement("button");
-            cancelButton.type = "button";
-            cancelButton.textContent = "Schließen";
-            let settled = false;
-            applyButton.addEventListener("click", async function() {
-              if (settled) return;
-              applyButton.disabled = true;
-              cancelButton.disabled = true;
-              try {
-                await commitCsvOutcome("success", previewEpoch);
-                settled = true;
-                try {
-                  document.body.removeChild(overlay);
-                } catch (e) {
-                }
-                window.alert(formatCsvImportSummary("success"));
-              } catch (error) {
-                if (error && error.code === "CSV_PREVIEW_STALE") {
-                  settled = true;
-                  try {
-                    document.body.removeChild(overlay);
-                  } catch (e) {
-                  }
-                  importCsvText(csvText2, { requireFreshDecision: true, excludeStartLines: error.excludeStartLines });
-                  return;
-                }
-                if (isStateCommitAborted(error) || uiStateEpoch !== previewEpoch) {
-                  settled = true;
-                  try {
-                    document.body.removeChild(overlay);
-                  } catch (e) {
-                  }
-                  return;
-                }
-                applyButton.disabled = false;
-                cancelButton.disabled = false;
-                window.alert("CSV-Import konnte nicht gespeichert werden. Der bisherige Datenbestand bleibt erhalten. " + error.message);
-              }
-            });
-            cancelButton.addEventListener("click", function() {
-              if (settled) return;
-              settled = true;
-              try {
-                document.body.removeChild(overlay);
-              } catch (e) {
-              }
-              window.alert("Import abgebrochen. Keine Änderungen wurden übernommen.");
-            });
-            dialog.appendChild(applyButton);
-            dialog.appendChild(cancelButton);
-            overlay.appendChild(dialog);
-            document.body.appendChild(overlay);
-          } else {
+          } else if (!showCsvConfirmationIfNeeded("success")) {
             return commitCsvOutcome("success").then(function() {
               try {
                 window.alert(formatCsvImportSummary("success"));
@@ -32359,6 +32394,7 @@ ${buildPrintHeaderCss()}
               }
               return true;
             }).catch(function(err2) {
+              if (uiStateEpoch !== previewEpoch) return false;
               if (err2 && err2.code === "CSV_PREVIEW_STALE") {
                 importCsvText(csvText2, { requireFreshDecision: true, excludeStartLines: err2.excludeStartLines });
                 return true;
