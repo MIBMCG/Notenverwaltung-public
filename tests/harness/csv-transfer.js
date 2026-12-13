@@ -120,6 +120,16 @@ function loadCsvImporter(modules, initialState, htmlLines) {
   if (!modules.sandbox.document) modules.sandbox.document = createCsvDocumentStub();
   loadCsvImportOrchestrator(modules, htmlLines);
   loadCsvStateCommitter(modules, htmlLines);
+  if (htmlLines) {
+    vm.runInContext([
+      htmlLines.find(line => line.startsWith('  var name = ')),
+      htmlLines.find(line => line.startsWith('  var nameKey = ')),
+      extractFunction(htmlLines, 'personLabels')
+    ].join('\n'), modules.sandbox);
+  } else {
+    vm.runInContext(bundleEsmGraph('src/ui/exam-workspace.js', { globalName: '__examUi' }), modules.sandbox);
+    modules.sandbox.personLabels = modules.sandbox.__examUi.personLabels;
+  }
   const lines = htmlLines || readSourceLines();
   const source = [
     extractFunction(lines, 'isFatalCsvImportIssue'),

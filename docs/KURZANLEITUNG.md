@@ -249,8 +249,8 @@ in der Datei und starte den Import erneut. Fehlende Kursangaben ergänzt die Anw
 
 Ändert ein CSV-Import das schriftliche 3. Prüfungsfach einer bereits
 eingeschriebenen Person, prüfe in der Vorschau den Namen, den Kurs und den
-Wechsel. Bei **Ja → Nein** zählen schriftliche Leistungen in Q4 nicht mehr mit,
-bei **Nein → Ja** zählen sie wieder. Die Noten bleiben gespeichert.
+Wechsel. Bei gleichen Namen im Kurs prüfe auch die Kennung. Bei **Ja → Nein** sind schriftliche Leistungen in Q4 nicht mehr vorgesehen,
+bei **Nein → Ja** sind sie wieder vorgesehen. Für die Wertung gelten die aktiven Kategorien und die Kursgewichtung. Die Noten bleiben gespeichert.
 Bei **Nein** zeigt die Tabelle für die Klausur „nicht vorgesehen“ und für
 den schriftlichen Q4-Durchschnitt einen Strich. Ein vorhandener Altwert
 bleibt als interner Hinweis sichtbar. Im Schülerbericht erscheint er nicht.

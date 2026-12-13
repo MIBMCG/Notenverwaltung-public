@@ -10,6 +10,7 @@ const { createStartElement, createStartDocument } = require('./start-dom');
 function installDashboardModules(sandbox) {
   vm.runInContext(bundleEsmGraph('src/ui/exam-workspace.js', {globalName:'__examUi'}), sandbox);
   sandbox.renderExamWorkspace = sandbox.__examUi.renderExamWorkspace;
+  sandbox.personLabels = sandbox.__examUi.personLabels;
   vm.runInContext(bundleEsmGraph('src/domain/exam-transfer.js', {globalName:'__examTransfer'}), sandbox);
   sandbox.isWrittenTarget = sandbox.__examTransfer.isWrittenTarget;
   vm.runInContext(bundleEsmGraph('src/ui/dashboard-data.js', { globalName: '__dashboard_data_exports' }), sandbox, { filename: 'src/ui/dashboard-data.js.bundle.js' });

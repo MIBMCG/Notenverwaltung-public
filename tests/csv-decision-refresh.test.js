@@ -62,6 +62,37 @@ function setupQ4() {
   return { h, header, existing, added };
 }
 
+test('C1 – Q4-Vorschau unterscheidet Gleichnamige im ganzen Kurs auch bei nur einer Änderung', () => {
+  for (const external of [false, true]) {
+    const { h, header, existing } = setupQ4();
+    const state = h.importer.getState();
+    const domain = h.modules.DomainModel;
+    const second = domain.createStudent({ ...state.students[0], id: 's2' });
+    domain.addStudentToState(state, second);
+    domain.enrollStudentInCourse(state, 'c1', second.id);
+    if (external) {
+      state.students[0].importKey = 'Kennung-A';
+      second.importKey = 'Kennung-B';
+    }
+    h.importer.importCsvText([header, existing.replace(';s1;', external ? ';Kennung-A;' : ';s1;')].join('\n'));
+    const text = collectCsvElementText(h.document.body);
+    assert.match(text, external ? /Kennung-A/ : /\bs1\b/);
+    assert.doesNotMatch(text, /Kennung-B|\bs2\b/);
+    assert.match(text, /Nein → Ja/);
+  }
+});
+
+test('C1 – Q4-Vorschau trennt die vorgesehene Klausur von der Kursgewichtung', () => {
+  const { h, header, existing } = setupQ4();
+  const state = h.importer.getState();
+  state.settings.categories.find(item => item.name === 'Schriftlich').active = false;
+  h.importer.importCsvText([header, existing].join('\n'));
+  const text = collectCsvElementText(h.document.body);
+  assert.match(text, /in Q4 vorgesehen/i);
+  assert.match(text, /Kursgewichtung/);
+  assert.doesNotMatch(text, /zählen in Q4 mit/);
+});
+
 test('R04 – bestehendes Q4-Kennzeichen bleibt nach Überspringen der betroffenen Zeile unverändert', async () => {
   const { h, header, existing, added } = setupQ4();
   const csv = [header, existing.replace(';Mia;', ';;'), added].join('\n');

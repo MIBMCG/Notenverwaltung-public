@@ -1,6 +1,6 @@
 import { bindAssessmentColumnDrag } from '../ui/assessment-column-drag.js';
 import { orderAssessmentColumns, moveAssessmentColumn, replaceVisibleSlots } from '../domain/assessment-column-order.js';
-import { renderExamWorkspace } from '../ui/exam-workspace.js';
+import { personLabels, renderExamWorkspace } from '../ui/exam-workspace.js';
 import { isWrittenTarget } from '../domain/exam-transfer.js';
 import { createDomainModel } from '../domain/domain-model.js';
 import { createGradingLogic } from '../domain/grading-logic.js';
@@ -15532,7 +15532,7 @@ ${buildPrintHeaderCss()}
               dialog.appendChild(title);
               const info = document.createElement('p');
               info.textContent = changes.length
-                ? 'Prüfe die Änderungen vor dem Import. Vorhandene Noten bleiben gespeichert. Abbrechen verwirft den gesamten Import.'
+                ? 'Prüfe die Änderungen vor dem Import. Ob vorgesehene Klausuren in die Note einfließen, hängt von den aktiven Kategorien und der Kursgewichtung ab. Vorhandene Noten bleiben gespeichert. Abbrechen verwirft den gesamten Import.'
                 : 'Diese Datei wurde nach der letzten Entscheidung neu berechnet und enthält jetzt keine Warnungen. Prüfe die neue Vorschau und bestätige den Import erneut.';
               dialog.appendChild(info);
               if (changes.length) {
@@ -15540,14 +15540,19 @@ ${buildPrintHeaderCss()}
                 list.style.maxHeight = '40vh';
                 list.style.overflow = 'auto';
                 list.tabIndex = 0;
+                const labelsByCourse = new Map();
+                const people = new Map(preview.importCandidate.students.map(person => [person.id, person]));
                 for (const change of changes) {
-                  const course = DomainModel.findCourseById(state, change.courseId);
-                  const person = DomainModel.findStudentById(state, change.studentId);
+                  const course = DomainModel.findCourseById(preview.importCandidate, change.courseId);
+                  if (!labelsByCourse.has(course.id)) {
+                    labelsByCourse.set(course.id, personLabels(course.enrollments.map(entry => people.get(entry.studentId))));
+                  }
+                  const label = labelsByCourse.get(course.id).get(change.studentId);
                   const item = document.createElement('li');
-                  item.textContent = person.firstName + ' ' + person.lastName + ' · ' + course.name +
+                  item.textContent = label + ' · ' + course.name +
                     (course.classLabel ? ' (' + course.classLabel + ')' : '') +
-                    (change.to ? ' · Nein → Ja. Schriftliche Leistungen zählen in Q4 mit.'
-                      : ' · Ja → Nein. Schriftliche Leistungen zählen in Q4 nicht mit.');
+                    (change.to ? ' · Nein → Ja. Schriftliche Leistungen sind in Q4 vorgesehen.'
+                      : ' · Ja → Nein. Schriftliche Leistungen sind in Q4 nicht vorgesehen.');
                   list.appendChild(item);
                 }
                 dialog.appendChild(list);

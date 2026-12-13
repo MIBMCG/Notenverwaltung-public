@@ -4,7 +4,7 @@
     "algorithm": "sha256",
     "normalization": "UTF-8 text with CRLF and CR normalized to LF",
     "files": {
-      "Notenverwaltung.html": "cd1952098fa67a33768ad82835195b0d5cac1a605a2464291407c39ea85f3c86",
+      "Notenverwaltung.html": "9c500196ed170c152a2d7499e64107be775d6e658c28ec33dec6ae017897a706",
       "src/document.html": "0ddc5e4d268e94aced3fc18c9ebb45448a0c225c057e37499bd79f0c43d2225c",
       "src/domain/assessment-column-order.js": "89ca319d2b86b41adc2a1af01bbf90f1fe18d3806c2ebbb638610e889e4e9174",
       "src/domain/assessments.js": "a31ea1cfa9472120403512a8ed95801c28c67ed13c9cbae67465ec3d451c68c2",
@@ -34,7 +34,7 @@
       "src/infrastructure/recovery-envelope.js": "3f790646b175c50c8fd8a65a1f6b2bf7817cd26316598c4344330a7755013e48",
       "src/infrastructure/session-coordinator.js": "34488a6c3c3e0eb54e282b5edf57c64636ffd741d05d5682acecfbc378c67d2b",
       "src/infrastructure/storage.js": "f8f199bf4bb51a6a9f7c535fd7547c6a79b4b44d1a732891e84960dd3d4cb0e8",
-      "src/legacy/application.js": "74086201a3e8575e77d7eb1467e11bfb777f7a5455458570bf4aee7703f78b4f",
+      "src/legacy/application.js": "81979d55194dcf45a2998cd43a33f5cdefc98353011383a85702e88bd69f2e4f",
       "src/legacy/early-errors.js": "36fc884f619ecf1fb7067866a492050553950a63f88d1fe072ee724fba911a0e",
       "src/styles/legacy.css": "d03193a55a28d84936b209f76db6a308fef3fd14e01ddc0fc14d48a13a790799",
       "src/transfer/csv-decoding.js": "a4c4ea923c986d21ad0c4caabdb3639a004d379d89569e14f4bc7267e2ddf317",
