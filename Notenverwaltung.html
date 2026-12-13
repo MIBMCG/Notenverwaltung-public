@@ -18318,6 +18318,23 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       }
       return { ok: true };
     }
+    function restoreWithPeriods(candidate, courseId) {
+      const course = DomainModel.findCourseById(candidate, courseId);
+      const archived = { ...course };
+      const previousSettings = GradingLogic.getSettingsForCourse(archived, candidate);
+      if (!DomainModel.restoreCourse(candidate, courseId)) throw new Error("Der Archivkurs ist nicht mehr verfügbar.");
+      const changes = [];
+      for (const assessment of DomainModel.listAssessmentsForCourse(candidate, courseId)) {
+        if (assessment.termAssignment !== "auto") continue;
+        const date = parseAssessmentDateValue(assessment.date);
+        if (!date) continue;
+        const to = GradingLogic.resolveAssessmentTermFromDateValue(date, course, candidate.settings);
+        if (to === assessment.term) continue;
+        changes.push(describePeriodChange(assessment, course, to, previousSettings, candidate.settings, archived));
+        assessment.term = to;
+      }
+      return changes;
+    }
     async function confirmPeriodChanges(changes, introduction) {
       const lines = changes.map((change) => change.courseName + " · " + change.title + (change.date ? " (" + change.date + ")" : "") + "\n" + (change.fromLabel || "ohne Zeitraum") + " → " + (change.toLabel || "ohne Zeitraum") + (change.hasFixedResult ? "\nFestsetzungen bleiben erhalten. Bitte prüfen." : ""));
       const message = [introduction, ...lines, "Jetzt übernehmen?"].join("\n\n");
@@ -22680,18 +22697,26 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
             restoreBtn.type = "button";
             restoreBtn.textContent = "Wiederherstellen";
             restoreBtn.addEventListener("click", async function() {
-              if (!window.confirm("Diesen Kurs wieder als aktiven Kurs freigeben? Der bisherige Archivstand bleibt unveränderlich im Archivverlauf erhalten; der aktive Kurs verwendet anschließend die aktuellen Einstellungen.")) return;
               const courseId = archived.id;
+              const previewEpoch = uiStateEpoch;
               try {
+                const base = JSON.stringify(state);
+                const changes = restoreWithPeriods(JSON.parse(base), courseId);
+                const introduction = "Diesen Kurs wieder aktivieren? Der bisherige Archivstand bleibt im Archivverlauf erhalten. Für den aktiven Kurs gelten die aktuellen Einstellungen.";
+                const accepted = changes.length ? await confirmPeriodChanges(changes, introduction + "\n\nDiese Leistungen wechseln den Zeitraum. Die Durchschnitte können sich ändern.") : window.confirm(introduction);
+                if (!accepted || uiStateEpoch !== previewEpoch) return;
                 await commitStateChange(function(candidate) {
-                  const current = DomainModel.findCourseById(candidate, courseId);
-                  if (!current || !current.archivedAt) throw new Error("Der Archivkurs ist nicht mehr verfügbar.");
-                  DomainModel.restoreCourse(candidate, courseId);
+                  const sameState = JSON.stringify(candidate) === base;
+                  const current = restoreWithPeriods(candidate, courseId);
+                  if (!sameState || JSON.stringify(current) !== JSON.stringify(changes)) {
+                    throw new Error("Der Bestand hat sich geändert. Bitte die Wiederherstellung erneut prüfen.");
+                  }
                 }, { render: false });
+                if (uiStateEpoch !== previewEpoch) return;
                 currentCourseId = courseId;
                 render();
               } catch (error) {
-                if (!isStateCommitAborted(error)) window.alert("Der Kurs konnte nicht wiederhergestellt werden: " + error.message);
+                if (uiStateEpoch === previewEpoch && !isStateCommitAborted(error)) window.alert("Der Kurs konnte nicht wiederhergestellt werden: " + error.message);
               }
             });
             const metadataBtn = document.createElement("button");

@@ -159,6 +159,7 @@ function loadModules({
     { filename: 'src/domain/terms.js.bundle.js' }
   );
   sandbox.parseAssessmentDateValue = sandbox.__terms_exports.parseAssessmentDateValue;
+  sandbox.describePeriodChange = sandbox.__terms_exports.describePeriodChange;
   vm.runInContext(bundleEsmGraph('src/domain/assessments.js', { globalName: '__assessments_exports' }), sandbox);
   sandbox.isCanonicalTerm = sandbox.__assessments_exports.isCanonicalTerm;
   vm.runInContext(

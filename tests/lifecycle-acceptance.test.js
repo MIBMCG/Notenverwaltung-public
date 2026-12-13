@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { loadModules } = require('./harness/load');
+const { buildCourseState, addAssessment, setScore } = require('./harness/fixtures');
 
 const {
   loadDashboardUi,
@@ -179,6 +181,56 @@ test('manuelles Archivieren und Wiederherstellen überleben jeweils ein frisches
   assert.equal(restored.archiveHistory[0].archiveNote, 'Aufbewahrung bis zur Abnahme');
   assert.equal(restoredState.assessments[0].scores[student.id].valueRaw, '2');
   assert.ok(activeCourseCard(restoredApp, course.id), 'wiederhergestellter Kurs muss wieder aktiv sein');
+});
+
+test('R05 – Wechsel Februar auf Januar nach Wiederherstellung, Sperre und Neustart', async () => {
+  const modules = loadModules();
+  const { DomainModel, GradingLogic } = modules;
+  const ctx = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
+  const { state, course, categoryIds, students: [student] } = ctx;
+  course.schoolYearStartYear = 2026;
+  course.upperSecContext = { courseType: 'basic', qualificationYear: 'q3-q4' };
+  DomainModel.setWrittenExamSubjectQ4(state, course.id, student.id, true);
+  const january = { ...state.settings.halfYearSettings.seckII, schoolYearStartYear: 2026, h1EndYear: 2026, h2StartYear: 2027 };
+  state.settings.halfYearSettings.seckII = {
+    ...january, h1EndYear: 2027, h1EndMonth: 1, h1EndDay: 31, h2StartMonth: 2, h2StartDay: 1
+  };
+  const add = (title, categoryId, date, value) => {
+    const assessment = addAssessment(modules, ctx, { title, categoryId, date, term: '2026-H1', termAssignment: 'auto' });
+    setScore(modules, assessment, student.id, value);
+  };
+  add('Januarklausur', categoryIds.written, '2027-01-15', '3');
+  add('Mündlich', categoryIds.oral, '2026-11-17', '13');
+  DomainModel.setTermResult(state, course.id, student.id, '2026-H1', 9);
+  DomainModel.archiveCourse(state, course.id);
+  state.settings.halfYearSettings.seckII = january;
+  const q3 = GradingLogic.computeOverallGrade(course, student.id, state, '2026-H1');
+  assert.equal(q3, 8);
+
+  const app = await loadDashboardUi({ state });
+  await openCourses(app);
+  const before = rawStorageSnapshot(app.storage);
+  app.sandbox.window.confirm = message => !message.includes('Januarklausur');
+  await findByText(app.root, 'Wiederherstellen').dispatch('click');
+  assert.deepEqual(rawStorageSnapshot(app.storage), before);
+  assert.ok((await app.Storage.loadState()).courses[0].archivedAt);
+  const messages = [];
+  app.sandbox.window.confirm = message => { messages.push(message); return true; };
+  await findByText(app.root, 'Wiederherstellen').dispatch('click');
+  const reopened = await reloadApp(app);
+  const saved = await reopened.Storage.loadState();
+  const [exam] = saved.assessments;
+  assert.equal(exam.term, '2026-H2');
+  assert.equal(exam.termAssignment, 'auto');
+  assert.match(messages.join('\n'), /Januarklausur.*2027-01-15\)\n26\/27 Q3 → 26\/27 Q4\nFestsetzungen bleiben erhalten/);
+  const restored = saved.courses[0];
+  assert.equal(restored.archivedAt, null);
+  assert.equal(restored.archiveHistory.length, 1);
+  assert.equal(restored.archiveHistory[0].snapshot.halfYearSettings.seckII.h2StartMonth, 2);
+  assert.equal(DomainModel.getTermResult(restored, student.id, '2026-H1'), 9);
+  const q3After = GradingLogic.computeOverallGrade(restored, student.id, saved, '2026-H1');
+  assert.equal(q3After, 13);
+  assert.equal(GradingLogic.computeOverallGrade(restored, student.id, saved, '2026-H2'), 3);
 });
 
 test('Abbrechen der letzten Schuljahreswechsel-Abfrage verwirft Vorschau und Archivangaben vollständig', async () => {

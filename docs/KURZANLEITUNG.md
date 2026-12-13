@@ -299,6 +299,17 @@ lokale Auswahl. Eine CSV-Datei überträgt keine Symbolwahl.
 In der Sek-I-Notenansicht werden zugeordnete Schüler:innen bereits angezeigt,
 wenn noch keine Leistung angelegt ist. Die Namenssuche funktioniert auch dort.
 
+## Archivierten Kurs wiederherstellen
+
+Wähle unter **Kurse → Archivierte Kurse** beim gewünschten Kurs **Wiederherstellen**.
+Falls sich die Zuordnung einer Leistung ändert, zeigt die Vorschau den bisherigen
+und den neuen Zeitraum. Beginnt Q4 jetzt im Januar, kann etwa die Klausur vom
+15. Januar aus Q3 nach Q4 wechseln. Eigene Kursstichtage gelten weiterhin.
+Manuell zugeordnete Leistungen und Leistungen ohne Datum bleiben im bisherigen Zeitraum.
+
+Bei Abbruch bleibt der Kurs archiviert. Prüfe nach der Übernahme die Rechenwerte
+beider Zeiträume. Festgesetzte Punktzahlen und bestätigte Gutachten bleiben erhalten.
+
 ## Hinweis zum aktuellen Prüfstand
 
 Der aktuelle technische Stand, die noch ausstehenden Desktopfälle und die

@@ -8,7 +8,7 @@ import { createInitialState } from '../domain/initial-state.js';
 import { createInitialAssessmentsForCourse } from '../domain/initial-assessments.js';
 import { getSettingsForCourse } from '../domain/course-settings.js';
 import { isCanonicalTerm } from '../domain/assessments.js';
-import { parseAssessmentDateValue, resolveAssessmentTermFromDateValue } from '../domain/terms.js';
+import { describePeriodChange, parseAssessmentDateValue, resolveAssessmentTermFromDateValue } from '../domain/terms.js';
 import {
   parseCalendarDate,
   calendarDateToLocalDate,
@@ -690,6 +690,25 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
           return { ok: false, message: `${label}: H1 Ende und H2 Start müssen im gewählten Schuljahr liegen.` };
         }
         return { ok: true };
+      }
+
+      function restoreWithPeriods(candidate, courseId) {
+        const course = DomainModel.findCourseById(candidate, courseId);
+        // restoreCourse clears the archive fields needed to label the original semester.
+        const archived = { ...course };
+        const previousSettings = GradingLogic.getSettingsForCourse(archived, candidate);
+        if (!DomainModel.restoreCourse(candidate, courseId)) throw new Error('Der Archivkurs ist nicht mehr verfügbar.');
+        const changes = [];
+        for (const assessment of DomainModel.listAssessmentsForCourse(candidate, courseId)) {
+          if (assessment.termAssignment !== 'auto') continue;
+          const date = parseAssessmentDateValue(assessment.date);
+          if (!date) continue;
+          const to = GradingLogic.resolveAssessmentTermFromDateValue(date, course, candidate.settings);
+          if (to === assessment.term) continue;
+          changes.push(describePeriodChange(assessment, course, to, previousSettings, candidate.settings, archived));
+          assessment.term = to;
+        }
+        return changes;
       }
 
       async function confirmPeriodChanges(changes, introduction) {
@@ -5311,18 +5330,28 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
               const restoreBtn = document.createElement("button");
               restoreBtn.type = "button"; restoreBtn.textContent = "Wiederherstellen";
               restoreBtn.addEventListener("click", async function () {
-                if (!window.confirm("Diesen Kurs wieder als aktiven Kurs freigeben? Der bisherige Archivstand bleibt unveränderlich im Archivverlauf erhalten; der aktive Kurs verwendet anschließend die aktuellen Einstellungen.")) return;
                 const courseId = archived.id;
+                const previewEpoch = uiStateEpoch;
                 try {
+                  const base = JSON.stringify(state);
+                  const changes = restoreWithPeriods(JSON.parse(base), courseId);
+                  const introduction = 'Diesen Kurs wieder aktivieren? Der bisherige Archivstand bleibt im Archivverlauf erhalten. Für den aktiven Kurs gelten die aktuellen Einstellungen.';
+                  const accepted = changes.length
+                    ? await confirmPeriodChanges(changes, introduction + '\n\nDiese Leistungen wechseln den Zeitraum. Die Durchschnitte können sich ändern.')
+                    : window.confirm(introduction);
+                  if (!accepted || uiStateEpoch !== previewEpoch) return;
                   await commitStateChange(function (candidate) {
-                    const current = DomainModel.findCourseById(candidate, courseId);
-                    if (!current || !current.archivedAt) throw new Error('Der Archivkurs ist nicht mehr verfügbar.');
-                    DomainModel.restoreCourse(candidate, courseId);
+                    const sameState = JSON.stringify(candidate) === base;
+                    const current = restoreWithPeriods(candidate, courseId);
+                    if (!sameState || JSON.stringify(current) !== JSON.stringify(changes)) {
+                      throw new Error('Der Bestand hat sich geändert. Bitte die Wiederherstellung erneut prüfen.');
+                    }
                   }, { render: false });
+                  if (uiStateEpoch !== previewEpoch) return;
                   currentCourseId = courseId;
                   render();
                 } catch (error) {
-                  if (!isStateCommitAborted(error)) window.alert('Der Kurs konnte nicht wiederhergestellt werden: ' + error.message);
+                  if (uiStateEpoch === previewEpoch && !isStateCommitAborted(error)) window.alert('Der Kurs konnte nicht wiederhergestellt werden: ' + error.message);
                 }
               });
 
