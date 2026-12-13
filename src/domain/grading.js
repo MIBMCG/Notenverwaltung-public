@@ -156,9 +156,9 @@ export function usesSubcategoryWeights(category, categoryAssessments) {
   });
 }
 
-export function isAssessmentNotScheduledForStudent(course, assessment, studentId, settings) {
+export function isAssessmentNotScheduledForStudent(course, assessment, studentId, settings, evaluationTerm = null) {
   if (course?.schemaMode !== SCHEMA_MODES.UPPERSEC || !assessment || !studentId) return false;
-  const term = assessment.term || resolveAssessmentTermFromDateValue(
+  const term = evaluationTerm || assessment.term || resolveAssessmentTermFromDateValue(
     parseAssessmentDateValue(assessment.date), course, settings
   );
   if (resolveQualificationPhase(course, term) !== 'Q4') return false;
@@ -167,11 +167,11 @@ export function isAssessmentNotScheduledForStudent(course, assessment, studentId
     resolveUpperSecGradingContext(course, studentId, term, settings).status === 'general-only';
 }
 
-export function computeCategoryAverage(assessments, course, studentId, categoryId, settings) {
+export function computeCategoryAverage(assessments, course, studentId, categoryId, settings, evaluationTerm = null) {
   const category = (settings.categories || []).find(c => c.id === categoryId);
   const categoryAssessments = assessments.filter(assessment =>
     assessment.categoryId === categoryId &&
-    !isAssessmentNotScheduledForStudent(course, assessment, studentId, settings)
+    !isAssessmentNotScheduledForStudent(course, assessment, studentId, settings, evaluationTerm)
   );
 
   function computeFlatAverage() {
@@ -480,13 +480,13 @@ export function computeWeightedOverallForAssessments(assessments, course, studen
   let weightedSum = 0;
   let totalWeight = 0;
   for (const weight of weights) {
-    const categoryAssessments = assessments.filter(assessment => assessment.categoryId === weight.categoryId);
     const categoryAverage = computeCategoryAverage(
-      categoryAssessments,
+      assessments,
       course,
       studentId,
       weight.categoryId,
-      settings
+      settings,
+      term
     );
     if (categoryAverage === null) continue;
     const weightFactor = Number(weight.weightPercent);

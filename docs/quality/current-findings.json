@@ -4,7 +4,7 @@
     "algorithm": "sha256",
     "normalization": "UTF-8 text with CRLF and CR normalized to LF",
     "files": {
-      "Notenverwaltung.html": "ca2ef92e7c671e55e3d189948abe386cce2064e4654c802992f83943e816acc9",
+      "Notenverwaltung.html": "47db41f0553d624de1a162d3321af6cf0135d8cb00e10fce91b174919a0fc7b9",
       "src/document.html": "0ddc5e4d268e94aced3fc18c9ebb45448a0c225c057e37499bd79f0c43d2225c",
       "src/domain/assessment-column-order.js": "89ca319d2b86b41adc2a1af01bbf90f1fe18d3806c2ebbb638610e889e4e9174",
       "src/domain/assessments.js": "a31ea1cfa9472120403512a8ed95801c28c67ed13c9cbae67465ec3d451c68c2",
@@ -18,7 +18,7 @@
       "src/domain/exam-sheet.js": "0b99f1a203c6d0a451bcf5bd770906c0e91db1f2dde345c44e300707d019e136",
       "src/domain/exam-transfer.js": "00ad3cb6854e073b748e59d2e5d7c16f5dccfcf7f6d87c89e04a82bb6f280108",
       "src/domain/grading-logic.js": "da50f55cde023d1c235c6e7082742bd10bd80c5613a4966d22a82be214ab4c00",
-      "src/domain/grading.js": "95ec113b3beb2c786d9441d5c5addea3d07111be8e1dc3dcf0c70f7346619e3b",
+      "src/domain/grading.js": "bf835b40ed243e1a0ce6f8cbfcf7591ce660f1611d9e882dbc2a0b687998997f",
       "src/domain/initial-assessments.js": "2d08fe004ae78ad377bf8197b64e92e84bc0f09f1497ba4e7275feaa5867474f",
       "src/domain/initial-state.js": "fb47e3cdc8e8bc204a1bf5fb43eace2eedde8dc4aaa7322582aaa445e55379b1",
       "src/domain/migrations.js": "5118997dd1e8646c8b8631617187cbd3cf7668096803e9adef7934ba00fdf728",

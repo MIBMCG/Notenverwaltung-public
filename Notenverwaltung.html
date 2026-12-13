@@ -5839,9 +5839,9 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       return Number.isFinite(weight) && weight > 0;
     });
   }
-  function isAssessmentNotScheduledForStudent(course, assessment, studentId, settings) {
+  function isAssessmentNotScheduledForStudent(course, assessment, studentId, settings, evaluationTerm = null) {
     if (course?.schemaMode !== SCHEMA_MODES.UPPERSEC || !assessment || !studentId) return false;
-    const term = assessment.term || resolveAssessmentTermFromDateValue(
+    const term = evaluationTerm || assessment.term || resolveAssessmentTermFromDateValue(
       parseAssessmentDateValue(assessment.date),
       course,
       settings
@@ -5850,10 +5850,10 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
     const writtenId = resolveUpperSecWrittenCategoryId(settings, course);
     return !!writtenId && assessment.categoryId === writtenId && resolveUpperSecGradingContext(course, studentId, term, settings).status === "general-only";
   }
-  function computeCategoryAverage(assessments, course, studentId, categoryId, settings) {
+  function computeCategoryAverage(assessments, course, studentId, categoryId, settings, evaluationTerm = null) {
     const category = (settings.categories || []).find((c) => c.id === categoryId);
     const categoryAssessments = assessments.filter(
-      (assessment) => assessment.categoryId === categoryId && !isAssessmentNotScheduledForStudent(course, assessment, studentId, settings)
+      (assessment) => assessment.categoryId === categoryId && !isAssessmentNotScheduledForStudent(course, assessment, studentId, settings, evaluationTerm)
     );
     function computeFlatAverage() {
       let sum = 0;
@@ -6104,13 +6104,13 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
     let weightedSum = 0;
     let totalWeight = 0;
     for (const weight of weights) {
-      const categoryAssessments = assessments.filter((assessment) => assessment.categoryId === weight.categoryId);
       const categoryAverage = computeCategoryAverage(
-        categoryAssessments,
+        assessments,
         course,
         studentId,
         weight.categoryId,
-        settings
+        settings,
+        term
       );
       if (categoryAverage === null) continue;
       const weightFactor = Number(weight.weightPercent);

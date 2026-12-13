@@ -330,6 +330,21 @@ test('R08 – Q4 ohne Klausur: Altwerte bleiben aus Kategorie- und Gesamtdurchsc
   }
 });
 
+test('R08 – Ein expliziter Auswertungszeitraum bestimmt die persönliche Klausurzulassung', () => {
+  const { grading } = loadPair();
+  const modules = loadModules();
+  const { course, studentId, state, written, category, term } = buildQ4GradeCase(modules);
+  const overall = period => grading.computeWeightedOverallForAssessments(
+    state.assessments, course, studentId, state.settings, period
+  );
+  assert.equal(overall('2025-H1'), 7.5);
+  assert.equal(overall(), 13);
+  written.term = '2025-H1';
+  assert.equal(overall(term), 13);
+  assert.equal(overall(), 7.5);
+  assert.equal(grading.computeCategoryAverage(state.assessments, course, studentId, category.id, state.settings), 2);
+});
+
 test('R08 – Q4 ohne Klausur: Untergewichte gelten je vorgesehener Leistung, unabhängig von der Kursgewichtung', () => {
   const { grading } = loadPair();
   const modules = loadModules();
