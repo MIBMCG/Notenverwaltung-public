@@ -326,12 +326,15 @@ function loadGradesheetRenderer(overrides = {}, moduleOptions = {}) {
     `${extractFunction(lines, 'resolveGradesheetTermFromDateValue')}\n` +
     `${extractFunction(lines, 'formatGradesheetTermLabel')}\n` +
     `${extractFunction(lines, 'resolveGradeColorBand')}\n` +
+    `${extractFunction(lines, 'syncCorrectionActions')}\n` +
     'const enqueueStatePersistenceTransaction = createSerializedTransactionQueue();\n' +
     extractFunction(lines, 'getAssessmentScoreState') + '\n' +
     `${extractFunction(lines, 'renderGradesheetSection')}\n` +
     'globalThis.__renderGradesheet = renderGradesheetSection;';
   Object.assign(modules.sandbox, {
     document,
+    root: document.body,
+    pendingTableChanges: 0,
     parseAssessmentDateValue: modules.sandbox.__terms_exports.parseAssessmentDateValue,
     window: { alert() {}, confirm() { return true; } },
     returningHeader: null,

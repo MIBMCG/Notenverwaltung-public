@@ -1825,6 +1825,13 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
         let correctionView = null;
         let disposeCorrection = null;
         let openingCorrection = false;
+        let pendingTableChanges = 0;
+        function syncCorrectionActions() {
+          for (const button of root.querySelectorAll('[data-correction-id]')) {
+            button.disabled = pendingTableChanges > 0;
+          }
+        }
+
         function canOpenCorrection(assessment) {
           const course = resolveActiveCourseById(assessment.courseId);
           return !!course && isWrittenTarget(course, assessment, GradingLogic.getSettingsForCourse(course, state));
@@ -1848,16 +1855,22 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
         }
 
         async function openCorrection(trigger, courseId) {
-          if (openingCorrection || disposeCorrection || pendingGradesheetNavigation) return;
+          if (openingCorrection) return;
+          const actions = correctionActions('gradesheet');
+          const { correctionId: assessmentId, blockId } = trigger.dataset;
+          function currentTarget() {
+            if (pendingTableChanges || disposeCorrection || !actions.active() || gradesheetView !== 'entry' ||
+                trigger.isConnected === false || currentCourseId !== courseId ||
+                trigger.dataset.correctionId !== assessmentId || root.querySelector('dialog')) return null;
+            const assessment = state.assessments.find(a => a.id === assessmentId && a.courseId === courseId);
+            return assessment && canOpenCorrection(assessment) ? assessment : null;
+          }
+          if (!currentTarget()) return;
           openingCorrection = true;
           try {
             if (!await dashboardTransition.finishActiveEditors()) return;
-            const actions = correctionActions('gradesheet');
-            if (!actions.active() || trigger.isConnected === false ||
-                currentCourseId !== courseId || root.querySelector('dialog')) return;
-            const { correctionId: assessmentId, blockId } = trigger.dataset;
-            const assessment = state.assessments.find(a => a.id === assessmentId && a.courseId === courseId);
-            if (!assessment || !canOpenCorrection(assessment)) return;
+            const assessment = currentTarget();
+            if (!assessment) return;
 
             const workspace = root.querySelector('.gradesheet-workspace');
             const scrollAreas = '.gradesheet-table-wrapper, .collapsible-content, .gradesheet-assessment-list, .app-main';
@@ -7841,6 +7854,18 @@ ${buildPrintHeaderCss()}
           const renderedStudentRows = [];
           let gradesheetStatusControlSequence = 0;
 
+          // Auch nach einem Kurswechsel kann eine ältere Änderung die Tabelle neu aufbauen.
+          async function withTableChange(work) {
+            pendingTableChanges++;
+            try {
+              syncCorrectionActions();
+              return await work();
+            } finally {
+              pendingTableChanges--;
+              syncCorrectionActions();
+            }
+          }
+
           function registerGradesheetEditor(editor) {
             gradesheetEditors.push(editor);
             if (dashboardTransition && typeof dashboardTransition.register === 'function') {
@@ -8590,12 +8615,12 @@ ${buildPrintHeaderCss()}
             );
             if (!ok) return false;
             try {
-              return await persistAssessmentDeletionWithRollback(assessmentId, function (change) {
+              return await withTableChange(() => persistAssessmentDeletionWithRollback(assessmentId, function (change) {
                 return commitStateChange(function (candidate) {
                   requireManagedAssessment(candidate, assessmentId);
                   change(candidate);
                 });
-              });
+              }));
             } catch (error) {
               console.error("Leistung konnte nicht gelöscht werden:", error);
               window.alert(
@@ -8902,7 +8927,7 @@ ${buildPrintHeaderCss()}
             saveStatus.className = 'text-muted';
             saveStatus.style.marginTop = '0.6rem';
             const showSaveError = bindAssessmentFeedback(dateInput, termSelect, saveStatus);
-            saveBtn.addEventListener("click", async function() {
+            saveBtn.addEventListener("click", () => withTableChange(async () => {
               if (saveBtn.disabled) return;
               const newTitle = titleInput.value.trim();
               if (!newTitle) {
@@ -8980,7 +9005,7 @@ ${buildPrintHeaderCss()}
                 saveBtn.disabled = false;
                 cancelBtn.disabled = false;
               }
-            });
+            }));
 
             const cancelBtn = document.createElement("button");
             cancelBtn.textContent = "Abbrechen";
@@ -9340,9 +9365,12 @@ ${buildPrintHeaderCss()}
             });
           }
 
-          async function saveOrder(nextMode, move = null) {
+          function saveOrder(nextMode, move = null) {
             orderSelect.value = mode;
             if (savingOrder || (!move && nextMode === mode)) return;
+            return withTableChange(() => applyOrder(nextMode, move));
+          }
+          async function applyOrder(nextMode, move) {
             savingOrder = true;
             const previousFocus = document.activeElement;
             try {
@@ -9891,7 +9919,7 @@ ${buildPrintHeaderCss()}
           addStatus.className = 'text-muted';
           const showAddError = bindAssessmentFeedback(dateInput, termSelect, addStatus);
 
-          addBtn.addEventListener("click", async function () {
+          addBtn.addEventListener("click", () => withTableChange(async () => {
             if (addBtn.disabled) return;
             const catId = catSelect.value;
             const subcatId = subcatSelect.value || null;
@@ -9979,7 +10007,7 @@ ${buildPrintHeaderCss()}
             } finally {
               addBtn.disabled = false;
             }
-          });
+          }));
 
           const categoryField = document.createElement('div');
           categoryField.className = 'gradesheet-create-field';
@@ -17139,6 +17167,7 @@ ${buildPrintHeaderCss()}
           frame.appendChild(sidebar);
           frame.appendChild(main);
           root.appendChild(frame);
+          if (pendingTableChanges) syncCorrectionActions();
           if (captureBusy) freezeCaptureControls();
           if (focusTargetHeading) {
             const heading = main.querySelector('h2');

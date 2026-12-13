@@ -104,6 +104,93 @@ test('Gutachten aus der Leistungsliste stellt die geöffnete Liste, den Entwurf 
   assert.equal(title().value, 'Nächste Arbeit');
 });
 
+function delayFirstSave(app) {
+  const original = app.Storage.saveState;
+  const pending = {};
+  app.Storage.saveState = candidate => new Promise((resolve, reject) => {
+    app.Storage.saveState = original;
+    pending.release = () => resolve(original.call(app.Storage, candidate));
+    pending.fail = () => reject(Error('Speicher voll'));
+  });
+  return pending;
+}
+
+function startCreation(app, exam) {
+  const list = app.root.querySelector('.gradesheet-assessment-management');
+  list.open = true;
+  app.document.getElementById('gradesheet-new-category').value = exam.categoryId;
+  app.document.getElementById('gradesheet-new-title').value = 'Neue Arbeit';
+  return click(list, 'Leistung hinzufügen');
+}
+
+test('R02 – Leistung wird noch gespeichert', async () => {
+  const { app, exam, open, trigger, saved } = await fixture();
+  const pending = delayFirstSave(app);
+  const creating = startCreation(app, exam);
+  await new Promise(setImmediate);
+  assert.ok(pending.release, 'Die Speicherung der Anlage hat begonnen');
+  const list = app.root.querySelector('.gradesheet-assessment-management');
+  const fromList = list.querySelectorAll('[data-correction-id]').find(b => b.dataset.correctionId === exam.id);
+  for (const action of [fromList, trigger()]) {
+    await action.dispatch('click');
+    const dialog = app.root.querySelector('.exam-dialog')?.className ?? null;
+    assert.equal(dialog, null);
+    assert.equal(action.disabled, true);
+  }
+  pending.release();
+  await creating;
+  assert.ok((await app.Storage.loadState()).assessments.some(a => a.title === 'Neue Arbeit'));
+  assert.equal(trigger().disabled, false);
+  const ready = await open();
+  await enter(ready.querySelector('[data-task]'), '2');
+  await click(ready, 'Schließen');
+  const savedRow = (await saved()).correction.rows[0];
+  assert.equal(savedRow.points.a, 2);
+});
+
+test('R02 – Abgelehnte Anlage gibt beide Gutachtenaktionen wieder frei', async () => {
+  const { app, exam, open } = await fixture();
+  const pending = delayFirstSave(app);
+  const creating = startCreation(app, exam);
+  await new Promise(setImmediate);
+  pending.fail();
+  await creating;
+  assert.match(app.root.textContent, /Speicher voll/);
+  assert.ok(app.root.querySelectorAll('[data-correction-id]').every(b => !b.disabled));
+  await click(await open(), 'Schließen');
+});
+
+test('R02 – Kurswechsel während der Anlage gibt nur die aktuelle Tabelle frei', async () => {
+  const { app, exam, trigger, open, otherExam } = await fixture('grades', { withSecondCourse: true });
+  const previous = trigger();
+  const pending = delayFirstSave(app);
+  const creating = startCreation(app, exam);
+  await new Promise(setImmediate);
+  const chooser = app.document.getElementById('current-course-select');
+  chooser.value = otherExam.courseId;
+  await chooser.dispatch('change');
+  await new Promise(setImmediate);
+  assert.equal(trigger(otherExam.id).disabled, true);
+  pending.release();
+  await creating;
+  await previous.dispatch('click');
+  assert.equal(app.root.querySelector('.exam-dialog'), null);
+  assert.equal(trigger(otherExam.id).disabled, false);
+  await click(await open(otherExam.id), 'Schließen');
+});
+
+test('R02 – Während des Editorabschlusses begonnene Anlage verhindert das Öffnen', async () => {
+  const { app, exam, trigger } = await fixture();
+  const pending = delayFirstSave(app);
+  const opening = trigger().dispatch('click');
+  const creating = startCreation(app, exam);
+  await opening;
+  assert.equal(app.root.querySelector('.exam-dialog')?.className ?? null, null);
+  await new Promise(setImmediate);
+  pending.release();
+  await creating;
+});
+
 test('Ungültige Tabelleneingabe blockiert das Öffnen, ungültige BE das Schließen', async () => {
   const { app, trigger, open, saved } = await fixture();
   const input = app.root.querySelector('.gradesheet-input');
