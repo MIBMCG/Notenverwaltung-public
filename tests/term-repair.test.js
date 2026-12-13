@@ -108,6 +108,7 @@ test('R01 – Reparatur nur an Kopie: manuell, Archiv, abweichendes Althalbjahr 
     ({ assessment, students }) => { assessment.scores[students[0].id] = { status: 'valid', valueRaw: '19' }; },
     ({ course }) => { course.termResults = [{ studentId: 'unknown', term: '2026-H2', points: 2 }]; },
     ({ assessment }) => { assessment.correction = {}; },
+    ctx => addAssessment(modules, ctx, { categoryId: ctx.categoryIds.oral, date: '0207-03-11', termAssignment: 'auto' }),
     ctx => addAssessment(modules, ctx, { categoryId: ctx.categoryIds.oral, term: '???' })
   ]) {
     const ctx = damaged();

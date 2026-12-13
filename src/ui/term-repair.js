@@ -51,7 +51,7 @@ export function findRepairableTerms(raw) {
       throw invalid();
     }
     affected.push({ assessmentId: id, date, term });
-    return { ...assessment, term: null };
+    return { ...assessment, date: null, term: null };
   });
   validate({ ...raw, assessments });
   return affected;

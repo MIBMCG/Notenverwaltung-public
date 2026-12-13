@@ -17580,7 +17580,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
         throw invalid2();
       }
       affected.push({ assessmentId: id2, date, term });
-      return { ...assessment, term: null };
+      return { ...assessment, date: null, term: null };
     });
     validate({ ...raw, assessments });
     return affected;
