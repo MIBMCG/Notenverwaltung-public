@@ -5794,8 +5794,12 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
             : 'Halbjahresnote';
         }
 
-        function listReportedTermsForStudent(course, studentId, assessmentTerms) {
+        function listReportedTermsForStudent(course, studentId, assessmentTerms, currentTerm = null) {
           const terms = new Set((assessmentTerms || []).filter(term => /^\d{4}-H[12]$/.test(String(term || ''))));
+          if (course && !course.archivedAt && GradingLogic.isSchoolYearResultTerm(course, currentTerm) &&
+              GradingLogic.resolveAssessmentTermsForResult(course, currentTerm).some(term => terms.has(term))) {
+            terms.add(currentTerm);
+          }
           for (const result of ((course && course.termResults) || [])) {
             if (result.studentId === studentId && /^\d{4}-H[12]$/.test(String(result.term || ''))) {
               terms.add(result.term);
@@ -5838,7 +5842,15 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
             return GradingLogic.getSettingsForCourse(course, state);
           }
 
-          // Hilfsfunktion: Halbjahr einer Leistung über term/Datum ermitteln
+          function collectStudentReportTerms(course, studentId, assessments, currentTerm = deriveTermFromDateValue(new Date(), course)) {
+            const assessmentTerms = [];
+            for (const asm of assessments) {
+              if (asm.courseId !== course.id || !asm.scores || !asm.scores[studentId]) continue;
+              assessmentTerms.push(getAssessmentTerm(asm, course, deriveTermFromDateValue));
+            }
+            return listReportedTermsForStudent(course, studentId, assessmentTerms, currentTerm);
+          }
+
           // ------------------------------------------------------
           // Abschnitt: PDF-Hilfsfunktionen (Term/Ø-Berechnung)
           // ------------------------------------------------------
@@ -5887,21 +5899,15 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
               const allAssessments = state.assessments || [];
               if (!selectedTerm) {
                 const termAssessmentsMap = new Map();
-                for (const asm of filterPdfOverallAssessments(allAssessments, course)) {
+                const courseAssessments = filterPdfOverallAssessments(allAssessments, course);
+                for (const asm of courseAssessments) {
                   const termValue = getAssessmentTerm(asm, course, deriveTermFromDateValue) || 'no-term';
                   if (!termAssessmentsMap.has(termValue)) termAssessmentsMap.set(termValue, []);
                   termAssessmentsMap.get(termValue).push(asm);
                 }
 
-                if (course.schemaMode === DomainModel.SCHEMA_MODES.UPPERSEC) {
-                  const reportedTerms = listReportedTermsForStudent(
-                    course,
-                    student.id,
-                    Array.from(termAssessmentsMap.keys())
-                  ).filter(term => !selectedTerm || term === selectedTerm);
-                  for (const term of reportedTerms) {
-                    if (!termAssessmentsMap.has(term)) termAssessmentsMap.set(term, []);
-                  }
+                for (const term of collectStudentReportTerms(course, student.id, courseAssessments, currentTermForCourse)) {
+                  if (!termAssessmentsMap.has(term)) termAssessmentsMap.set(term, []);
                 }
 
                 const assessmentsByTerm = [];
@@ -6617,17 +6623,7 @@ ${buildPrintHeaderCss()}
             for (const student of filteredStudents) {
               const courses = getCoursesForMassPrint(student.id, courseFilterId);
               for (const course of courses) {
-                const allAssessments = state.assessments || [];
-                const assessmentTerms = [];
-                for (const asm of allAssessments) {
-                  if (asm.courseId !== course.id) continue;
-                  if (!asm.scores || !asm.scores[student.id]) continue;
-                  const term = asm.term || (asm.date ? deriveTermFromDateValue(new Date(asm.date), course) : null);
-                  if (term && term.match(/^\d{4}-H[12]$/)) {
-                    assessmentTerms.push(term);
-                  }
-                }
-                for (const term of listReportedTermsForStudent(course, student.id, assessmentTerms)) {
+                for (const term of collectStudentReportTerms(course, student.id, state.assessments || [])) {
                   allTermsSet.add(term);
                   if (!termCourses.has(term)) termCourses.set(term, new Map());
                   termCourses.get(term).set(course.id, course);
@@ -6704,15 +6700,9 @@ ${buildPrintHeaderCss()}
                   if (termValue === reportTerm) termAssessmentsMap.get(reportTerm).push(asm);
                 }
 
-                if (course.schemaMode === DomainModel.SCHEMA_MODES.UPPERSEC) {
-                  const reportedTerms = listReportedTermsForStudent(
-                    course,
-                    student.id,
-                    Array.from(termAssessmentsMap.keys())
-                  ).filter(term => !selectedTerm || term === selectedTerm);
-                  for (const term of reportedTerms) {
-                    if (!termAssessmentsMap.has(term)) termAssessmentsMap.set(term, []);
-                  }
+                for (const term of collectStudentReportTerms(course, student.id, resultAssessments, currentTermForCourse)) {
+                  if (selectedTerm && term !== selectedTerm) continue;
+                  if (!termAssessmentsMap.has(term)) termAssessmentsMap.set(term, []);
                 }
 
                 // Verarbeite Leistungen pro Halbjahr
@@ -7273,15 +7263,7 @@ ${buildPrintHeaderCss()}
               const detailTermsSet = new Set();
               const detailTermCourses = new Map();
               const collectTermsForCourse = (course) => {
-                const allAssessments = state.assessments || [];
-                const assessmentTerms = [];
-                for (const asm of allAssessments) {
-                  if (asm.courseId !== course.id) continue;
-                  if (!asm.scores || !asm.scores[student.id]) continue;
-                  const term = asm.term || (asm.date ? deriveTermFromDateValue(new Date(asm.date), course) : null);
-                  if (term && term.match(/^\d{4}-H[12]$/)) assessmentTerms.push(term);
-                }
-                for (const term of listReportedTermsForStudent(course, student.id, assessmentTerms)) {
+                for (const term of collectStudentReportTerms(course, student.id, state.assessments || [])) {
                   detailTermsSet.add(term);
                   if (!detailTermCourses.has(term)) detailTermCourses.set(term, new Map());
                   detailTermCourses.get(term).set(course.id, course);
@@ -7434,13 +7416,9 @@ ${buildPrintHeaderCss()}
                     courseBox.appendChild(asmTableScroll);
                   }
 
-                  const assessmentTerms = allAssessments
-                    .filter(asm => asm.scores && asm.scores[student.id])
-                    .map(asm => asm.term || (asm.date ? deriveTermFromDateValue(new Date(asm.date), course) : null));
-                  const reportedTerms = listReportedTermsForStudent(course, student.id, assessmentTerms)
-                    .filter(term => !selectedDetailTerm || term === selectedDetailTerm);
-
                   if (course.schemaMode === DomainModel.SCHEMA_MODES.UPPERSEC) {
+                    const reportedTerms = collectStudentReportTerms(course, student.id, allAssessments)
+                      .filter(term => !selectedDetailTerm || term === selectedDetailTerm);
                     for (const term of reportedTerms) {
                       const presentation = buildUpperSecContextPresentation(course, student.id, term, state);
                       const resultDiv = document.createElement('div');

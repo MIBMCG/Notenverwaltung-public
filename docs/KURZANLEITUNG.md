@@ -275,6 +275,10 @@ bleibt als interner Hinweis sichtbar. Im Schülerbericht erscheint er nicht.
 Das Kopieren der HTML-Datei, Git oder eine Ordnersynchronisierung übertragen die
 Browserdaten nicht. Für den Datenumzug ist die verschlüsselte Backup-Datei nötig.
 
+## Jahresnote in Sek I drucken
+
+Öffne unter **Stammdaten** die **Details** einer Person oder **Berichte für angezeigte Personen**. Wähle im zweiten Halbjahr **H2** für die Jahresgesamtnote. Bei einem aktiven Kurs reicht dafür schon eine Note aus H1 desselben Schuljahrs. Mit **Alle Halbjahre** siehst du im Ausdruck auch die freigegebenen Einzelnoten aus H1.
+
 ## Notentabelle und Klausurkorrektur
 
 Wenn beim Anlegen oder Bearbeiten einer Leistung ein Hinweis zum Schuljahr erscheint, prüfe die Jahreszahl im Feld **Datum**. Das gilt auch bei manueller Halbjahreswahl. Korrigiere das Datum oder leere das Feld vollständig. Dein Entwurf bleibt dafür geöffnet. Bei automatischer Zuordnung ohne Datum gilt für eine neue Leistung das aktuelle Halbjahr, für eine bestehende das zuletzt gespeicherte.

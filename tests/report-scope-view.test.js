@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadDashboardUi, findByText, findByAttribute } = require('./harness/dashboard-app');
+const { buildCourseState, addAssessment, setScore } = require('./harness/fixtures');
 
 class FixedMarch2026Date extends Date {
   constructor(...args) {
@@ -93,6 +94,34 @@ async function reportScopeApp() {
   await settleRender();
   return { app, biology, mathematics, history, ada, bert, clara };
 }
+
+test('R10 – H2-Jahresbericht mit nur einer H1-Note', async () => {
+  class March10 extends Date {
+    constructor(...args) { super(...(args.length ? args : [2027, 2, 10, 12])); }
+    static now() { return new March10().getTime(); }
+  }
+  const probe = await loadDashboardUi({ dateImpl: March10 });
+  const ctx = buildCourseState(probe, { studentCount: 1 });
+  const student = ctx.students[0];
+  const h1 = addAssessment(probe, ctx, { categoryId: ctx.categoryIds.oral, title: 'H1-Vortrag', term: '2026-H1' });
+  setScore(probe, h1, student.id, '3');
+  const app = await loadDashboardUi({ state: ctx.state, dateImpl: March10 });
+  await app.UiShell.init('app');
+  await findByText(findByClass(app.root, 'nav-main'), 'Stammdaten').dispatch('click');
+  await settleRender();
+  const batchSelect = findByAttribute(app.root, 'id', 'students-report-term');
+  await findByText(findByAttribute(app.root, 'data-student-id', student.id), 'Details').dispatch('click');
+  const dialog = findByClass(app.document.body, 'students-detail-dialog');
+  const detailSelect = findByAttribute(dialog, 'id', 'students-detail-term-' + student.id);
+  for (const select of [batchSelect, detailSelect]) {
+    const terms = select.options.map(option => option.value);
+    assert.ok(terms.includes('2026-H2'), select.id + ' enthält nur ' + JSON.stringify(terms));
+    assert.ok(terms.includes('2026-H1'));
+    assert.equal(select.value, '2026-H2');
+  }
+  assert.match(dialog.textContent, /Jahresgesamtnote[\s\S]*3[.,]00/);
+  assert.doesNotMatch(dialog.textContent, /H1-Vortrag/);
+});
 
 // Break caught: a name input event must update the table, available report terms,
 // and truthful selected-person scope from one filter result without opening or saving anything.

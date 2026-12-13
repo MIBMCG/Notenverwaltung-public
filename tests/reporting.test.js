@@ -523,6 +523,7 @@ function loadStudentDetailsConsumer(modules, state, document, currentTerm = '202
     `${extractFunction(lines, 'buildUpperSecResultPresentation')}\n` +
     `${extractFunction(lines, 'buildUpperSecContextPresentation')}\n` +
     `${extractFunction(lines, 'listReportedTermsForStudent')}\n` +
+    `${extractFunction(lines, 'collectStudentReportTerms')}\n` +
     `${extractFunction(lines, 'formatTermLabelForCourses')}\n` +
     `${extractFunction(lines, 'selectedOptionText')}\n` +
     `${extractFunction(lines, 'showStudentDetailsModal')}\n` +
@@ -591,6 +592,9 @@ function loadMassPrintDropdownUpdater(modules, {
     coursesByStudent: new Map([[student.id, reportCourses]]),
     getFilteredStudents: () => nameFilterInput.value ? [] : [student],
     getCoursesForMassPrint: () => reportCourses,
+    deriveTermFromDateValue: (date, course) => modules.GradingLogic.resolveAssessmentTermFromDateValue(
+      date, course, modules.GradingLogic.getSettingsForCourse(course, state)
+    ),
     termSelect,
     currentTermLocal: currentTerm,
     defaultTermValue: '',
@@ -601,6 +605,8 @@ function loadMassPrintDropdownUpdater(modules, {
     document: { createElement: () => ({}) }
   });
   const source = `${extractFunction(sourceLines, 'listReportedTermsForStudent')}\n` +
+    `${extractFunction(sourceLines, 'getAssessmentTerm')}\n` +
+    `${extractFunction(sourceLines, 'collectStudentReportTerms')}\n` +
     `${extractFunction(sourceLines, 'formatTermLabelForCourses')}\n` +
     `${extractFunction(sourceLines, 'updateTermsInDropdown')}\n` +
     'globalThis.__updateMassPrintTerms = updateTermsInDropdown;';
@@ -741,7 +747,9 @@ function loadIndividualAllTermsPdfConsumer(modules, state) {
     openReportWindow: () => print.window.open(),
     window: print.window,
     alert(message) { throw new Error(message); },
-    deriveTermFromDateValue: () => '2025-H2',
+    deriveTermFromDateValue: (date, course) => modules.GradingLogic.resolveAssessmentTermFromDateValue(
+      date, course, modules.GradingLogic.getSettingsForCourse(course, state)
+    ),
     formatTermLabel: term => term,
     escapeHtml: value => String(value == null ? '' : value),
     getEvaluationSettingsForCourse: course => modules.GradingLogic.getSettingsForCourse(course, state),
@@ -759,6 +767,7 @@ function loadIndividualAllTermsPdfConsumer(modules, state) {
     `${extractFunction(lines, 'buildUpperSecResultPresentation')}\n` +
     `${extractFunction(lines, 'buildUpperSecContextPresentation')}\n` +
     `${extractFunction(lines, 'listReportedTermsForStudent')}\n` +
+    `${extractFunction(lines, 'collectStudentReportTerms')}\n` +
     `${extractFunction(lines, 'filterPdfAssessments')}\n` +
     `${extractFunction(lines, 'filterPdfOverallAssessments')}\n` +
     `${extractFunction(lines, 'getPdfOverallLabel')}\n` +
@@ -796,7 +805,9 @@ function loadMassAllTermsPdfConsumer(modules, state, course, student, options = 
     coursesByStudent: new Map([[student.id, courses]]),
     getFilteredStudents: () => [student],
     getCoursesForMassPrint: () => courses,
-    deriveTermFromDateValue: () => '2025-H2',
+    deriveTermFromDateValue: (date, course) => modules.GradingLogic.resolveAssessmentTermFromDateValue(
+      date, course, modules.GradingLogic.getSettingsForCourse(course, state)
+    ),
     formatTermLabel: term => term,
     escapeHtml: value => String(value == null ? '' : value),
     getEvaluationSettingsForCourse: courseItem => modules.GradingLogic.getSettingsForCourse(courseItem, state),
@@ -811,6 +822,7 @@ function loadMassAllTermsPdfConsumer(modules, state, course, student, options = 
     `${extractFunction(lines, 'buildUpperSecResultPresentation')}\n` +
     `${extractFunction(lines, 'buildUpperSecContextPresentation')}\n` +
     `${extractFunction(lines, 'listReportedTermsForStudent')}\n` +
+    `${extractFunction(lines, 'collectStudentReportTerms')}\n` +
     `${extractFunction(lines, 'filterPdfAssessments')}\n` +
     `${extractFunction(lines, 'filterPdfOverallAssessments')}\n` +
     `${extractFunction(lines, 'getPdfOverallLabel')}\n` +
@@ -911,6 +923,52 @@ for (const [schemaMode, visibleValue, hiddenValue, expected] of [
     });
   }
 }
+
+test('R10 – H2-Jahresbericht mit nur einer H1-Note', () => {
+  class March10 extends Date {
+    constructor(...args) { super(...(args.length ? args : [2027, 2, 10, 12])); }
+    static now() { return new March10().getTime(); }
+  }
+  const modules = loadModules({ dateImpl: March10 });
+  const ctx = buildCourseState(modules, { studentCount: 1 });
+  const h1 = addAssessment(modules, ctx, { categoryId: ctx.categoryIds.oral, title: 'H1-Vortrag', term: '2026-H1' });
+  setScore(modules, h1, ctx.students[0].id, '3');
+  const before = JSON.stringify(ctx.state);
+  for (const selectedTerm of ['2026-H2', null, '2026-H1']) {
+    for (const text of bothPrintedReports(modules, ctx, selectedTerm)) {
+      if (selectedTerm === '2026-H1') {
+        assert.doesNotMatch(text, /Jahresgesamtnote/);
+        assert.match(text, /3[.,]00/);
+      } else {
+        assert.match(text, /Jahresgesamtnote[\s\S]*3[.,]00/);
+        assert.equal((text.match(/Jahresgesamtnote \(H1 \+ H2\): 3[.,]00/g) || []).length, 1);
+      }
+      assert.equal((text.match(/H1-Vortrag/g) || []).length, selectedTerm === '2026-H2' ? 0 : 1);
+    }
+  }
+  assert.equal(JSON.stringify(ctx.state), before);
+  h1.visible = false;
+  for (const text of bothPrintedReports(modules, ctx, null)) {
+    assert.doesNotMatch(text, /H1-Vortrag/);
+    assert.match(text, /Jahresgesamtnote[\s\S]*3[.,]00/);
+  }
+  ctx.course.termCutoffs = { h1EndMonth: 3, h1EndDay: 31, h2StartMonth: 4, h2StartDay: 1 };
+  for (const text of bothPrintedReports(modules, ctx, null)) assert.doesNotMatch(text, /Jahresgesamtnote/);
+});
+
+test('R10 – H2 nur für aktive Sek-I-Kurse im laufenden zweiten Halbjahr desselben Schuljahrs ergänzen', () => {
+  const modules = loadModules();
+  const { course, students } = buildCourseState(modules, { studentCount: 1 });
+  const listTerms = loadUiShellHelper(modules, 'listReportedTermsForStudent');
+  const upper = modules.DomainModel.createCourse({ schemaMode: modules.DomainModel.SCHEMA_MODES.UPPERSEC });
+  for (const [testCourse, currentTerm] of [
+    [course, '2026-H1'], [course, '2027-H2'], [{ ...course, archivedAt: '2027-01-15' }, '2026-H2'],
+    [upper, '2026-H2'], [course, null]
+  ]) {
+    assert.deepEqual(Array.from(listTerms(testCourse, students[0].id, ['2026-H1'], currentTerm)), ['2026-H1']);
+  }
+  assert.deepEqual(Array.from(listTerms(course, students[0].id, [], '2026-H2')), []);
+});
 
 test('C3: both H2 reports print one annual grade for each course even with only H1 rows', () => {
   const modules = loadModules();
@@ -1694,8 +1752,15 @@ test('M32: detail labels only an all-term result with included previous term acc
 });
 
 test('M32: batch-print dropdown includes a term finalized without an assessment row', () => {
-  const dropdown = extractFunction(readSourceLines(), 'updateTermsInDropdown');
-  assert.match(dropdown, /listReportedTermsForStudent\(course, student\.id, assessmentTerms\)/);
+  const modules = loadModules();
+  const ctx = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
+  const student = ctx.students[0];
+  modules.DomainModel.setTermResult(ctx.state, ctx.course.id, student.id, '2025-H1', 0);
+  const { update, termSelect } = loadMassPrintDropdownUpdater(modules, {
+    course: ctx.course, student, assessments: [], selectedTerm: ''
+  });
+  update();
+  assert.deepEqual(termSelect.options.map(option => option.value), ['', '2025-H1']);
 });
 
 test('M32: batch-print click keeps a result-only term in its rebuilt dropdown', () => {

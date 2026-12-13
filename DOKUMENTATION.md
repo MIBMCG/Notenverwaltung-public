@@ -350,7 +350,9 @@ Im Q4-Grundkurs bleibt die schriftliche Kategorie über ihre gespeicherte Kennun
 
 Ist für eine Person in Q4 keine Klausur vorgesehen, bleibt die schriftliche Zelle auch bei deaktivierter Kategorie gesperrt. Die Tabelle und die interne Excel-Übergabe weisen einen gespeicherten Altwert gesondert aus. Im Schülerbericht erscheint nur „nicht vorgesehen“. Der Altwert geht weder in die Leistungsstatistik noch in Unterkategorie, Kategoriedurchschnitt oder Rechenwert ein. Der schriftliche Q4-Durchschnitt bleibt damit leer. Fehlt eine andere Kategorie in der Gewichtung, hat das keinen Einfluss auf die persönliche Klausurzulassung.
 
-In Sek I umfasst die Halbjahresnote in H1 die Leistungen aus H1. Die `Jahresgesamtnote (H1 + H2)` im H2-Bericht berücksichtigt die Einzelleistungen beider Halbjahre desselben Schuljahrs, auch wenn ein Kurs nur in H1 Bewertungen enthält. In Sek II gilt jeweils das einzelne Semester.
+In Sek I umfasst die Halbjahresnote in H1 die Leistungen aus H1. Die `Jahresgesamtnote (H1 + H2)` im H2-Bericht berücksichtigt die Einzelleistungen beider Halbjahre desselben Schuljahrs. In Sek II gilt jeweils das einzelne Semester.
+
+Sobald für einen aktiven Sek-I-Kurs H2 beginnt, bieten die Schülerdetails und der Sammeldruck H2 auch bei ausschließlich in H1 erfassten Leistungen desselben Schuljahrs an. Maßgeblich sind das heutige Datum und die für den Kurs geltenden Halbjahresgrenzen. Bei **Alle Halbjahre** zeigen beide Druckwege das Jahresergebnis im H2-Abschnitt. Die H1-Einzelnoten bleiben im H1-Abschnitt. Es wird keine neue Bewertung gespeichert. Für Archivkurse wird kein Zeitraum ergänzt.
 
 Score-Eintraege enthalten:
 
