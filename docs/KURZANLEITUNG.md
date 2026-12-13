@@ -244,6 +244,9 @@ im Klartext enthalten und müssen entsprechend geschützt werden.
 eingeschriebenen Person, prüfe in der Vorschau den Namen, den Kurs und den
 Wechsel. Bei **Ja → Nein** zählen schriftliche Leistungen in Q4 nicht mehr mit,
 bei **Nein → Ja** zählen sie wieder. Die Noten bleiben gespeichert.
+Bei **Nein** zeigt die Tabelle für die Klausur „nicht vorgesehen“ und für
+den schriftlichen Q4-Durchschnitt einen Strich. Ein vorhandener Altwert
+bleibt als interner Hinweis sichtbar. Im Schülerbericht erscheint er nicht.
 **Änderungen übernehmen** speichert den gesamten ausgewählten Import.
 **Abbrechen** verwirft ihn einschließlich neuer Anmeldungen.
 

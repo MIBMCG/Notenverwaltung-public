@@ -3,13 +3,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
-const { loadModules } = require('./harness/load.js');
+const { loadModules, loadExcelExporter } = require('./harness/load.js');
 const { readSourceLines, extractFunction } = require('./harness/extract.js');
-const { buildCourseState, addAssessment, setScore } = require('./harness/fixtures.js');
-const { bundleEsmGraph } = require('./harness/load-esm-graph.js');
+const { buildCourseState, addAssessment, setScore, buildQ4GradeCase } = require('./harness/fixtures.js');
 const { readXlsxWorkbook } = require('./harness/read-xlsx.js');
-
-let excelExportBundle;
 
 function buildInactiveCategoryCase() {
   const modules = loadModules();
@@ -54,41 +51,6 @@ function loadUpperSecContextPresentation(modules) {
     'globalThis.__buildUpperSecContextPresentation = buildUpperSecContextPresentation;';
   vm.runInContext(source, modules.sandbox, { filename: 'buildUpperSecContextPresentation.js' });
   return modules.sandbox.__buildUpperSecContextPresentation;
-}
-
-function loadExcelExporter(modules, state, onDownload, { createWorkbookBlob } = {}) {
-  const lines = readSourceLines();
-  if (!excelExportBundle) {
-    excelExportBundle = bundleEsmGraph('src/transfer/excel-export.js', {
-      globalName: '__excel_export_exports'
-    });
-  }
-  Object.assign(modules.sandbox, {
-    state,
-    Blob,
-    Uint8Array,
-    ArrayBuffer,
-    setTimeout,
-    clearTimeout,
-    downloadTextFile: onDownload,
-    downloadBlobFile: onDownload
-  });
-  vm.runInContext(excelExportBundle, modules.sandbox, { filename: 'src/transfer/excel-export.js.bundle.js' });
-  Object.assign(modules.sandbox, modules.sandbox.__excel_export_exports);
-  modules.sandbox.window.alert = message => { throw new Error(message); };
-  if (createWorkbookBlob) modules.sandbox.createExcelWorkbookBlob = createWorkbookBlob;
-  const source = `${extractFunction(lines, 'resolveAssessmentTermFromDateValue')}\n` +
-    `${extractFunction(lines, 'getAssessmentTerm')}\n` +
-    `${extractFunction(lines, 'isAssessmentNotScheduledForStudent')}\n` +
-    `${extractFunction(lines, 'formatReportScorePresentation')}\n` +
-    `${extractFunction(lines, 'buildUpperSecResultPresentation')}\n` +
-    `${extractFunction(lines, 'buildUpperSecContextPresentation')}\n` +
-    `${extractFunction(lines, 'listReportedTermsForStudent')}\n` +
-    `${extractFunction(lines, 'buildTransferRows')}\n` +
-    `${extractFunction(lines, 'exportTransferExcel')}\n` +
-    'globalThis.__exportTransferExcel = exportTransferExcel;';
-  vm.runInContext(source, modules.sandbox, { filename: 'exportTransferExcel.js' });
-  return modules.sandbox.__exportTransferExcel;
 }
 
 function workbookText(sheet) {
@@ -2199,6 +2161,23 @@ test('C1: selected and all-term reports identify the actual Q4 basis when the le
           assert.ok(!html.includes('nur allgemeiner Teil'));
         }
       }
+    }
+  }
+});
+
+test('R08 – Q4 ohne Klausur: Einzel- und Sammeldruck zeigen nur den gültigen Rechenwert', () => {
+  const modules = loadModules();
+  for (const change of [{ active: false }, {}, { name: 'Schriftliche Arbeiten' }]) {
+    const ctx = buildQ4GradeCase(modules, change);
+    for (const html of bothPrintedReports(modules, ctx, ctx.term)) {
+      assert.match(html, /nicht vorgesehen/);
+      assert.doesNotMatch(html, /Altwert|<td>2<\/td>/);
+      assert.match(html, /Rechenwert: 13\.00/);
+    }
+    modules.DomainModel.setWrittenExamSubjectQ4(ctx.state, ctx.course.id, ctx.studentId, true);
+    for (const html of bothPrintedReports(modules, ctx, ctx.term)) {
+      assert.match(html, /<td>2<\/td>/);
+      assert.doesNotMatch(html, /nicht vorgesehen/);
     }
   }
 });

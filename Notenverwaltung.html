@@ -5839,9 +5839,22 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       return Number.isFinite(weight) && weight > 0;
     });
   }
+  function isAssessmentNotScheduledForStudent(course, assessment, studentId, settings) {
+    if (course?.schemaMode !== SCHEMA_MODES.UPPERSEC || !assessment || !studentId) return false;
+    const term = assessment.term || resolveAssessmentTermFromDateValue(
+      parseAssessmentDateValue(assessment.date),
+      course,
+      settings
+    );
+    if (resolveQualificationPhase(course, term) !== "Q4") return false;
+    const writtenId = resolveUpperSecWrittenCategoryId(settings, course);
+    return !!writtenId && assessment.categoryId === writtenId && resolveUpperSecGradingContext(course, studentId, term, settings).status === "general-only";
+  }
   function computeCategoryAverage(assessments, course, studentId, categoryId, settings) {
     const category = (settings.categories || []).find((c) => c.id === categoryId);
-    const categoryAssessments = assessments.filter((a) => a.categoryId === categoryId);
+    const categoryAssessments = assessments.filter(
+      (assessment) => assessment.categoryId === categoryId && !isAssessmentNotScheduledForStudent(course, assessment, studentId, settings)
+    );
     function computeFlatAverage() {
       let sum = 0;
       let weightSum = 0;
@@ -5861,8 +5874,8 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       let weightedSum = 0;
       let totalWeight = 0;
       for (const subcategory of category.subcategories) {
-        const subcategoryAssessments = assessments.filter(
-          (assessment) => assessment.categoryId === categoryId && assessment.subcategoryId === subcategory.id
+        const subcategoryAssessments = categoryAssessments.filter(
+          (assessment) => assessment.subcategoryId === subcategory.id
         );
         if (subcategoryAssessments.length === 0) continue;
         let subcategorySum = 0;
@@ -6618,12 +6631,6 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
   }
 
   // src/domain/exam-transfer.js
-  function isAssessmentNotScheduledForStudent(course, assessment, studentId, settings) {
-    if (!course || !assessment?.term || !studentId) return false;
-    const context2 = resolveUpperSecGradingContext(course, studentId, assessment.term, settings);
-    if (context2.status !== "general-only" || !settings?.categories?.some((c) => c?.active && c.id === assessment.categoryId)) return false;
-    return !resolveEffectiveCategoryWeights(course, studentId, assessment.term, settings).some((w) => w.categoryId === assessment.categoryId);
-  }
   function isWrittenTarget(course, assessment, settings) {
     if (!course || !assessment || course.id !== assessment.courseId) return false;
     const category = settings?.categories?.find((c) => c?.id === assessment.categoryId);
@@ -8720,6 +8727,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       resolveSchoolYearBoundaries,
       resolveAssessmentTermFromDateValue,
       resolveUpperSecGradingContext,
+      isAssessmentNotScheduledForStudent,
       resolveUpperSecAssessmentWarning,
       resolveEffectiveCategoryWeights,
       resolveAssessmentTermsForResult,
@@ -18806,27 +18814,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       return !!(course && !course.archivedAt && course.schemaMode === DomainModel.SCHEMA_MODES.UPPERSEC && course.upperSecContext && course.upperSecContext.courseType === DomainModel.UPPERSEC_COURSE_TYPES.BASIC && course.upperSecContext.qualificationYear === DomainModel.QUALIFICATION_YEARS.Q3_Q4);
     }
     function isAssessmentNotScheduledForStudent2(course, assessment, studentId, settings) {
-      if (!course || !assessment || !studentId || !assessment.term) return false;
-      const context2 = GradingLogic.resolveUpperSecGradingContext(
-        course,
-        studentId,
-        assessment.term,
-        settings
-      );
-      if (context2.status !== "general-only") return false;
-      const activeCategoryIds = new Set(
-        (Array.isArray(settings && settings.categories) ? settings.categories : []).filter((category) => category && category.active).map((category) => category.id)
-      );
-      if (!activeCategoryIds.has(assessment.categoryId)) return false;
-      const effectiveCategoryIds = new Set(
-        GradingLogic.resolveEffectiveCategoryWeights(
-          course,
-          studentId,
-          assessment.term,
-          settings
-        ).map((item) => item.categoryId)
-      );
-      return !effectiveCategoryIds.has(assessment.categoryId);
+      return GradingLogic.isAssessmentNotScheduledForStudent(course, assessment, studentId, settings);
     }
     function formatReportScorePresentation(course, assessment, studentId, settings, audience = "student") {
       const entry = assessment && assessment.scores ? assessment.scores[studentId] : null;

@@ -12,7 +12,7 @@ import {
   resolveUpperSecWrittenCategoryId,
   listEnrollmentsForCourse
 } from './courses.js';
-import { resolveGradingResultScope } from './terms.js';
+import { parseAssessmentDateValue, resolveAssessmentTermFromDateValue, resolveGradingResultScope } from './terms.js';
 import { parseDecimalInput } from '../formatting/numbers.js';
 
 const UPPERSEC_POINTS_TO_GRADE = Object.freeze({
@@ -156,9 +156,23 @@ export function usesSubcategoryWeights(category, categoryAssessments) {
   });
 }
 
+export function isAssessmentNotScheduledForStudent(course, assessment, studentId, settings) {
+  if (course?.schemaMode !== SCHEMA_MODES.UPPERSEC || !assessment || !studentId) return false;
+  const term = assessment.term || resolveAssessmentTermFromDateValue(
+    parseAssessmentDateValue(assessment.date), course, settings
+  );
+  if (resolveQualificationPhase(course, term) !== 'Q4') return false;
+  const writtenId = resolveUpperSecWrittenCategoryId(settings, course);
+  return !!writtenId && assessment.categoryId === writtenId &&
+    resolveUpperSecGradingContext(course, studentId, term, settings).status === 'general-only';
+}
+
 export function computeCategoryAverage(assessments, course, studentId, categoryId, settings) {
   const category = (settings.categories || []).find(c => c.id === categoryId);
-  const categoryAssessments = assessments.filter(a => a.categoryId === categoryId);
+  const categoryAssessments = assessments.filter(assessment =>
+    assessment.categoryId === categoryId &&
+    !isAssessmentNotScheduledForStudent(course, assessment, studentId, settings)
+  );
 
   function computeFlatAverage() {
     let sum = 0;
@@ -184,8 +198,8 @@ export function computeCategoryAverage(assessments, course, studentId, categoryI
     let totalWeight = 0;
 
     for (const subcategory of category.subcategories) {
-      const subcategoryAssessments = assessments.filter(assessment =>
-        assessment.categoryId === categoryId && assessment.subcategoryId === subcategory.id
+      const subcategoryAssessments = categoryAssessments.filter(assessment =>
+        assessment.subcategoryId === subcategory.id
       );
 
       if (subcategoryAssessments.length === 0) continue;

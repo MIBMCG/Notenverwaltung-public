@@ -71,15 +71,17 @@ function buildRepresentativeCase(modules) {
   return { ...ctx, h1, h2 };
 }
 
-// D4 adds one shared boundary helper while the frozen historical surface stays
-// unchanged. Every older method keeps its order, identity contract and arity.
-test('D4: facade adds the boundary helper without changing the historical surface', () => {
+// Every older method keeps its order, identity contract and arity.
+test('D4 / R08: facade adds boundary and Q4 helpers without changing the historical surface', () => {
   const { createGradingLogic, legacy, modern } = loadPair();
   assert.deepEqual(
-    Object.keys(modern).filter(name => !['resolveSchoolYearBoundaries', 'completeUpperSecPeriods', 'previewPeriodChanges'].includes(name)),
+    Object.keys(modern).filter(name => !['resolveSchoolYearBoundaries', 'completeUpperSecPeriods',
+      'previewPeriodChanges', 'isAssessmentNotScheduledForStudent'].includes(name)),
     Object.keys(legacy)
   );
-  assert.equal(Object.keys(modern).length, 23);
+  assert.equal(Object.keys(modern).length, 24);
+  assert.equal(typeof modern.isAssessmentNotScheduledForStudent, 'function');
+  assert.equal(modern.isAssessmentNotScheduledForStudent.length, 4);
   assert.equal(typeof modern.completeUpperSecPeriods, 'function');
   assert.equal(typeof modern.previewPeriodChanges, 'function');
   assert.equal(typeof modern.resolveSchoolYearBoundaries, 'function');

@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { readSourceLines, extractFunction } = require('./harness/extract.js');
 const { loadModules, localStorageStub } = require('./harness/load.js');
-const { buildCourseState, addAssessment, setScore } = require('./harness/fixtures.js');
+const { buildCourseState, addAssessment, setScore, buildQ4GradeCase } = require('./harness/fixtures.js');
 const { loadEsmGraph } = require('./harness/load-esm-graph.js');
 const { loadDashboardUi, loadGeneratedDashboardUi, findByAttribute } = require('./harness/dashboard-app.js');
 
@@ -4775,6 +4775,27 @@ test('M31: keyboard navigation skips inputs in rows hidden by the name filter', 
 
   assert.equal(helpers.findNextGradesheetInput(inputs, inputs[0], 'ArrowDown'), inputs[2]);
   assert.equal(helpers.findNextGradesheetInput(inputs, inputs[0], 'Tab'), inputs[2]);
+});
+
+test('R08 – Q4 ohne Klausur: Tabelle sperrt die schriftliche Zelle und zeigt keinen Durchschnitt', () => {
+  const { modules, document, render } = loadGradesheetRenderer();
+  for (const change of [{ active: false }, {}, { name: 'Schriftliche Arbeiten' }]) {
+    const { state, course, written, studentId } = buildQ4GradeCase(modules, change);
+    Object.assign(modules.sandbox, { state, currentCourseId: course.id });
+    const container = document.createElement('main');
+    render(container);
+    const writtenCell = () => collectElements(container, el =>
+      el.tagName === 'td' && el.dataset.assessmentId === written.id
+    )[0];
+    const editable = writtenCell().querySelectorAll('.gradesheet-input').length > 0;
+    assert.equal(editable, false);
+    assert.equal(writtenCell().querySelectorAll('.gradesheet-not-scheduled')[0].textContent, 'nicht vorgesehen');
+    assert.equal(writtenCell().querySelectorAll('.gradesheet-not-scheduled-conflict')[0].textContent, 'Vorhandener Wert: 2');
+    assert.deepEqual(readCombinedOverallCells(writtenCell().closest('tr')), ['13.00', '–', '13.00']);
+    modules.DomainModel.setWrittenExamSubjectQ4(state, course.id, studentId, true);
+    render();
+    assert.equal(writtenCell().querySelectorAll('.gradesheet-input')[0].value, '2');
+  }
 });
 
 test('M31: the real Q4 gradesheet replaces only an unmarked written cell with not scheduled', () => {

@@ -1228,29 +1228,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
       }
 
       function isAssessmentNotScheduledForStudent(course, assessment, studentId, settings) {
-        if (!course || !assessment || !studentId || !assessment.term) return false;
-        const context = GradingLogic.resolveUpperSecGradingContext(
-          course,
-          studentId,
-          assessment.term,
-          settings
-        );
-        if (context.status !== 'general-only') return false;
-        const activeCategoryIds = new Set(
-          (Array.isArray(settings && settings.categories) ? settings.categories : [])
-            .filter(category => category && category.active)
-            .map(category => category.id)
-        );
-        if (!activeCategoryIds.has(assessment.categoryId)) return false;
-        const effectiveCategoryIds = new Set(
-          GradingLogic.resolveEffectiveCategoryWeights(
-            course,
-            studentId,
-            assessment.term,
-            settings
-          ).map(item => item.categoryId)
-        );
-        return !effectiveCategoryIds.has(assessment.categoryId);
+        return GradingLogic.isAssessmentNotScheduledForStudent(course, assessment, studentId, settings);
       }
 
       function formatReportScorePresentation(course, assessment, studentId, settings, audience = 'student') {

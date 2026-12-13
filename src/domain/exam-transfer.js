@@ -1,18 +1,11 @@
 import { SCHEMA_MODES, SCORE_STATUS, isKnownWrittenCategory } from './state.js';
 import { findEnrollment, resolveUpperSecWrittenCategoryId } from './courses.js';
 import { getSettingsForCourse } from './course-settings.js';
-import { resolveUpperSecGradingContext, resolveEffectiveCategoryWeights } from './grading.js';
+import { isAssessmentNotScheduledForStudent } from './grading.js';
 import { evaluate, examMapping, sameExamData } from './exam-marking.js';
 import { compareRow, examStudentName, snapshotFor, validateSheet } from './exam-sheet.js';
 
-export function isAssessmentNotScheduledForStudent(course,assessment,studentId,settings) {
-  if (!course || !assessment?.term || !studentId) return false;
-  const context = resolveUpperSecGradingContext(course,studentId,assessment.term,settings);
-  if (context.status !== 'general-only' ||
-      !settings?.categories?.some(c => c?.active && c.id === assessment.categoryId)) return false;
-  return !resolveEffectiveCategoryWeights(course,studentId,assessment.term,settings)
-    .some(w => w.categoryId === assessment.categoryId);
-}
+export { isAssessmentNotScheduledForStudent };
 
 export function isWrittenTarget(course,assessment,settings) {
   if (!course || !assessment || course.id !== assessment.courseId) return false;

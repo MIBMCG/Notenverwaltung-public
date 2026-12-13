@@ -67,4 +67,19 @@ function setScore(modules, assessment, studentId, raw, status) {
   });
 }
 
-module.exports = { buildCourseState, addAssessment, setScore };
+function buildQ4GradeCase(modules, categoryOverrides = {}) {
+  const ctx = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
+  const { state, course, categoryIds } = ctx;
+  const studentId = ctx.students[0].id;
+  course.upperSecContext = { courseType: 'basic', qualificationYear: 'q3-q4' };
+  const term = '2025-H2';
+  const oral = addAssessment(modules, ctx, { categoryId: categoryIds.oral, title: 'Gespräch', term });
+  const written = addAssessment(modules, ctx, { categoryId: categoryIds.written, title: 'Klausur', term });
+  setScore(modules, oral, studentId, '13');
+  setScore(modules, written, studentId, '2');
+  const category = state.settings.categories.find(item => item.id === written.categoryId);
+  Object.assign(category, categoryOverrides);
+  return { ...ctx, written, oral, studentId, category, term };
+}
+
+module.exports = { buildCourseState, addAssessment, setScore, buildQ4GradeCase };
