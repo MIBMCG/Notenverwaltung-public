@@ -1874,6 +1874,11 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
             const positions = Array.from(root.querySelectorAll(scrollAreas), node => [node.scrollLeft, node.scrollTop]);
             const page = [window.scrollX, window.scrollY];
             const details = Array.from(workspace.querySelectorAll('details'), node => node.open);
+            const expandedByTerm = new Map();
+            for (const header of workspace.querySelectorAll('.collapsible-header')) {
+              const term = header.getAttribute('aria-controls')?.match(/^gradesheet-term-(.+)$/)?.[1];
+              if (term) expandedByTerm.set(term, header.getAttribute('aria-expanded') === 'true');
+            }
             const draft = new Map(Array.from(workspace.querySelectorAll('[data-lock-draft]'), field => [field.id, draftValue(field)]));
             const search = workspace.querySelector('.gradesheet-student-search').value;
             const dialog = document.createElement('dialog');
@@ -1913,7 +1918,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
                 render();
                 return;
               }
-              returningHeader = { blockId, search, draft };
+              returningHeader = { blockId, search, draft, expandedByTerm };
               try { render(); } finally { returningHeader = null; }
               if (!actions.active()) return;
               const restored = root.querySelector('.gradesheet-workspace');
@@ -10644,7 +10649,7 @@ ${buildPrintHeaderCss()}
             const collapsedFlag = persistCollapse
               ? (isPrev ? !!course._prevCollapsed : !!course._currCollapsed)
               : false;
-            const isOpen = !collapsedFlag || restore?.blockId === termKeyRaw;
+            const isOpen = restore?.blockId === termKeyRaw || (restore?.expandedByTerm?.get(termKeyRaw) ?? !collapsedFlag);
             header.className = 'collapsible-header' + (isOpen ? '' : ' collapsed');
             header.setAttribute('aria-expanded', String(isOpen));
 

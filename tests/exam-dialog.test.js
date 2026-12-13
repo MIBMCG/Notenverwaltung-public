@@ -15,12 +15,15 @@ async function enter(input, value) {
   input.value = value;
   await input.dispatch('input');
 }
-async function fixture(schemaMode = 'grades', { withSecondCourse = false, max = 2, studentCount, extraTaskIds = [] } = {}) {
-  const modules = loadModules();
+async function fixture(schemaMode = 'grades', {
+  withSecondCourse = false, max = 2, studentCount, extraTaskIds = [], currentTerm, nextTerm, dateImpl = Date
+} = {}) {
+  const modules = loadModules({ dateImpl });
   const ctx = buildCourseState(modules, { schemaMode, studentCount });
   const { course, state } = ctx;
   state.lastGradesheetCourseId = course.id;
-  const options = { categoryId: ctx.categoryIds.written, title: 'Arbeit' };
+  const options = { categoryId: ctx.categoryIds.written, title: 'Arbeit', term: currentTerm };
+  if (nextTerm) addAssessment(modules, ctx, { ...options, title: 'Folgearbeit', term: nextTerm });
   const empty = addAssessment(modules, ctx, options);
   const exam = addAssessment(modules, ctx, options);
   exam.correction = createSheet({ ...suggestProfile(course), reviewed: true });
@@ -33,7 +36,7 @@ async function fixture(schemaMode = 'grades', { withSecondCourse = false, max = 
     modules.DomainModel.enrollStudentInCourse(state, otherCourse.id, ctx.students[0].id);
     otherExam = addAssessment(modules, { ...ctx, course: otherCourse }, options);
   }
-  const app = await loadDashboardUi({ state });
+  const app = await loadDashboardUi({ state, dateImpl });
   await app.UiShell.init('app');
   await click(findByAttribute(app.root, 'data-course-id', course.id), 'Noten öffnen');
   const header = (id = exam.id) => app.root.querySelectorAll('.gradesheet-assessment-header')
@@ -86,6 +89,42 @@ test('Gutachten bindet gleichnamige Spalten per ID und kehrt nach Übernahme zur
   await click(setup, 'Änderungen verwerfen');
   await setup.dispatch('cancel');
   assert.equal(app.document.activeElement, trigger(empty.id));
+});
+
+test('R14 – eingeklapptes Folgesemester', async t => {
+  for (const [mode, date, currentTerm, nextTerm, block] of [
+    ['uppersec', '2026-12-13', '2026-H1', '2026-H2', '2026-H1'],
+    ['grades', '2027-03-15', '2026-H2', '2027-H1', 'combined']
+  ]) {
+    class FixedDate extends Date {
+      constructor(...args) { super(...(args.length ? args : [date + 'T12:00:00'])); }
+    }
+    const { app, exam, trigger } = await fixture(mode, { currentTerm, nextTerm, dateImpl: FixedDate });
+    const termToggle = () => findByAttribute(app.root, 'aria-controls', 'gradesheet-term-' + nextTerm);
+    const search = () => app.root.querySelector('.gradesheet-student-search');
+    const scroll = () => trigger().closest('table').parentNode;
+    const list = () => app.root.querySelector('.gradesheet-assessment-management');
+    assert.equal(trigger().dataset.blockId, block);
+    for (const fromList of [false, true]) {
+      await t.test(block + (fromList ? ' · Leistungsliste' : ' · Spaltenkopf'), async () => {
+        if (termToggle().getAttribute('aria-expanded') === 'true') await termToggle().dispatch('click');
+        assert.equal(termToggle().getAttribute('aria-expanded'), 'false');
+        await enter(search(), 'Testperson1');
+        scroll().scrollLeft = 121;
+        if (fromList) list().open = true;
+        const action = () => fromList ? list().querySelectorAll('[data-correction-id]')
+          .find(item => item.dataset.correctionId === exam.id) : trigger();
+        await action().dispatch('click');
+        await click(app.root.querySelector('.exam-dialog'), 'Schließen');
+        const q2 = termToggle();
+        assert.equal(q2.getAttribute('aria-expanded'), 'false');
+        assert.ok(app.document.getElementById(q2.getAttribute('aria-controls')).classList.contains('hidden'));
+        assert.equal(search().value, 'Testperson1');
+        assert.equal(app.document.activeElement, action());
+        assert.equal(scroll().scrollLeft, 121);
+      });
+    }
+  }
 });
 
 test('Gutachten aus der Leistungsliste stellt die geöffnete Liste, den Entwurf und den Fokus wieder her', async () => {
