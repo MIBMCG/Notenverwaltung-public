@@ -995,6 +995,8 @@ Der JSON-Import kann:
 - Raw-verschluesselte Backups laden.
 - importierte Daten optional mit dem aktuellen Datenbestand zusammenfuehren.
 
+Jeder Kurs braucht ein bekanntes Notenschema (`schemaMode`). Gültig sind `grades` für Sek I und `uppersec` für Sek II. Fehlt das Schema am Kurs oder ist es unbekannt, endet der Import vor der Vorschau. Das gilt auch für unbekannte Schemawerte im Archiv. Ältere Archiv-Snapshots ohne eigenes Schema verwenden weiterhin das Schema des Verlaufseintrags oder, falls es dort ebenfalls fehlt, das des Kurses.
+
 Für archivierte Kurse muss das Archivdatum als Kalenderdatum oder ISO-Zeitstempel in Textform vorliegen. Eine Zahl oder ein Archiv-Snapshot ohne Archivdatum führt zum Abbruch. Bei aktiven Kursen darf `archivedAt` fehlen oder `null` sein. Ein früherer Archivverlauf bleibt nach der Reaktivierung zulässig.
 
 Vor der Vorschau prüft die Anwendung an einer Kopie, ob alle Leistungen ihre Kennung und Kurszuordnung behalten und die Korrekturen einschließlich bestätigter Gutachten unverändert bleiben. Erst danach ordnet sie beim Zusammenführen die Daten den lokalen Kursen zu. Bei einem Fehler bleibt der lokale Bestand erhalten.

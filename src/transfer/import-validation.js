@@ -87,8 +87,6 @@ export function assertImportPreserved(before, after) {
 }
 
 export function validateImportedState(candidate) {
-  const correctionErrors = validateRawCorrections(candidate);
-  if (correctionErrors.length) throw new Error(correctionErrors.join(' '));
   if (!candidate || typeof candidate !== 'object') throw new Error('Die Datei enthält keinen gültigen Datenbestand.');
   if (!Array.isArray(candidate.students) || !Array.isArray(candidate.courses) || !Array.isArray(candidate.assessments) || !candidate.settings || typeof candidate.settings !== 'object') {
     throw new Error('Erforderliche Bereiche students, courses, assessments oder settings fehlen.');
@@ -107,8 +105,16 @@ export function validateImportedState(candidate) {
   const studentIds = requireUniqueIds(candidate.students, 'Schüler');
   const courseIds = requireUniqueIds(candidate.courses, 'Kurse');
   requireUniqueIds(candidate.assessments, 'Leistungen');
+  const schemaModes = Object.values(SCHEMA_MODES);
+  const validateSchema = (course, mode, label) => {
+    if (schemaModes.includes(mode)) return;
+    const name = (typeof course.name === 'string' && course.name.trim()) || course.id;
+    const reason = mode == null || mode === '' ? 'fehlt das Notenschema' : 'ist das Notenschema unbekannt';
+    throw new Error('Im ' + label + ' „' + name + '“ ' + reason + '.');
+  };
   const owners = new Map(candidate.assessments.map(a => [a.id, a.courseId]));
   for (const course of candidate.courses) {
+    validateSchema(course, course.schemaMode, 'Kurs');
     const { archivedAt } = course;
     if (archivedAt != null && (typeof archivedAt !== 'string' ||
         (!parseCalendarDate(archivedAt) && !parseInstant(archivedAt)))) {
@@ -126,6 +132,9 @@ export function validateImportedState(candidate) {
       throw new Error('Ungültige Spaltenreihenfolge im Kurs.');
     }
   }
+  // Correction profiles depend on the course schema. Report an invalid schema first.
+  const correctionErrors = validateRawCorrections(candidate);
+  if (correctionErrors.length) throw new Error(correctionErrors.join(' '));
   if (!Array.isArray(candidate.settings.categories) || !Array.isArray(candidate.settings.weightTemplates)) {
     throw new Error('Kategorien oder Gewichtungsvorlagen fehlen.');
   }
@@ -160,11 +169,13 @@ export function validateImportedState(candidate) {
       }
     }
   };
-  const validateArchiveSnapshot = (snapshot, label, referencedTemplateId) => {
+  const validateArchiveSnapshot = (snapshot, course, label, referencedTemplateId) => {
     const prefix = label + ': ';
     if (!snapshot || typeof snapshot !== 'object' || !snapshot.gradeMapping || typeof snapshot.gradeMapping !== 'object' || !Array.isArray(snapshot.categories) || !snapshot.halfYearNames || typeof snapshot.halfYearNames !== 'object' || !snapshot.halfYearSettings || typeof snapshot.halfYearSettings !== 'object') {
       throw new Error(prefix + 'Der Bewertungs-Snapshot ist unvollständig.');
     }
+    // Older snapshots inherit the schema from the history entry or its course.
+    if (snapshot.schemaMode != null) validateSchema(course, snapshot.schemaMode, label + ' des Kurses');
     const snapshotCategoryIds = new Set();
     const snapshotSubcategoryIds = new Set();
     for (const category of snapshot.categories) {
@@ -234,7 +245,7 @@ export function validateImportedState(candidate) {
       if (!snapshot || typeof snapshot !== 'object' || !snapshot.gradeMapping || typeof snapshot.gradeMapping !== 'object' || !Array.isArray(snapshot.categories) || !snapshot.halfYearNames || typeof snapshot.halfYearNames !== 'object' || !snapshot.halfYearSettings || typeof snapshot.halfYearSettings !== 'object') {
         throw new Error('Ein archivierter Kurs besitzt keinen vollständigen Bewertungs-Snapshot.');
       }
-      validateArchiveSnapshot(snapshot, 'Archiv-Snapshot', course.weightTemplateId);
+      validateArchiveSnapshot(snapshot, course, 'Archiv-Snapshot', course.weightTemplateId);
       const references = course.archiveRestoreReferences;
       if (references != null) {
         validateRestoreMappings(references.categories, snapshot.categories);
@@ -252,12 +263,11 @@ export function validateImportedState(candidate) {
     }
     for (const historyEntry of course.archiveHistory || []) {
       if (!historyEntry || typeof historyEntry !== 'object' || typeof historyEntry.archivedAt !== 'string' || !historyEntry.archivedAt.trim() ||
-          (historyEntry.schemaMode !== undefined && historyEntry.schemaMode !== null &&
-            !Object.values(SCHEMA_MODES).includes(historyEntry.schemaMode)) ||
           !historyEntry.snapshot || typeof historyEntry.snapshot !== 'object') {
         throw new Error('Archivverlauf: Ein ungueltiger Eintrag wurde gefunden.');
       }
-      validateArchiveSnapshot(historyEntry.snapshot, 'Archivverlauf');
+      if (historyEntry.schemaMode != null) validateSchema(course, historyEntry.schemaMode, 'Archivverlauf des Kurses');
+      validateArchiveSnapshot(historyEntry.snapshot, course, 'Archivverlauf');
     }
   }
   for (const assessment of candidate.assessments) {

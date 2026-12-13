@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadEsmGraph } = require('./harness/load-esm-graph.js');
 const { loadModules } = require('./harness/load.js');
-const { buildCourseState, addAssessment, buildHistoricalArchive } = require('./harness/fixtures.js');
+const { buildCourseState, addAssessment, setScore, buildHistoricalArchive } = require('./harness/fixtures.js');
 
 function loadValidators() {
   return loadEsmGraph('src/transfer/import-validation.js').exports;
@@ -19,6 +19,67 @@ function assertRejectedWithoutMutation(validator, candidate, expected) {
   assert.throws(() => validator(candidate), expected);
   assert.equal(JSON.stringify(candidate), JSON.stringify(before));
 }
+
+test('R13 – unbekanntes Kursschema', () => {
+  const modules = loadModules();
+  const { validateImportedState } = loadValidators();
+  const ctx = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
+  const { state: raw, course, students, categoryIds } = ctx;
+  const term = '2026-H2';
+  for (const value of ['15', '1']) {
+    const item = addAssessment(modules, ctx, { categoryId: categoryIds.oral, term, weight: 1 });
+    setScore(modules, item, students[0].id, value);
+  }
+  assert.equal(course.upperSecContext, null);
+  assert.equal(validateImportedState(raw), true);
+  const migrated = modules.DomainModel.ensureStateShape(cloned(raw));
+  const overall = modules.GradingLogic.computeOverallGrade(migrated.courses[0], students[0].id, migrated, term);
+  assert.equal(overall, 8);
+
+  course.schemaMode = 'sekII';
+  assert.throws(() => validateImportedState(raw), /Schema/i);
+  for (const invalid of ['sekII', ' uppersec', '', null, false, 1, {}, ['grades']]) {
+    course.schemaMode = invalid;
+    assertRejectedWithoutMutation(validateImportedState, raw, /Synthetischer Kurs/);
+  }
+  delete course.schemaMode;
+  assertRejectedWithoutMutation(validateImportedState, raw, /Schema/i);
+
+  const archived = buildHistoricalArchive(modules);
+  archived.courses[0].schemaMode = 'sekII';
+  assertRejectedWithoutMutation(validateImportedState, archived, /Synthetischer Kurs.*Schema/i);
+});
+
+test('R13 – Notenkurs und ältere Archivstände ohne eigenes Schema behalten die Auswertung', () => {
+  const modules = loadModules();
+  const { validateImportedState } = loadValidators();
+  const ctx = buildCourseState(modules, { schemaMode: 'grades', studentCount: 1 });
+  const { state, course, students, categoryIds } = ctx;
+  const term = '2026-H1';
+  const item = addAssessment(modules, ctx, { categoryId: categoryIds.oral, term });
+  setScore(modules, item, students[0].id, '2');
+  const checkGrade = () => {
+    assert.equal(validateImportedState(state), true);
+    const copy = modules.DomainModel.ensureStateShape(cloned(state));
+    assert.equal(modules.GradingLogic.computeOverallGrade(copy.courses[0], students[0].id, copy, term), 2);
+    return copy.courses[0];
+  };
+  checkGrade();
+  modules.DomainModel.archiveCourse(state, course.id);
+  course.archiveSnapshot.schemaMode = 'sekII';
+  assertRejectedWithoutMutation(validateImportedState, state, /Archiv-Snapshot.*Schema/i);
+  delete course.archiveSnapshot.schemaMode;
+  checkGrade();
+  modules.DomainModel.restoreCourse(state, course.id);
+  course.archiveHistory[0].schemaMode = 'uppersec';
+  assert.equal(checkGrade().archiveHistory[0].schemaMode, 'uppersec');
+  course.archiveHistory[0].schemaMode = 'sekII';
+  assertRejectedWithoutMutation(validateImportedState, state, /Archivverlauf.*Schema/i);
+  delete course.archiveHistory[0].schemaMode;
+  assert.equal(checkGrade().archiveHistory[0].schemaMode, 'grades');
+  course.archiveHistory[0].snapshot.schemaMode = 'sekII';
+  assertRejectedWithoutMutation(validateImportedState, state, /Archivverlauf.*Schema/i);
+});
 
 test('R06 – historische Kennungen im Archiv', () => {
   const modules = loadModules();

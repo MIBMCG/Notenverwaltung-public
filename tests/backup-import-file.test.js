@@ -86,6 +86,30 @@ async function createImportHarness(prepareState = () => {}, protection = 'V1') {
 }
 
 for (const format of ['JSON', 'V1', 'V2']) {
+  test(`R13 – unbekanntes Kursschema · ${format} stoppt vor Ersetzen und Zusammenführen`, async () => {
+    const target = await createImportHarness(undefined, format === 'V2' ? 'V2' : 'V1');
+    const { DomainModel, Storage, password, storage } = target.app;
+    const raw = createState(DomainModel, 'Import');
+    raw.courses[0].schemaMode = 'sekII';
+    const bytes = storage.getItem('notenverwaltung_v1_state_enc');
+    const text = format === 'JSON' ? JSON.stringify(raw) : format === 'V1'
+      ? await Storage.exportStateEncrypted(password, raw) : await Storage.encryptForBackup(JSON.stringify(raw));
+    for (const merge of [false, true]) {
+      target.merge.checked = merge;
+      target.setDialogs({ passwords: [password], confirms: [true, true] });
+      await target.importFile({ name: 'Kurs.json', text });
+      assert.equal(target.alerts.length, merge ? 2 : 1);
+      assert.equal(target.confirmations.length, 0, 'Kein Angebot zur Übernahme');
+      assert.match(target.alerts.at(-1), /fehlgeschlagen/);
+      if (format !== 'V2') {
+        assert.match(target.alerts.at(-1), /Schema/i);
+        assert.match(target.alerts.at(-1), /Importkurs/);
+      }
+      assert.equal(storage.getItem('notenverwaltung_v1_state_enc'), bytes);
+      assert.equal(JSON.stringify(await target.loadedState()), target.initialSnapshot);
+    }
+  });
+
   test(`R06 – historische Kennungen im Archiv · ${format}`, async () => {
     const target = await createImportHarness(undefined, format === 'V2' ? 'V2' : 'V1');
     const { Storage, password, storage } = target.app;
