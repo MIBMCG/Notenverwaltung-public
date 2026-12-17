@@ -66,9 +66,9 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
     // Sichtbare Programmversion. Unabhängig von state.version, das nur das Datenformat bezeichnet.
     const APP_RELEASE = Object.freeze({
-  version: "1.8.1",
-  dateIso: "2026-12-13",
-  dateLabel: "13.12.2026"
+      version: "1.8.2",
+      dateIso: "2026-12-17",
+      dateLabel: "17.12.2026"
     });
 
     // ------------------------------------------------------
@@ -5111,7 +5111,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
                 nameCell.textContent = (student.lastName || "") + ", " + (student.firstName || "");
                 const classCell = document.createElement("td");
                 const enrollment = enrollmentByStudentId.get(student.id);
-                classCell.textContent = (enrollment && enrollment.homeClassAtEnrollment) || student.homeClass || "–";
+                classCell.textContent = (enrollment && enrollment.homeClassAtEnrollment) || "–";
                 row.appendChild(nameCell); row.appendChild(classCell);
                 if (showWrittenExamFlag) {
                   const examCell = document.createElement('td');
@@ -5400,8 +5400,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
           }
 
           function promoteHomeClass(value) {
-            const match = /^([5-9])([a-zA-Z])$/.exec(String(value || "").trim());
-            return match ? String(Number(match[1]) + 1) + match[2] : "";
+            return DomainModel.suggestNextHomeClass(value);
           }
 
           function replaceStandaloneClassLabel(courseName, currentLabel, promotedLabel) {
@@ -5523,7 +5522,9 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
             const classTitle = document.createElement("strong"); classTitle.textContent = "Stammklassen-Vorschau"; dialog.appendChild(classTitle);
             const classRows = [];
-            const uniqueClasses = Array.from(new Set((state.students || []).map(s => s.homeClass).filter(Boolean))).sort(compareText);
+            const roster = DomainModel.homeClassRoster(state);
+            const activeStudents = state.students.filter(student => roster.has(student.id));
+            const uniqueClasses = Array.from(new Set(activeStudents.map(s => s.homeClass).filter(Boolean))).sort(compareText);
             const classTable = document.createElement("table");
             const kh = document.createElement("thead"); kh.innerHTML = "<tr><th>Übernehmen</th><th>Bisher</th><th>Neu</th><th>Betroffene Schüler:innen</th></tr>"; classTable.appendChild(kh);
             const kb = document.createElement("tbody");
@@ -5532,7 +5533,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
               const tr = document.createElement("tr");
               const checked = document.createElement("input"); checked.type = "checkbox"; checked.checked = !!suggested; checked.disabled = !suggested;
               const newInput = document.createElement("input"); newInput.type = "text"; newInput.value = suggested; newInput.disabled = !suggested;
-              const count = (state.students || []).filter(s => s.homeClass === oldClass).length;
+              const count = activeStudents.filter(s => s.homeClass === oldClass).length;
               [checked, document.createTextNode(oldClass), newInput, document.createTextNode(String(count))].forEach(content => { const td = document.createElement("td"); td.appendChild(content); tr.appendChild(td); });
               kb.appendChild(tr); classRows.push({ oldClass, checked, newInput });
             }
@@ -5613,7 +5614,15 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
                     let successorIds = [];
                     const candidate = await commitStateChange(function (nextState) {
                       const classMap = new Map(classChanges);
+                      const currentRoster = DomainModel.homeClassRoster(nextState);
                       for (const student of nextState.students || []) {
+                        const enrollments = currentRoster.get(student.id);
+                        if (!enrollments) continue;
+                        for (const enrollment of enrollments) {
+                          if (!enrollment.homeClassAtEnrollment && student.homeClass) {
+                            enrollment.homeClassAtEnrollment = student.homeClass;
+                          }
+                        }
                         if (classMap.has(student.homeClass)) student.homeClass = classMap.get(student.homeClass);
                       }
                       successorIds = [];
@@ -5629,6 +5638,11 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
                         if (plan.action !== 'continue') continue;
                         const successor = DomainModel.createSuccessorCourseCandidate(oldCourse, targetYear, plan);
                         if (!successor) throw new Error('Ein Nachfolgekurs konnte nicht angelegt werden.');
+                        // Eine doppelte ID würde beim erneuten Laden Archiv und Nachfolger zusammenführen.
+                        const baseId = successor.id;
+                        for (let suffix = 2; DomainModel.findCourseById(nextState, successor.id); suffix++) {
+                          successor.id = baseId + '_' + suffix;
+                        }
                         successor.name = input.name || oldCourse.name;
                         successor.classLabel = input.classLabel;
                         successor.enrollments = successor.enrollments.map(function (enrollment) {
@@ -5883,6 +5897,10 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
               : termLabel;
           }
 
+          function formatReportWeight(assessment) {
+            return '×' + String(assessment.weight ?? 1).replace('.', ',');
+          }
+
           // ------------------------------------------------------
           // Hilfsfunktion: PDF-Notenübersicht für einen Schüler erstellen
           // ------------------------------------------------------
@@ -5946,7 +5964,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
                     const rawValue = scorePresentation.text;
                     const numeric = scorePresentation.numeric;
                     const isPoor = (numeric != null) && isPoorValue(course, numeric, rawValue);
-                    return { catName, asmName, asmDate, rawValue, isPoor };
+                    return { catName, asmName, asmDate, rawValue, weight: formatReportWeight(asm), isPoor };
                   });
 
                   let termOverall = null;
@@ -6010,7 +6028,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
                   const rawValue = scorePresentation.text;
                   const numeric = scorePresentation.numeric;
                   const isPoor = (numeric != null) && isPoorValue(course, numeric, rawValue);
-                  return { catName, asmName, asmDate, term: termLabel, rawValue, isPoor };
+                  return { catName, asmName, asmDate, term: termLabel, rawValue, weight: formatReportWeight(asm), isPoor };
                 });
                 coursesData.push({
                   name: course.name || 'Kurs',
@@ -6130,7 +6148,8 @@ ${buildPrintHeaderCss()}
 
             // Schüler-Übersicht
             html += buildPrintHeaderHtml(`Notenübersicht: ${student.lastName || ''}, ${student.firstName || ''}`) + '\n';
-            html += `<div class="info-line"><strong>Klasse:</strong> ${escapeHtml(student.homeClass || '–')} | <strong>Geburtsdatum:</strong> ${escapeHtml(student.birthDate || '–')}</div>\n`;
+            const homeClass = DomainModel.reportHomeClass(state, student, reportCourses, selectedTerm);
+            html += `<div class="info-line"><strong>Klasse:</strong> ${escapeHtml(homeClass)} | <strong>Geburtsdatum:</strong> ${escapeHtml(student.birthDate || '–')}</div>\n`;
 
             // Hilfsfunktion: Rendere eine Kursliste (aktuelle oder archivierte)
             function renderCourseSection(coursesData, sectionTitle) {
@@ -6159,6 +6178,7 @@ ${buildPrintHeaderCss()}
                       sectionHtml += '<th>Name</th>';
                       sectionHtml += '<th>Datum</th>';
                       sectionHtml += '<th>Note/Punkt</th>';
+                      sectionHtml += '<th>Gewichtung</th>';
                       sectionHtml += '</tr></thead>\n<tbody>\n';
                       for (const asm of termData.assessments) {
                         const rowClass = asm.isPoor ? ' class="poor-grade"' : '';
@@ -6167,6 +6187,7 @@ ${buildPrintHeaderCss()}
                         sectionHtml += `<td>${escapeHtml(asm.asmName)}</td>`;
                         sectionHtml += `<td>${escapeHtml(asm.asmDate)}</td>`;
                         sectionHtml += `<td>${escapeHtml(asm.rawValue)}</td>`;
+                        sectionHtml += `<td>${escapeHtml(asm.weight)}</td>`;
                         sectionHtml += '</tr>\n';
                       }
                       sectionHtml += '</tbody></table>\n';
@@ -6197,6 +6218,7 @@ ${buildPrintHeaderCss()}
                     sectionHtml += '<th>Datum</th>';
                     sectionHtml += '<th>Halbjahr</th>';
                     sectionHtml += '<th>Note/Punkt</th>';
+                    sectionHtml += '<th>Gewichtung</th>';
                     sectionHtml += '</tr></thead>\n<tbody>\n';
                     for (const asm of courseData.assessments) {
                       const rowClass = asm.isPoor ? ' class="poor-grade"' : '';
@@ -6206,6 +6228,7 @@ ${buildPrintHeaderCss()}
                       sectionHtml += `<td>${escapeHtml(asm.asmDate)}</td>`;
                       sectionHtml += `<td>${escapeHtml(asm.term || '-')}</td>`;
                       sectionHtml += `<td>${escapeHtml(asm.rawValue)}</td>`;
+                      sectionHtml += `<td>${escapeHtml(asm.weight)}</td>`;
                       sectionHtml += '</tr>\n';
                     }
                     sectionHtml += '</tbody></table>\n';
@@ -6333,7 +6356,7 @@ ${buildPrintHeaderCss()}
             return { coursesByStudent, allClasses };
           }
 
-          const { coursesByStudent, allClasses } = buildStudentCourseIndex();
+          let { coursesByStudent, allClasses } = buildStudentCourseIndex();
 
           function getCoursesForMassPrint(studentId, activeCourseFilterId) {
             return DomainModel.listStudentReportCourses(state, studentId, activeCourseFilterId || null);
@@ -6386,15 +6409,17 @@ ${buildPrintHeaderCss()}
           optAllClasses.textContent = "Alle Stammklassen";
           classFilterSelect.appendChild(optAllClasses);
 
-          const sortedClasses = Array.from(allClasses).sort((a, b) =>
-            compareText(a, b)
-          );
-          for (const cls of sortedClasses) {
-            const opt = document.createElement("option");
-            opt.value = cls;
-            opt.textContent = cls;
-            classFilterSelect.appendChild(opt);
+          function populateClassFilter(selected) {
+            while (classFilterSelect.options.length > 1) classFilterSelect.remove(1);
+            for (const cls of Array.from(allClasses).sort(compareText)) {
+              const opt = document.createElement("option");
+              opt.value = cls;
+              opt.textContent = cls;
+              classFilterSelect.appendChild(opt);
+            }
+            classFilterSelect.value = selected;
           }
+          populateClassFilter('');
 
           classFilterWrapper.appendChild(classFilterLabel);
           classFilterWrapper.appendChild(classFilterSelect);
@@ -6620,12 +6645,201 @@ ${buildPrintHeaderCss()}
               ? 'Kurse: ' + (selectedCourse.name || 'Kurs') +
                 (selectedCourse.classLabel ? ' (' + selectedCourse.classLabel + ')' : '')
               : 'Kurse: Alle aktiven und archivierten Berichtskurse der angezeigten Personen';
-            massPrintTerm.textContent = 'Zeitraumauswahl: ' + selectedOptionText(termSelect, 'Alle Halbjahre');
+            const period = selectedOptionText(termSelect, 'Alle Halbjahre');
+            massPrintTerm.textContent = 'Zeitraumauswahl: ' + period;
+
+            const homeClass = classFilterSelect.value;
+            const restricted = hasAdditionalFilters();
+            const members = currentClassMembers(restricted ? state.students : students);
+            const excluded = restricted ? 0 : students.length - members.length;
+            classPrintRow.hidden = !members.length;
+            classPrintBtn.disabled = classPrintRow.hidden || restricted;
+            correctClassBtn.hidden = classPrintBtn.disabled;
+            clearFiltersBtn.hidden = !restricted;
+            changePeriodBtn.hidden = restricted;
+            classPrintScope.textContent = restricted
+              ? 'Für den Druck der ganzen Klasse ' + homeClass + ' zuerst die zusätzlichen Filter aufheben.'
+              : 'Klasse ' + homeClass + ' · ' + members.length + (members.length === 1 ? ' Person' : ' Personen') + ' · ' + period +
+                (excluded ? ' · ' + excluded + (excluded === 1 ? ' Person' : ' Personen') + ' ohne aktuelle Einschreibung ausgeschlossen' : '');
           }
 
           const massPrintBtn = document.createElement('button');
           massPrintBtn.type = 'button';
           massPrintBtn.textContent = 'PDF für alle angezeigten Schüler drucken';
+
+          function hasAdditionalFilters() {
+            return Boolean((nameFilterInput.value || '').trim() || courseFilterSelect.value);
+          }
+
+          const classPrintRow = document.createElement('div');
+          classPrintRow.className = 'students-class-print';
+          const classPrintScope = document.createElement('span');
+          classPrintScope.id = 'students-class-print-scope';
+          classPrintScope.setAttribute('aria-live', 'polite');
+          classPrintRow.appendChild(classPrintScope);
+
+          let classRoster = DomainModel.homeClassRoster(state);
+          function currentClassMembers(students) {
+            const homeClass = classFilterSelect.value;
+            return homeClass ? students.filter(student => student.homeClass === homeClass && classRoster.has(student.id)) : [];
+          }
+
+          const correctClassBtn = document.createElement('button');
+          correctClassBtn.type = 'button';
+          correctClassBtn.textContent = 'Stammklasse korrigieren';
+          correctClassBtn.setAttribute('aria-haspopup', 'dialog');
+          correctClassBtn.addEventListener('click', openClassCorrection);
+          classPrintRow.appendChild(correctClassBtn);
+
+          function openClassCorrection() {
+            const source = classFilterSelect.value;
+            if (!source || hasAdditionalFilters()) return;
+            const people = currentClassMembers(getFilteredStudents());
+            if (!people.length) return;
+            const dialog = document.createElement('dialog');
+            dialog.className = 'students-class-dialog';
+            dialog.dataset.sessionSensitiveOverlay = 'true';
+            dialog.setAttribute('aria-labelledby', 'class-correction-heading');
+            const heading = document.createElement('h3');
+            heading.id = 'class-correction-heading';
+            heading.textContent = 'Stammklasse korrigieren';
+            dialog.appendChild(heading);
+            const hint = document.createElement('p');
+            hint.textContent = 'Nur die ausgewählten Personen mit aktivem Kurs wechseln die Stammklasse. Noten, Kursnamen und Archive bleiben erhalten.';
+            dialog.appendChild(hint);
+
+            const field = document.createElement('label');
+            field.className = 'students-field';
+            field.textContent = 'Neue Stammklasse';
+            const target = document.createElement('input');
+            target.setAttribute('type', 'text');
+            target.value = DomainModel.suggestNextHomeClass(source);
+            field.appendChild(target);
+            dialog.appendChild(field);
+            const summary = document.createElement('strong');
+            summary.setAttribute('aria-live', 'polite');
+            dialog.appendChild(summary);
+            const list = document.createElement('div');
+            list.className = 'students-class-list';
+            const labels = personLabels(people);
+            const rows = people.map(student => {
+              const label = document.createElement('label');
+              const check = document.createElement('input');
+              check.setAttribute('type', 'checkbox');
+              check.checked = true;
+              label.appendChild(check);
+              const name = document.createElement('span');
+              name.textContent = labels.get(student.id) || student.id;
+              const others = new Set(classRoster.get(student.id).map(enrollment => enrollment.homeClassAtEnrollment)
+                .filter(value => value && value !== source));
+              if (others.size) {
+                const note = document.createElement('small');
+                note.textContent = 'Abweichende Einschreibung bleibt erhalten: ' + Array.from(others).join(', ');
+                name.appendChild(note);
+              }
+              label.appendChild(name);
+              list.appendChild(label);
+              check.addEventListener('change', updatePreview);
+              return { id: student.id, check };
+            });
+            dialog.appendChild(list);
+            const errorText = document.createElement('div');
+            errorText.setAttribute('role', 'alert');
+            dialog.appendChild(errorText);
+            const actions = document.createElement('div');
+            actions.className = 'students-class-actions';
+            const cancel = document.createElement('button');
+            cancel.type = 'button';
+            cancel.textContent = 'Abbrechen';
+            actions.appendChild(cancel);
+            const save = document.createElement('button');
+            save.type = 'button';
+            save.textContent = 'Änderungen übernehmen';
+            actions.appendChild(save);
+            dialog.appendChild(actions);
+
+            let saving = false;
+            function updatePreview() {
+              const count = rows.filter(row => row.check.checked).length;
+              const next = target.value.trim();
+              summary.textContent = source + ' → ' + (next || '…') + ' · ' + count + ' von ' + rows.length + ' ausgewählt';
+              save.disabled = saving || !count || !next || next === source;
+              errorText.textContent = '';
+            }
+            function close(focus) {
+              dialog.close?.();
+              dialog.remove();
+              focus?.focus();
+            }
+            dialog.__closeForSessionLock = () => close(null);
+            dialog.addEventListener('cancel', event => {
+              event.preventDefault();
+              if (!saving) close(correctClassBtn);
+            });
+            cancel.addEventListener('click', () => { if (!saving) close(correctClassBtn); });
+            target.addEventListener('input', updatePreview);
+            save.addEventListener('click', async () => {
+              if (saving || save.disabled) return;
+              const destination = target.value.trim();
+              const ids = rows.filter(row => row.check.checked).map(row => row.id);
+              saving = true;
+              save.disabled = cancel.disabled = target.disabled = true;
+              for (const row of rows) row.check.disabled = true;
+              try {
+                await commitStateChange(candidate => {
+                  DomainModel.correctHomeClasses(candidate, source, destination, ids);
+                }, { render: false });
+              } catch (error) {
+                if (isStateCommitAborted(error)) return;
+                saving = false;
+                cancel.disabled = target.disabled = false;
+                for (const row of rows) row.check.disabled = false;
+                updatePreview();
+                errorText.textContent = 'Änderung nicht gespeichert. ' + error.message;
+                return;
+              }
+              if (!dialog.parentNode) return;
+              ({ coursesByStudent, allClasses } = buildStudentCourseIndex());
+              classRoster = DomainModel.homeClassRoster(state);
+              populateClassFilter(destination);
+              refreshFilteredStudentsView();
+              close(classFilterSelect);
+            });
+            updatePreview();
+            trackDraftFields([target, ...rows.map(row => row.check)]);
+            document.body.appendChild(dialog);
+            dialog.showModal();
+            target.focus();
+          }
+
+          const clearFiltersBtn = document.createElement('button');
+          clearFiltersBtn.type = 'button';
+          clearFiltersBtn.textContent = 'Namens- und Kursfilter aufheben';
+          clearFiltersBtn.addEventListener('click', () => {
+            nameFilterInput.value = '';
+            courseFilterSelect.value = '';
+            refreshFilteredStudentsView();
+            classPrintBtn.focus();
+          });
+          classPrintRow.appendChild(clearFiltersBtn);
+
+          const changePeriodBtn = document.createElement('button');
+          changePeriodBtn.type = 'button';
+          changePeriodBtn.textContent = 'Zeitraum ändern';
+          changePeriodBtn.addEventListener('click', () => {
+            massPrintBox.open = true;
+            termSelect.focus();
+          });
+          classPrintRow.appendChild(changePeriodBtn);
+
+          const classPrintBtn = document.createElement('button');
+          classPrintBtn.type = 'button';
+          classPrintBtn.className = 'students-print-trigger';
+          classPrintBtn.textContent = 'Ganze Klasse drucken';
+          classPrintBtn.setAttribute('aria-describedby', classPrintScope.id);
+          classPrintRow.appendChild(classPrintBtn);
+          filterBox.appendChild(classPrintRow);
+
           // Funktion: Aktualisiere Halbjahre im Dropdown basierend auf aktuellen Filtern
           function updateTermsInDropdown(filteredStudents = getFilteredStudents()) {
             const courseFilterId = courseFilterSelect.value || "";
@@ -6667,19 +6881,25 @@ ${buildPrintHeaderCss()}
             termSelect.value = defaultTermValue;
           }
 
-          massPrintBtn.addEventListener('click', function () {
+          massPrintBtn.addEventListener('click', () => printFilteredStudents());
+          classPrintBtn.addEventListener('click', () => {
+            if (hasAdditionalFilters()) return;
+            const members = currentClassMembers(getFilteredStudents());
+            if (members.length) printFilteredStudents(members);
+          });
+
+          function printFilteredStudents(classMembers) {
             try {
-              // Ermittle aktuell gefilterte Schüler (analog zu refreshTable)
-              const courseFilterId = courseFilterSelect.value || "";
-            const filteredStudents = getFilteredStudents();
+            const courseFilterId = courseFilterSelect.value || "";
+            const filteredStudents = classMembers || getFilteredStudents();
 
             if (filteredStudents.length === 0) {
               alert('Keine Schüler entsprechen dem aktuellen Filter.');
               return;
             }
 
-            // Reuse the filtered assessment-plus-finalization union used by the dropdown updater.
-            updateTermsInDropdown();
+            // Beim Klassendruck den angekündigten Zeitraum auch für die kleinere Gruppe beibehalten.
+            if (!classMembers) updateTermsInDropdown();
             const selectedTerm = termSelect.value || null; // null = alle Halbjahre
 
             // PDF für alle gefilterten Schüler erstellen (ein Schüler pro Seite)
@@ -6745,7 +6965,7 @@ ${buildPrintHeaderCss()}
 
                     const asmName = asm.title || '–';
                     const asmDate = asm.date || '–';
-                    const weight = (asm.weight != null) ? String(asm.weight) : '–';
+                    const weight = formatReportWeight(asm);
 
                     // Score des Schülers holen
                     const scorePresentation = formatReportScorePresentation(
@@ -6812,7 +7032,7 @@ ${buildPrintHeaderCss()}
               allStudentsData.push({
                 lastName: student.lastName || '',
                 firstName: student.firstName || '',
-                homeClass: student.homeClass || '–',
+                homeClass: DomainModel.reportHomeClass(state, student, courses, selectedTerm),
                 birthDate: student.birthDate || '–',
                 courses: coursesData
               });
@@ -6948,6 +7168,7 @@ ${buildPrintHeaderCss()}
                       html += '<th>Name</th>';
                       html += '<th>Datum</th>';
                       html += '<th>Note/Punkt</th>';
+                      html += '<th>Gewichtung</th>';
                       html += '</tr></thead>\n<tbody>\n';
 
                       for (const asm of termData.assessments) {
@@ -6957,6 +7178,7 @@ ${buildPrintHeaderCss()}
                         html += `<td>${escapeHtml(asm.asmName)}</td>`;
                         html += `<td>${escapeHtml(asm.asmDate)}</td>`;
                         html += `<td>${escapeHtml(asm.rawValue)}</td>`;
+                        html += `<td>${escapeHtml(asm.weight)}</td>`;
                         html += '</tr>\n';
                       }
 
@@ -7019,9 +7241,8 @@ ${buildPrintHeaderCss()}
               console.error('Fehler beim Sammeldruck', err);
               alert('Druck konnte nicht erstellt werden: ' + err.message);
             }
-          });
+          }
           massPrintBody.appendChild(massPrintBtn);
-          // massPrintBox.appendChild(massPrintBtn); -- extraction boundary retained for focused report tests.
           section.appendChild(filterBox);
 
           // ------------------------------------------------------
@@ -7223,7 +7444,6 @@ ${buildPrintHeaderCss()}
             infoRow.style.fontSize = '0.9rem';
             infoRow.style.marginBottom = '0.8rem';
             infoRow.className = 'text-muted';
-            infoRow.textContent = 'Klasse: ' + (student.homeClass || '–') + ' | Geburtstag: ' + (student.birthDate || '–');
             dialog.appendChild(infoRow);
 
             const reportCourses = DomainModel.listStudentReportCourses(state, student.id);
@@ -7356,7 +7576,7 @@ ${buildPrintHeaderCss()}
 
                     const asmThead = document.createElement('thead');
                     const asmTr = document.createElement('tr');
-                    ['Leistung', 'Kategorie', 'Datum', 'Halbjahr', 'Note/Punkte', 'Status'].forEach(t => {
+                    ['Leistung', 'Kategorie', 'Datum', 'Halbjahr', 'Note/Punkte', 'Gewichtung', 'Status'].forEach(t => {
                       const th = document.createElement('th');
                       th.textContent = t;
                       th.style.textAlign = 'left';
@@ -7410,6 +7630,10 @@ ${buildPrintHeaderCss()}
                         }
                       } catch (e) {}
                       tr.appendChild(tdValue);
+
+                      const tdWeight = document.createElement('td');
+                      tdWeight.textContent = formatReportWeight(asm);
+                      tr.appendChild(tdWeight);
 
                       const tdStatus = document.createElement('td');
                       if (status === DomainModel.SCORE_STATUS.VALID) tdStatus.textContent = 'gültig';
@@ -7529,6 +7753,8 @@ ${buildPrintHeaderCss()}
             detailPrintScope.appendChild(detailPrintVisibilityHint);
 
             function updateDetailPrintScope() {
+              const homeClass = DomainModel.reportHomeClass(state, student, reportCourses, detailTermSelect?.value);
+              infoRow.textContent = 'Klasse: ' + homeClass + ' | Geburtstag: ' + (student.birthDate || '–');
               detailPrintPerson.textContent = 'Person: ' + (student.lastName || '') +
                 ((student.lastName && student.firstName) ? ', ' : '') + (student.firstName || '');
               detailPrintCourses.textContent = 'Kurse: ' + (reportCourses.length > 0

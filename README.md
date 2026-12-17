@@ -4,7 +4,7 @@
 
 **Noten, Kurse und Schuljahre verwalten – lokal in deinem Browser.**
 
-[Version 1.8.1 vom 13.12.2026](docs/releases/1.8.1.md) · [Kurzanleitung](docs/KURZANLEITUNG.md) · [Prüfstand](docs/ABNAHME.md)
+[Version 1.8.2 vom 17.12.2026](docs/releases/1.8.2.md) · [Kurzanleitung](docs/KURZANLEITUNG.md) · [Prüfstand](docs/ABNAHME.md)
 
 </div>
 
@@ -13,7 +13,7 @@ Notenerfassung in der Sekundarstufe I und II, Auswertungen, Berichte und den
 Schuljahreswechsel. Du benötigst weder ein Benutzerkonto bei einem Dienst noch
 einen Server. Die Anwendung lässt sich nach dem Herunterladen offline nutzen.
 
-In 1.8.1 öffnest du das **Gutachten** direkt an der schriftlichen Leistung. Die Anwendung prüft Datumsangaben beim Speichern und zeigt vor einem CSV-Import, bei wem sich die schriftliche Klausurpflicht in Q4 ändert. [Beispielgutachten mit fiktiver Bewertung](docs/beispiele/2026-12-09/Klausurgutachten-Muster.pdf)
+In 1.8.2 siehst du die **Gewichtung** direkt neben jeder Note in der Notenübersicht. Unter **Stammdaten** kannst du [eine veraltete Stammklasse korrigieren](docs/KURZANLEITUNG.md#eine-veraltete-stammklasse-korrigieren) und [die Übersichten für die ganze Klasse drucken](docs/KURZANLEITUNG.md#eine-ganze-klasse-drucken).
 
 ## Was die Anwendung bietet
 
@@ -21,9 +21,9 @@ In 1.8.1 öffnest du das **Gutachten** direkt an der schriftlichen Leistung. Die
 | --- | --- |
 | **Kurse und Personen** | Kurse organisieren, Schüler:innen zuordnen sowie Kurssymbole und Kachelfarben auswählen |
 | **Noteneingabe** | Leistungen und Gewichtungen verwalten, Noten beziehungsweise Punkte erfassen |
-| **Klausurkorrektur** | Aufgaben bewerten, Noten übernehmen und individuelle A4-Gutachten drucken |
+| **Klausurkorrektur** | Aufgaben bewerten, Noten übernehmen und individuelle [A4-Gutachten](docs/beispiele/2026-12-09/Klausurgutachten-Muster.pdf) drucken |
 | **Auswertung** | Halbjahres- und Jahresansichten, Kursstatistik und Berichte |
-| **Schuljahreswechsel** | Kurse archivieren und Nachfolgekurse anlegen |
+| **Schuljahreswechsel** | Stammklassen nach Vorschau fortführen, Kurse archivieren und Nachfolgekurse anlegen |
 | **Datenaustausch** | Verschlüsselte Backups, CSV-Import/-Export und echte Excel-Arbeitsmappen |
 | **Zugang wiederherstellen** | Separater Offline-Code für lokale Daten und neue Backups |
 | **Darstellung** | Klassisch, Modern ruhig oder Aurora; Hell-/Dunkelmodus, Farben und Bewegung |
@@ -37,7 +37,7 @@ Die [Abnahmeübersicht](docs/ABNAHME.md) nennt die Prüfgrenzen.
 
 ## In wenigen Schritten starten
 
-Lade das Anwendungspaket von der [Release-Seite für 1.8.1](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.8.1)
+Lade das Anwendungspaket von der [Release-Seite für 1.8.2](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.8.2)
 herunter und entpacke es vollständig in einen festen Ordner. Öffne
 `Notenverwaltung.html` im Browser. Beim ersten Start richtest du ein Passwort
 ein, sicherst den separaten Wiederherstellungscode und gibst ihn zur Bestätigung

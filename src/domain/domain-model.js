@@ -20,6 +20,15 @@ export function createDomainModel({ now, termServices } = {}) {
     normalizeSchoolProfile: state.normalizeSchoolProfile,
     createDefaultGradeMapping: state.createDefaultGradeMapping,
     createStudent: students.createStudent,
+    suggestNextHomeClass: students.suggestNextHomeClass,
+    homeClassRoster: students.homeClassRoster,
+    correctHomeClasses: students.correctHomeClasses,
+    reportHomeClass(stateValue, student, reportCourses, term) {
+      return students.reportHomeClass(stateValue, student, reportCourses, term, course => {
+        const settings = termServices.getSettingsForCourse(course, stateValue);
+        return termServices.resolveAssessmentTermFromDateValue(now(), course, settings);
+      });
+    },
     createEnrollment: courses.createEnrollment,
     createCourse: courses.createCourse,
     createCategory: assessments.createCategory,

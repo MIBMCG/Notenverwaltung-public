@@ -1,6 +1,16 @@
-# Abnahme und Prüfgrenzen – Version 1.8.1
+# Abnahme und Prüfgrenzen – Version 1.8.2
 
-## Nachprüfung vom 13.12.2026
+## Notenübersichten und Stammklassen am 17.12.2026
+
+Vor der Freigabe bestanden alle 1.874 lokalen Tests. Geprüft wurden unter anderem der Schuljahreswechsel, die gemeinsame Korrektur mit Ausnahmen sowie die Klassenzuordnung nach Archivierung und Reaktivierung. Bei importierten Kursen ohne eigenes Schuljahr lässt sich aus Leistungen mehrerer Jahre kein eindeutiges Klassenjahr ableiten.
+
+In Chrome 159 blieb die Korrektur von 7n auf 8n nach erneutem Öffnen erhalten. Eine abgewählte Person blieb in der 7n. Die Einzelberichte zeigten die Gewichtungen und die Zuordnung zum jeweiligen Schuljahr. Für 30 fiktive Klassenmitglieder entstanden 30 A4-Seiten mit den jeweiligen Noten und Gewichtungen. Eine Person aus der früheren 8n und eine aus der 8b erschienen auf keiner Seite.
+
+Die Browserprüfung umfasste auch eine schmale Ansicht mit 375 Pixeln Breite und den PDF-Druck. Ein echtes Tablet und ein Ausdruck der neuen Notenübersichten auf Papier waren nicht Teil der Prüfung.
+
+Für den endgültigen Quellstand sind die [GitHub-Prüfläufe](https://github.com/MIBMCG/Notenverwaltung-public/actions) und die Prüfsumme des [Releasepakets 1.8.2](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.8.2) gesondert zu prüfen.
+
+## Frühere Version 1.8.1 vom 13.12.2026
 
 Am Entwicklungsstand `628f29b` bestanden unter Windows mit Node.js 22.23.5 alle 1.854 Tests einschließlich der 21 Pakettests. Die Nachprüfung bestätigte die Korrekturen aller 14 Befunde in den geprüften Abläufen.
 
@@ -8,7 +18,7 @@ Die Proben in Chrome 145 verwendeten erfundene Daten und getrennte V1- und V2-Pr
 
 Die Fensterbreiten von 320 bis 1.280 CSS-Pixeln waren simuliert. Ein echtes Tablet und ein Ausdruck auf Papier stehen noch aus. Die Reparatur setzt einen erhaltenen V1-Bestand mit gültigem Zugang und eindeutig erkennbarem Zuordnungsfehler voraus. Bereits verlorene Einträge lassen sich so nicht zurückholen.
 
-Für den endgültigen Quellstand sind die [GitHub-Prüfläufe](https://github.com/MIBMCG/Notenverwaltung-public/actions) und die Prüfsummen des [Releasepakets 1.8.1](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.8.1) gesondert zu prüfen.
+[Release 1.8.1](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.8.1)
 
 ## Frühere Version 1.8.0
 

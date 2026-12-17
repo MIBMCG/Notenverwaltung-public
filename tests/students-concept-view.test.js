@@ -43,6 +43,29 @@ async function studentsApp({ enrollCarl = true } = {}) {
   return { app, state, biology, mathematics, emmy, carl };
 }
 
+test('Klassenvorschau unterscheidet Namensgleiche und verschwindet beim Sperren ohne Übernahme', async () => {
+  const { state, emmy, carl } = await studentsApp();
+  Object.assign(carl, { homeClass: emmy.homeClass, firstName: emmy.firstName, lastName: emmy.lastName });
+  const app = await loadDashboardUi({ state });
+  await app.UiShell.init('app');
+  await findByText(app.root.querySelector('.nav-main'), 'Stammdaten').dispatch('click');
+  await settleRender();
+  const selector = findByAttribute(app.root, 'id', 'students-class-filter');
+  selector.value = '10a';
+  await selector.dispatch('change');
+  await findByText(app.root, 'Stammklasse korrigieren').dispatch('click');
+  const dialog = app.document.body.querySelector('dialog.students-class-dialog');
+  const labels = dialog.querySelectorAll('label').filter(row => row.textContent.includes('Noether'));
+  assert.equal(labels.length, 2);
+  assert.notEqual(labels[0].textContent, labels[1].textContent);
+  const target = dialog.querySelector('[type="text"]');
+  assert.equal(target.value, '', 'Kein automatischer Vorschlag über Klasse 10 hinaus');
+  target.value = '11a';
+  await target.dispatch('input');
+  await app.Storage.lockSession();
+  assert.equal(app.document.body.querySelector('dialog.students-class-dialog'), null);
+});
+
 test('die Stammdatenübersicht öffnet das Anlageformular erst auf Anforderung und fokussiert das erste Feld', async () => {
   const { app } = await studentsApp();
   const heading = app.root.querySelector('h2');

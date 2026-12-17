@@ -442,8 +442,17 @@ export function archiveCourse(state, courseId, reason = "manual", metadata = {},
   const course = findCourseById(state, courseId);
   if (!course || course.archivedAt) return false;
   assertCourseIdentityAvailable(state, course, true);
-  if (!course.schoolYearStartYear) course.schoolYearStartYear = effectiveCourseYear(state, course);
   course.archiveSnapshot = createArchiveSnapshot(state, course, now);
+  if (!course.schoolYearStartYear) {
+    // Das Importjahr bleibt Teil der Kurskennung. Die Einschreibungen können
+    // bei einem undatierten CSV-Kurs zu einem anderen Leistungsjahr gehören.
+    course.schoolYearStartYear = effectiveCourseYear(state, course);
+    const records = [...listAssessmentsForCourse(state, courseId), ...(course.termResults || [])];
+    const years = new Set(records
+      .filter(item => isCanonicalTerm(item?.term))
+      .map(item => Number(item.term.slice(0, 4))));
+    if (years.size === 1) course.archiveSnapshot.homeClassYear = [...years][0];
+  }
   course.archivedAt = now().toISOString();
   course.archiveReason = reason || "manual";
   course.archiveRetentionUntil = normalizeArchiveRetentionUntil(metadata && metadata.archiveRetentionUntil);

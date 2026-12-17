@@ -1,8 +1,8 @@
-# Veröffentlichung und prüfbarer Quellstand 1.8.1
+# Veröffentlichung und prüfbarer Quellstand 1.8.2
 
 Ziel ist das bestehende öffentliche Repository
 [MIBMCG/Notenverwaltung-public](https://github.com/MIBMCG/Notenverwaltung-public).
-Die [Version 1.8.1 vom 13.12.2026](../releases/1.8.1.md) enthält den geführten Gutachtendialog und die Korrekturen aus der [Nachprüfung der 14 Befunde](../superpowers/reports/2026-12-13-review-korrekturen.md).
+Die [Version 1.8.2 vom 17.12.2026](../releases/1.8.2.md) ergänzt die Gewichtungen auf der Notenübersicht, die Korrektur der Stammklasse und den direkten Klassendruck.
 Private Entwicklungshistorie, Supportdateien und echte Notenbestände gehören nicht zum
 öffentlichen Quellstand.
 
@@ -28,7 +28,7 @@ passende Rechte für symbolische Links. OneDrive-Reparsepunkte werden vom
 Snapshot-Werkzeug absichtlich abgewiesen. Die Schutztests dürfen dafür nicht
 abgeschwächt werden.
 
-Die 1.854 bestandenen Tests beziehen sich auf den Entwicklungsstand `628f29b`. Die [Prüfung für 1.8.0](2026-12-10-review.md) dokumentiert die frühere Fassung.
+Die [Abnahme der Notenübersichten](../superpowers/plans/2026-12-17-notenuebersichten.md#prüfung-am-17-dezember-2026) dokumentiert 1.874 bestandene Tests und die PDF-Probe mit 30 fiktiven Personen. Die [Nachprüfung für 1.8.1](../superpowers/reports/2026-12-13-review-korrekturen.md) dokumentiert die frühere Fassung.
 
 Das [Befundregister](current-findings.json) hält 78 historische Kennungen sowie
 57 aktuelle Quellhashes, Testdateien und Codeanker fest. Der
@@ -39,8 +39,8 @@ die Entwicklungstests und ihre Grenzen. Technische Tests und
 ## Anwendungspaket
 
 ```sh
-npm run build:release -- --version 1.8.1 --out <absoluter-Ordner>
-npm run verify:release -- --zip <absoluter-ZIP-Pfad> --version 1.8.1
+npm run build:release -- --version 1.8.2 --out <absoluter-Ordner>
+npm run verify:release -- --zip <absoluter-ZIP-Pfad> --version 1.8.2
 ```
 
 Das Paket enthält genau zehn Dateien im ZIP-Wurzelverzeichnis. Seine
@@ -52,11 +52,11 @@ prüft das ZIP. Vor Veröffentlichung werden ein bytegleicher Doppelbuild, die
 
 1. Versionsnummer, Datum, Anleitung und Releasehinweise konsistent aktualisieren,
    vollständigen Diff und ausdrückliche Dateiauswahl prüfen.
-2. `codex/release-1.8.1` ohne Force-Push veröffentlichen, Pull Request auf `main` anlegen und
+2. `codex/release-1.8.2` ohne Force-Push veröffentlichen, Pull Request auf `main` anlegen und
    alle vier CI-Jobs abwarten. Nur den unverändert geprüften Stand integrieren.
-   Den ursprünglichen Zweig `codex/review-korrekturen-2026-12-13` erhalten.
+   Den ursprünglichen Entwicklungszweig lokal erhalten.
 3. Den integrierten Quellstand mit dem geprüften Branch vergleichen, erneut
-   erforderliche Prüfungen abwarten und `v1.8.1` auf diesen Commit setzen.
+   erforderliche Prüfungen abwarten und `v1.8.2` auf diesen Commit setzen.
    Bestehende Tags und alte Downloads bleiben unverändert.
 4. Release mit ZIP, äußerer Prüfsumme und Releasehinweisen veröffentlichen.
    GitHubs privates Vulnerability Reporting muss weiterhin aktiviert sein.

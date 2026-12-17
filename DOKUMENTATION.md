@@ -44,9 +44,9 @@ Entwicklungswerkzeugen; die ausgelieferte Datei benötigt weiterhin keine
 Paketverwaltung und keine Serverkomponente. `Notenverwaltung.html` kann direkt
 im Browser geöffnet werden. Alle Nutzdaten werden lokal im Browser gespeichert.
 
-Programmfassung: **1.8.1 vom 13.12.2026**. Öffentliche Downloads gehören zum
-Repository MIBMCG/Notenverwaltung-public; die frühere private Ablage ist davon
-getrennt. Maßgeblich sind die [Release-Hinweise für 1.8.1](docs/releases/1.8.1.md).
+Die aktuelle Programmfassung ist **1.8.2 vom 17.12.2026**. Öffentliche Downloads liegen im
+Repository MIBMCG/Notenverwaltung-public. Die frühere private Ablage ist davon
+getrennt. Maßgeblich sind die [Release-Hinweise für 1.8.2](docs/releases/1.8.2.md).
 Die sichtbare Versionsnummer ist unabhängig von `state.version`, das nur das
 gespeicherte Datenformat bezeichnet. Ältere Prüfnachweise und Versionsangaben
 in den folgenden Abschnitten sind historische Zwischenstände.
@@ -110,7 +110,7 @@ Die Anwendung benoetigt einen Browser mit Unterstuetzung fuer:
 - moderne DOM-APIs
 
 Das frühe M06-Architekturgate für `file:` wurde mit Edge, Chrome und Firefox
-abgeschlossen. Daraus folgt keine vollständige Browserabnahme für Version 1.8.1.
+abgeschlossen. Daraus folgt keine vollständige Browserabnahme für Version 1.8.2.
 Die erfolgreiche Nutzerrückmeldung zu Nachrüstung und Wiederherstellung nennt
 keinen Browser und kein Betriebssystem. Safari/macOS sind damit nicht bestätigt.
 Fehlt die verlässliche Sperre, bleibt die Bearbeitung deaktiviert. Andere
@@ -315,6 +315,18 @@ Die Stammdatenverwaltung pflegt die globale Schuelerliste. Ein Schuelerobjekt en
 Schueler:innen koennen Kursen zugeordnet werden. Die Zuordnung selbst liegt im jeweiligen Kurs als `enrollments`-Liste.
 
 Die Schuelerdetailansicht, der Einzel-Schuelerdruck und der Sammeldruck unterscheiden aktive und archivierte Kurse. Aktive Kurse werden weiterhin mit den aktuellen globalen Einstellungen ausgewertet. Archivierte Kurse verwenden dagegen durchgaengig `gradeMapping`, Kategorien und Unterkategorien, die gespeicherte Gewichtungsvorlage sowie Halbjahrsnamen und -grenzen aus `archiveSnapshot`; spaetere globale Aenderungen verschieben historische Werte oder Bezeichnungen daher nicht. Fuer die Gesamtnote wird das juengste im Archivkurs selbst gespeicherte Halbjahr als Bezugsterm verwendet. Ist `includePrevTermGrades` aktiviert, wird dessen historischer Vorgaengerterm einbezogen; das heutige Datum filtert alte Leistungen nicht aus. Im Sammeldruck erscheinen Archive als klar gekennzeichneter Archivbereich. Beruecksichtigt werden sowohl archivierte Einschreibungen als auch Personen, die nur noch ueber einen Score referenziert sind. Ein ausgewaehlter aktiver Kursfilter beschraenkt den Sammeldruck auf genau diesen aktiven Kurs und zieht keine Archive irrtuemlich hinzu.
+
+#### Stammklasse und Notenübersichten
+
+In den **Stammdaten** erscheint nach Auswahl einer Stammklasse mit aktuellen Einschreibungen **Ganze Klasse drucken** direkt bei den Filtern. Personenzahl und Zeitraum sind vor dem Druck sichtbar. Auch bei **Alle Halbjahre** werden nur die aktuellen Klassenmitglieder berücksichtigt. Personen ohne aktuelle Einschreibung werden gesondert gezählt. Zusätzliche Namens- und Kursfilter lassen sich direkt dort aufheben. Für Teilgruppen und frühere Klassenmitglieder bleibt der gefilterte Sammeldruck verfügbar.
+
+Die Spalte **Gewichtung** in den Details und in beiden Druckwegen zeigt den Faktor jeder aufgeführten Leistung, beispielsweise ×0,5 oder ×2. Die Berechnung der Noten bleibt unverändert.
+
+Beim **Schuljahreswechsel** schlägt der Assistent für Stammklassen mit den Jahrgangszahlen 5 bis 9 und einem Buchstaben die nächste Jahrgangsstufe vor. Die bestätigte Zuordnung gilt für die Stammdaten und die Einschreibungen der Nachfolgekurse. Personen, die nur noch im Archiv vorkommen, bleiben unverändert.
+
+Wurde der Wechsel bereits durchgeführt oder ist nach einem Import noch die alte Stammklasse eingetragen, hilft **Stammklasse korrigieren** bei der Klassenauswahl. Die Vorschau zeigt die betroffenen Personen mit aktiver Einschreibung. Zielklasse und Auswahl sind vor der gemeinsamen Übernahme änderbar. Aktuelle Einschreibungen mit leerer oder bisheriger Stammklasse werden mitgeführt. Abweichende persönliche Einschreibungen bleiben erhalten. Eine Kursbezeichnung ist bei gemischten Kursen kein verlässlicher Nachweis der Stammklasse.
+
+Für historische Schuljahre verwenden die Berichte die jeweilige persönliche Einschreibung. Bei mehreren Schuljahren kennzeichnen Jahresangaben die Klassen. Wenn eine frühere Klasse fehlt oder sich die Angaben widersprechen, steht an ihrer Stelle ein Strich.
 
 ### 4.3 Notentabelle
 

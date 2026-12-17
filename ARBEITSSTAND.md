@@ -1,10 +1,25 @@
 # Aktueller Arbeitsstand
 
+## 1.8.2 · 17. Dezember 2026
+
+Die [Releasehinweise](docs/releases/1.8.2.md) erklären die Gewichtung jeder Leistung, den Wechsel der Stammklasse und den direkten Klassendruck. Bei einer veralteten 7n genügt die [Korrektur in den Stammdaten](docs/KURZANLEITUNG.md#eine-veraltete-stammklasse-korrigieren). Ein weiterer Schuljahreswechsel würde die laufenden Kurse archivieren.
+
+Die [Abnahme der Änderungen](docs/superpowers/plans/2026-12-17-notenuebersichten.md#prüfung-am-17-dezember-2026) umfasst 1.874 Tests und die PDF-Ausgabe von 30 fiktiven Klassenmitgliedern. Die [Freigabecheckliste](docs/quality/release-checklist.md) beschreibt die Prüfungen für den integrierten Stand. Nach der Integration auf `main` weiterarbeiten.
+
 ## 1.8.1 · 13. Dezember 2026
 
-Die [Änderungen in 1.8.1](docs/releases/1.8.1.md) umfassen den geführten Gutachtendialog und alle 14 Korrekturen zu Eingabe, Wertung, Zeiträumen, Import und Berichten. Die [Nachprüfung](docs/superpowers/reports/2026-12-13-review-korrekturen.md) dokumentiert 1.854 bestandene Tests am Entwicklungsstand `628f29b`. Die [Prüfgrenzen](docs/ABNAHME.md) gelten auch für die Erprobung auf Tablets und den Papierausdruck.
+Die [Version 1.8.1](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.8.1) ist veröffentlicht. Der Tag `v1.8.1` und der bei der Freigabe geprüfte Stand von `main` zeigen auf `651dbd0`. Alle vier [Prüfungen auf main](https://github.com/MIBMCG/Notenverwaltung-public/actions/runs/49117117215) und alle vier [Prüfungen des Tags](https://github.com/MIBMCG/Notenverwaltung-public/actions/runs/49117646475) bestanden. Das öffentlich heruntergeladene ZIP und seine Prüfsummendatei stimmten bytegenau mit dem lokalen Paket überein.
 
-Die Veröffentlichung läuft über `codex/release-1.8.1`. Der ursprüngliche Zweig `codex/review-korrekturen-2026-12-13` bleibt erhalten. CI, Tag und Download am endgültigen Commit gemäß [Freigabecheckliste](docs/quality/release-checklist.md) prüfen. Nach der Integration auf `main` weiterarbeiten.
+Die [Patchnotes](docs/releases/1.8.1.md) beschreiben den Gutachtendialog und die 14 Korrekturen. Die [Nachprüfung](docs/superpowers/reports/2026-12-13-review-korrekturen.md) und die [Prüfgrenzen im Releasepaket](docs/ABNAHME.md) dokumentieren den Stand vor der folgenden Praxisrückmeldung. Für die Weiterarbeit gilt `main`. Der Korrekturzweig `codex/review-korrekturen-2026-12-13` bleibt erhalten.
+
+### Praxisrückmeldung vom 13. Dezember 2026
+
+- [x] Verschlüsseltes Backup des aktuellen Datenbestands erstellt.
+- [x] Update mit dem eigenen Datenbestand erprobt.
+- [x] Gutachten für eine vollständige Klausur erstellt.
+- [x] Einzel- und Sammeldruck als erledigt gemeldet. Ein Gutachten wurde auf Papier ausgedruckt und sah gut aus.
+- [x] Datenaustausch zwischen Desktop und Laptop erprobt.
+- [ ] Bedienung auf einem echten Tablet testen.
 
 ## 1.8.0 · 10. Dezember 2026
 
