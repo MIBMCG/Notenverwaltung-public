@@ -836,7 +836,8 @@
     }
 
     .students-section :is(input:not([type="checkbox"]), select),
-    .students-detail-dialog select {
+    .students-detail-dialog select,
+    .students-class-dialog input[type="text"] {
       box-sizing: border-box;
       width: 100%;
       min-width: 0;
@@ -859,6 +860,73 @@
     .students-filters > .text-muted {
       margin-top: 10px;
       font-size: 0.8rem;
+    }
+
+    .students-class-print:not([hidden]) {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-soft);
+    }
+
+    .students-class-print > span {
+      flex: 1 1 15rem;
+      overflow-wrap: anywhere;
+      font-weight: 600;
+    }
+
+    .students-class-print button {
+      min-height: 42px;
+      white-space: normal;
+    }
+
+    .students-class-print button[hidden] { display: none; }
+
+    .students-class-dialog {
+      box-sizing: border-box;
+      width: min(32rem, calc(100vw - 24px));
+      max-height: 90vh;
+      max-height: 90dvh;
+      padding: clamp(14px, 3vw, 24px);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--ui-radius);
+      background: var(--bg-card);
+      color: var(--text-main);
+      overflow-wrap: anywhere;
+    }
+
+    .students-class-dialog[open] { display: flex; flex-direction: column; gap: 12px; }
+    .students-class-dialog::backdrop { background: rgb(12 27 48 / 52%); }
+    .students-class-dialog :is(h3, p) { margin: 0; }
+    .students-class-dialog p, .students-class-list small { color: var(--text-muted); line-height: 1.4; }
+    .students-class-dialog [role="alert"]:empty { display: none; }
+    .students-class-list {
+      min-height: 3rem;
+      overflow: auto;
+      border-block: 1px solid var(--border-soft);
+      overscroll-behavior: contain;
+    }
+    .students-class-list label {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      min-height: 44px;
+      cursor: pointer;
+    }
+    .students-class-list label:hover { background: var(--bg-subtle); }
+    .students-class-list small { display: block; }
+    .students-class-list input { flex: none; width: 18px; height: 18px; accent-color: var(--accent); }
+    .students-class-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+    .students-class-actions button { min-height: 42px; white-space: normal; }
+    .students-class-actions button:last-child:not(:disabled),
+    .students-class-print button.students-print-trigger:not(:disabled) {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--on-accent);
+      font-weight: 600;
     }
 
     .students-create,
@@ -3468,6 +3536,7 @@
       .students-filter-grid,
       .students-create-grid { grid-template-columns: minmax(0, 1fr); }
       .students-filters { padding: 15px 12px; }
+      .students-class-print > :is(span, button) { flex-basis: 100%; }
       .students-create-grid,
       .students-reports-body { padding: 15px 12px; }
       .students-form-actions { grid-column: auto; }
@@ -5293,8 +5362,13 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
     const course = findCourseById(state, courseId);
     if (!course || course.archivedAt) return false;
     assertCourseIdentityAvailable(state, course, true);
-    if (!course.schoolYearStartYear) course.schoolYearStartYear = effectiveCourseYear(state, course);
     course.archiveSnapshot = createArchiveSnapshot(state, course, now);
+    if (!course.schoolYearStartYear) {
+      course.schoolYearStartYear = effectiveCourseYear(state, course);
+      const records = [...listAssessmentsForCourse(state, courseId), ...course.termResults || []];
+      const years = new Set(records.filter((item) => isCanonicalTerm(item?.term)).map((item) => Number(item.term.slice(0, 4))));
+      if (years.size === 1) course.archiveSnapshot.homeClassYear = [...years][0];
+    }
     course.archivedAt = now().toISOString();
     course.archiveReason = reason || "manual";
     course.archiveRetentionUntil = normalizeArchiveRetentionUntil(metadata && metadata.archiveRetentionUntil);
@@ -8075,6 +8149,82 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
   }
 
   // src/domain/students.js
+  function suggestNextHomeClass(value) {
+    const match = /^([5-9])([a-zA-Z])$/.exec(String(value || "").trim());
+    return match ? String(Number(match[1]) + 1) + match[2] : "";
+  }
+  function schoolYear(state, course) {
+    const level = course.schemaMode === SCHEMA_MODES.UPPERSEC ? "seckII" : "seckI";
+    return Number(state.settings?.halfYearSettings?.[level]?.schoolYearStartYear);
+  }
+  function homeClassYear(state, course) {
+    const year = course.archiveSnapshot?.homeClassYear ?? course.archiveHistory?.find((entry) => entry.snapshot?.homeClassYear)?.snapshot.homeClassYear;
+    return Number.isInteger(year) && year > 0 ? year : effectiveCourseYear(state, course);
+  }
+  function homeClassRoster(state) {
+    const roster = /* @__PURE__ */ new Map();
+    for (const course of state.courses || []) {
+      if (course.archivedAt || homeClassYear(state, course) !== schoolYear(state, course)) continue;
+      for (const enrollment of course.enrollments || []) {
+        if (enrollment.withdrawn) continue;
+        if (!roster.has(enrollment.studentId)) roster.set(enrollment.studentId, []);
+        roster.get(enrollment.studentId).push(enrollment);
+      }
+    }
+    return roster;
+  }
+  function correctHomeClasses(state, source, target2, ids) {
+    const destination = String(target2 || "").trim();
+    if (!source || !destination || destination === source || !ids.length) {
+      throw new Error("Bitte eine andere Zielklasse und mindestens eine Person auswählen.");
+    }
+    const roster = homeClassRoster(state);
+    const selected = new Set(ids);
+    const students = state.students.filter((student) => selected.has(student.id));
+    if (students.length !== selected.size || students.some((s) => s.homeClass !== source || !roster.has(s.id))) {
+      throw new Error("Die Klassenzuordnung hat sich geändert. Bitte die Vorschau erneut öffnen.");
+    }
+    for (const student of students) {
+      student.homeClass = destination;
+      for (const enrollment of roster.get(student.id)) {
+        if (!enrollment.homeClassAtEnrollment || enrollment.homeClassAtEnrollment === source) {
+          enrollment.homeClassAtEnrollment = destination;
+        }
+      }
+    }
+  }
+  function reportHomeClass(state, student, courses, term, currentTermForCourse) {
+    const requested = term ? Number(term.slice(0, 4)) : null;
+    const byYear = /* @__PURE__ */ new Map();
+    const currentYears = [];
+    for (const course of courses) {
+      const undated = !course.archivedAt && !(Number(course.schoolYearStartYear) > 0);
+      const todayTerm = undated ? currentTermForCourse?.(course) : null;
+      const currentYear = todayTerm ? Number(todayTerm.slice(0, 4)) : schoolYear(state, course);
+      currentYears.push(currentYear);
+      const year = undated ? currentYear : homeClassYear(state, course);
+      if (!year || requested && requested !== year) continue;
+      if (!byYear.has(year)) byYear.set(year, { current: false, classes: /* @__PURE__ */ new Set() });
+      const entry = byYear.get(year);
+      if (!course.archivedAt && year === currentYear) {
+        entry.current = true;
+        continue;
+      }
+      const frozen = course.archiveSnapshot?.enrollments;
+      const enrollment = Array.isArray(frozen) && frozen.find((e) => e?.studentId === student.id) || course.enrollments?.find((e) => e.studentId === student.id);
+      if (enrollment?.homeClassAtEnrollment) entry.classes.add(enrollment.homeClassAtEnrollment);
+    }
+    const current = student.homeClass || "–";
+    if (!byYear.size) {
+      if (!requested) return current;
+      const years = courses.length ? currentYears : Object.values(state.settings?.halfYearSettings || {}).map((level) => Number(level?.schoolYearStartYear));
+      return requested === Math.max(...years.filter(Number.isInteger)) ? current : "–";
+    }
+    return [...byYear].sort(([a], [b]) => b - a).map(([year, entry]) => {
+      const label = entry.current ? current : entry.classes.size === 1 ? [...entry.classes][0] : "–";
+      return byYear.size === 1 ? label : label + " (" + year + "/" + String(year + 1).slice(-2) + ")";
+    }).join(" · ");
+  }
   function createStudent({ id: id2 = null, lastName, firstName, birthDate = null, homeClass = "" }) {
     return {
       id: id2 || generateId("stu"),
@@ -8627,9 +8777,15 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
         if (c._prevCollapsed === void 0) c._prevCollapsed = false;
         if (c._currCollapsed === void 0) c._currCollapsed = false;
         if (!Array.isArray(c.enrollments)) c.enrollments = [];
+        const level = c.schemaMode === SCHEMA_MODES.UPPERSEC ? "seckII" : "seckI";
+        const differentYear = c.schoolYearStartYear > 0 && c.schoolYearStartYear !== Number(raw.settings.halfYearSettings?.[level]?.schoolYearStartYear);
+        const frozenEnrollments = c.archiveSnapshot?.enrollments;
         c.enrollments = c.enrollments.filter((e) => e && e.studentId).map((e) => {
           e.subgroup = e.subgroup || null;
-          e.homeClassAtEnrollment = e.homeClassAtEnrollment || ((raw.students || []).find((s) => s.id === e.studentId) || {}).homeClass || null;
+          if (!e.homeClassAtEnrollment) {
+            const frozen = Array.isArray(frozenEnrollments) && frozenEnrollments.find((item) => item?.studentId === e.studentId);
+            e.homeClassAtEnrollment = c.archivedAt || differentYear ? frozen?.homeClassAtEnrollment || null : (raw.students || []).find((s) => s.id === e.studentId)?.homeClass || null;
+          }
           e.writtenExamSubjectQ4 = e.writtenExamSubjectQ4 === true;
           return e;
         });
@@ -8664,6 +8820,15 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
       normalizeSchoolProfile,
       createDefaultGradeMapping,
       createStudent,
+      suggestNextHomeClass,
+      homeClassRoster,
+      correctHomeClasses,
+      reportHomeClass(stateValue, student, reportCourses, term) {
+        return reportHomeClass(stateValue, student, reportCourses, term, (course) => {
+          const settings = termServices.getSettingsForCourse(course, stateValue);
+          return termServices.resolveAssessmentTermFromDateValue(now(), course, settings);
+        });
+      },
       createEnrollment,
       createCourse,
       createCategory,
@@ -17804,9 +17969,9 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
   var DISPLAY_LOCALE = "de-DE";
   var DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
   var APP_RELEASE = Object.freeze({
-    version: "1.8.1",
-    dateIso: "2026-12-13",
-    dateLabel: "13.12.2026"
+    version: "1.8.2",
+    dateIso: "2026-12-17",
+    dateLabel: "17.12.2026"
   });
   window.promptText = function(opts) {
     opts = opts || {};
@@ -22518,7 +22683,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
             row.appendChild(document.createTextNode(value || "–"));
             metadata.appendChild(row);
           }
-          const schoolYear = Number.isInteger(Number(archived.schoolYearStartYear)) ? archived.schoolYearStartYear + "/" + String(Number(archived.schoolYearStartYear) + 1).slice(-2) : "–";
+          const schoolYear2 = Number.isInteger(Number(archived.schoolYearStartYear)) ? archived.schoolYearStartYear + "/" + String(Number(archived.schoolYearStartYear) + 1).slice(-2) : "–";
           appendMetadata("Fach", archived.subject || "–");
           appendMetadata("Klasse/Kurs", archived.classLabel || "–");
           appendMetadata("Bewertungsschema", archived.schemaMode === DomainModel.SCHEMA_MODES.UPPERSEC ? "Oberstufenpunkte 0–15" : "Noten 1–6");
@@ -22533,7 +22698,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
               appendMetadata("Optionale Begründung", archivedContext.weightingDeviationReason);
             }
           }
-          appendMetadata("Schuljahr", schoolYear);
+          appendMetadata("Schuljahr", schoolYear2);
           appendMetadata("Archiviert am", formatInstant(archived.archivedAt, {
             locale: DISPLAY_LOCALE,
             timeZone: DISPLAY_TIME_ZONE
@@ -22577,7 +22742,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
               nameCell.textContent = (student.lastName || "") + ", " + (student.firstName || "");
               const classCell = document.createElement("td");
               const enrollment = enrollmentByStudentId.get(student.id);
-              classCell.textContent = enrollment && enrollment.homeClassAtEnrollment || student.homeClass || "–";
+              classCell.textContent = enrollment && enrollment.homeClassAtEnrollment || "–";
               row.appendChild(nameCell);
               row.appendChild(classCell);
               if (showWrittenExamFlag) {
@@ -22865,8 +23030,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
           section.appendChild(archiveBox);
         }
         function promoteHomeClass(value) {
-          const match = /^([5-9])([a-zA-Z])$/.exec(String(value || "").trim());
-          return match ? String(Number(match[1]) + 1) + match[2] : "";
+          return DomainModel.suggestNextHomeClass(value);
         }
         function replaceStandaloneClassLabel(courseName, currentLabel, promotedLabel) {
           const name2 = String(courseName || "Kurs");
@@ -22999,7 +23163,9 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
           classTitle.textContent = "Stammklassen-Vorschau";
           dialog.appendChild(classTitle);
           const classRows = [];
-          const uniqueClasses = Array.from(new Set((state.students || []).map((s) => s.homeClass).filter(Boolean))).sort(compareText);
+          const roster = DomainModel.homeClassRoster(state);
+          const activeStudents = state.students.filter((student) => roster.has(student.id));
+          const uniqueClasses = Array.from(new Set(activeStudents.map((s) => s.homeClass).filter(Boolean))).sort(compareText);
           const classTable = document.createElement("table");
           const kh = document.createElement("thead");
           kh.innerHTML = "<tr><th>Übernehmen</th><th>Bisher</th><th>Neu</th><th>Betroffene Schüler:innen</th></tr>";
@@ -23016,7 +23182,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
             newInput.type = "text";
             newInput.value = suggested;
             newInput.disabled = !suggested;
-            const count = (state.students || []).filter((s) => s.homeClass === oldClass).length;
+            const count = activeStudents.filter((s) => s.homeClass === oldClass).length;
             [checked, document.createTextNode(oldClass), newInput, document.createTextNode(String(count))].forEach((content) => {
               const td2 = document.createElement("td");
               td2.appendChild(content);
@@ -23110,7 +23276,15 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
                   let successorIds = [];
                   const candidate = await commitStateChange(function(nextState) {
                     const classMap = new Map(classChanges);
+                    const currentRoster = DomainModel.homeClassRoster(nextState);
                     for (const student of nextState.students || []) {
+                      const enrollments = currentRoster.get(student.id);
+                      if (!enrollments) continue;
+                      for (const enrollment of enrollments) {
+                        if (!enrollment.homeClassAtEnrollment && student.homeClass) {
+                          enrollment.homeClassAtEnrollment = student.homeClass;
+                        }
+                      }
                       if (classMap.has(student.homeClass)) student.homeClass = classMap.get(student.homeClass);
                     }
                     successorIds = [];
@@ -23126,6 +23300,10 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
                       if (plan.action !== "continue") continue;
                       const successor = DomainModel.createSuccessorCourseCandidate(oldCourse, targetYear, plan);
                       if (!successor) throw new Error("Ein Nachfolgekurs konnte nicht angelegt werden.");
+                      const baseId = successor.id;
+                      for (let suffix = 2; DomainModel.findCourseById(nextState, successor.id); suffix++) {
+                        successor.id = baseId + "_" + suffix;
+                      }
                       successor.name = input.name || oldCourse.name;
                       successor.classLabel = input.classLabel;
                       successor.enrollments = successor.enrollments.map(function(enrollment) {
@@ -23331,6 +23509,8 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
             );
           }, getPdfOverallLabel = function(course, term, termLabel) {
             return GradingLogic.isSchoolYearResultTerm(course, term) ? "Jahresgesamtnote (H1 + H2)" : termLabel;
+          }, formatReportWeight = function(assessment) {
+            return "×" + String(assessment.weight ?? 1).replace(".", ",");
           }, generateStudentGradePDF = function(student, selectedTerm = null) {
             try {
               let processCourseList = function(courseList) {
@@ -23378,7 +23558,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
                         const rawValue = scorePresentation.text;
                         const numeric2 = scorePresentation.numeric;
                         const isPoor = numeric2 != null && isPoorValue(course, numeric2, rawValue);
-                        return { catName, asmName, asmDate, rawValue, isPoor };
+                        return { catName, asmName, asmDate, rawValue, weight: formatReportWeight(asm), isPoor };
                       });
                       let termOverall = null;
                       try {
@@ -23443,7 +23623,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
                       const rawValue = scorePresentation.text;
                       const numeric2 = scorePresentation.numeric;
                       const isPoor = numeric2 != null && isPoorValue(course, numeric2, rawValue);
-                      return { catName, asmName, asmDate, term: termLabel, rawValue, isPoor };
+                      return { catName, asmName, asmDate, term: termLabel, rawValue, weight: formatReportWeight(asm), isPoor };
                     });
                     coursesData.push({
                       name: course.name || "Kurs",
@@ -23482,6 +23662,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
                         sectionHtml += "<th>Name</th>";
                         sectionHtml += "<th>Datum</th>";
                         sectionHtml += "<th>Note/Punkt</th>";
+                        sectionHtml += "<th>Gewichtung</th>";
                         sectionHtml += "</tr></thead>\n<tbody>\n";
                         for (const asm of termData.assessments) {
                           const rowClass = asm.isPoor ? ' class="poor-grade"' : "";
@@ -23490,6 +23671,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
                           sectionHtml += `<td>${escapeHtml(asm.asmName)}</td>`;
                           sectionHtml += `<td>${escapeHtml(asm.asmDate)}</td>`;
                           sectionHtml += `<td>${escapeHtml(asm.rawValue)}</td>`;
+                          sectionHtml += `<td>${escapeHtml(asm.weight)}</td>`;
                           sectionHtml += "</tr>\n";
                         }
                         sectionHtml += "</tbody></table>\n";
@@ -23520,6 +23702,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
                       sectionHtml += "<th>Datum</th>";
                       sectionHtml += "<th>Halbjahr</th>";
                       sectionHtml += "<th>Note/Punkt</th>";
+                      sectionHtml += "<th>Gewichtung</th>";
                       sectionHtml += "</tr></thead>\n<tbody>\n";
                       for (const asm of courseData.assessments) {
                         const rowClass = asm.isPoor ? ' class="poor-grade"' : "";
@@ -23529,6 +23712,7 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
                         sectionHtml += `<td>${escapeHtml(asm.asmDate)}</td>`;
                         sectionHtml += `<td>${escapeHtml(asm.term || "-")}</td>`;
                         sectionHtml += `<td>${escapeHtml(asm.rawValue)}</td>`;
+                        sectionHtml += `<td>${escapeHtml(asm.weight)}</td>`;
                         sectionHtml += "</tr>\n";
                       }
                       sectionHtml += "</tbody></table>\n";
@@ -23656,7 +23840,8 @@ ${buildPrintHeaderCss()}
 <body>
 `;
               html += buildPrintHeaderHtml(`Notenübersicht: ${student.lastName || ""}, ${student.firstName || ""}`) + "\n";
-              html += `<div class="info-line"><strong>Klasse:</strong> ${escapeHtml(student.homeClass || "–")} | <strong>Geburtsdatum:</strong> ${escapeHtml(student.birthDate || "–")}</div>
+              const homeClass = DomainModel.reportHomeClass(state, student, reportCourses, selectedTerm);
+              html += `<div class="info-line"><strong>Klasse:</strong> ${escapeHtml(homeClass)} | <strong>Geburtsdatum:</strong> ${escapeHtml(student.birthDate || "–")}</div>
 `;
               if (currentCoursesData.length === 0 && archivedCoursesData.length === 0) {
                 html += "<p>Dieser Schüler ist in keinem Kurs eingeschrieben.</p>\n";
@@ -23710,6 +23895,15 @@ ${buildPrintHeaderCss()}
             return { coursesByStudent: coursesByStudent2, allClasses: allClasses2 };
           }, getCoursesForMassPrint = function(studentId, activeCourseFilterId) {
             return DomainModel.listStudentReportCourses(state, studentId, activeCourseFilterId || null);
+          }, populateClassFilter = function(selected) {
+            while (classFilterSelect.options.length > 1) classFilterSelect.remove(1);
+            for (const cls of Array.from(allClasses).sort(compareText)) {
+              const opt = document.createElement("option");
+              opt.value = cls;
+              opt.textContent = cls;
+              classFilterSelect.appendChild(opt);
+            }
+            classFilterSelect.value = selected;
           }, deriveTermFromDateValue = function(d, courseObj) {
             return resolveAssessmentTermFromDateValue2(d, courseObj, getEvaluationSettingsForCourse(courseObj));
           }, hTermToQNumber = function(term, currentTerm) {
@@ -23769,7 +23963,141 @@ ${buildPrintHeaderCss()}
             const selectedCourseId = courseFilterSelect.value || "";
             const selectedCourse = selectedCourseId ? DomainModel.findCourseById(state, selectedCourseId) : null;
             massPrintCourses.textContent = selectedCourse && !selectedCourse.archivedAt ? "Kurse: " + (selectedCourse.name || "Kurs") + (selectedCourse.classLabel ? " (" + selectedCourse.classLabel + ")" : "") : "Kurse: Alle aktiven und archivierten Berichtskurse der angezeigten Personen";
-            massPrintTerm.textContent = "Zeitraumauswahl: " + selectedOptionText(termSelect, "Alle Halbjahre");
+            const period = selectedOptionText(termSelect, "Alle Halbjahre");
+            massPrintTerm.textContent = "Zeitraumauswahl: " + period;
+            const homeClass = classFilterSelect.value;
+            const restricted = hasAdditionalFilters();
+            const members = currentClassMembers(restricted ? state.students : students);
+            const excluded = restricted ? 0 : students.length - members.length;
+            classPrintRow.hidden = !members.length;
+            classPrintBtn.disabled = classPrintRow.hidden || restricted;
+            correctClassBtn.hidden = classPrintBtn.disabled;
+            clearFiltersBtn.hidden = !restricted;
+            changePeriodBtn.hidden = restricted;
+            classPrintScope.textContent = restricted ? "Für den Druck der ganzen Klasse " + homeClass + " zuerst die zusätzlichen Filter aufheben." : "Klasse " + homeClass + " · " + members.length + (members.length === 1 ? " Person" : " Personen") + " · " + period + (excluded ? " · " + excluded + (excluded === 1 ? " Person" : " Personen") + " ohne aktuelle Einschreibung ausgeschlossen" : "");
+          }, hasAdditionalFilters = function() {
+            return Boolean((nameFilterInput.value || "").trim() || courseFilterSelect.value);
+          }, currentClassMembers = function(students) {
+            const homeClass = classFilterSelect.value;
+            return homeClass ? students.filter((student) => student.homeClass === homeClass && classRoster.has(student.id)) : [];
+          }, openClassCorrection = function() {
+            const source = classFilterSelect.value;
+            if (!source || hasAdditionalFilters()) return;
+            const people = currentClassMembers(getFilteredStudents());
+            if (!people.length) return;
+            const dialog = document.createElement("dialog");
+            dialog.className = "students-class-dialog";
+            dialog.dataset.sessionSensitiveOverlay = "true";
+            dialog.setAttribute("aria-labelledby", "class-correction-heading");
+            const heading2 = document.createElement("h3");
+            heading2.id = "class-correction-heading";
+            heading2.textContent = "Stammklasse korrigieren";
+            dialog.appendChild(heading2);
+            const hint = document.createElement("p");
+            hint.textContent = "Nur die ausgewählten Personen mit aktivem Kurs wechseln die Stammklasse. Noten, Kursnamen und Archive bleiben erhalten.";
+            dialog.appendChild(hint);
+            const field2 = document.createElement("label");
+            field2.className = "students-field";
+            field2.textContent = "Neue Stammklasse";
+            const target2 = document.createElement("input");
+            target2.setAttribute("type", "text");
+            target2.value = DomainModel.suggestNextHomeClass(source);
+            field2.appendChild(target2);
+            dialog.appendChild(field2);
+            const summary = document.createElement("strong");
+            summary.setAttribute("aria-live", "polite");
+            dialog.appendChild(summary);
+            const list = document.createElement("div");
+            list.className = "students-class-list";
+            const labels = personLabels(people);
+            const rows = people.map((student) => {
+              const label = document.createElement("label");
+              const check2 = document.createElement("input");
+              check2.setAttribute("type", "checkbox");
+              check2.checked = true;
+              label.appendChild(check2);
+              const name2 = document.createElement("span");
+              name2.textContent = labels.get(student.id) || student.id;
+              const others = new Set(classRoster.get(student.id).map((enrollment) => enrollment.homeClassAtEnrollment).filter((value) => value && value !== source));
+              if (others.size) {
+                const note = document.createElement("small");
+                note.textContent = "Abweichende Einschreibung bleibt erhalten: " + Array.from(others).join(", ");
+                name2.appendChild(note);
+              }
+              label.appendChild(name2);
+              list.appendChild(label);
+              check2.addEventListener("change", updatePreview);
+              return { id: student.id, check: check2 };
+            });
+            dialog.appendChild(list);
+            const errorText2 = document.createElement("div");
+            errorText2.setAttribute("role", "alert");
+            dialog.appendChild(errorText2);
+            const actions = document.createElement("div");
+            actions.className = "students-class-actions";
+            const cancel = document.createElement("button");
+            cancel.type = "button";
+            cancel.textContent = "Abbrechen";
+            actions.appendChild(cancel);
+            const save = document.createElement("button");
+            save.type = "button";
+            save.textContent = "Änderungen übernehmen";
+            actions.appendChild(save);
+            dialog.appendChild(actions);
+            let saving = false;
+            function updatePreview() {
+              const count = rows.filter((row) => row.check.checked).length;
+              const next = target2.value.trim();
+              summary.textContent = source + " → " + (next || "…") + " · " + count + " von " + rows.length + " ausgewählt";
+              save.disabled = saving || !count || !next || next === source;
+              errorText2.textContent = "";
+            }
+            function close(focus) {
+              dialog.close?.();
+              dialog.remove();
+              focus?.focus();
+            }
+            dialog.__closeForSessionLock = () => close(null);
+            dialog.addEventListener("cancel", (event) => {
+              event.preventDefault();
+              if (!saving) close(correctClassBtn);
+            });
+            cancel.addEventListener("click", () => {
+              if (!saving) close(correctClassBtn);
+            });
+            target2.addEventListener("input", updatePreview);
+            save.addEventListener("click", async () => {
+              if (saving || save.disabled) return;
+              const destination = target2.value.trim();
+              const ids = rows.filter((row) => row.check.checked).map((row) => row.id);
+              saving = true;
+              save.disabled = cancel.disabled = target2.disabled = true;
+              for (const row of rows) row.check.disabled = true;
+              try {
+                await commitStateChange((candidate) => {
+                  DomainModel.correctHomeClasses(candidate, source, destination, ids);
+                }, { render: false });
+              } catch (error) {
+                if (isStateCommitAborted(error)) return;
+                saving = false;
+                cancel.disabled = target2.disabled = false;
+                for (const row of rows) row.check.disabled = false;
+                updatePreview();
+                errorText2.textContent = "Änderung nicht gespeichert. " + error.message;
+                return;
+              }
+              if (!dialog.parentNode) return;
+              ({ coursesByStudent, allClasses } = buildStudentCourseIndex());
+              classRoster = DomainModel.homeClassRoster(state);
+              populateClassFilter(destination);
+              refreshFilteredStudentsView();
+              close(classFilterSelect);
+            });
+            updatePreview();
+            trackDraftFields([target2, ...rows.map((row) => row.check)]);
+            document.body.appendChild(dialog);
+            dialog.showModal();
+            target2.focus();
           }, updateTermsInDropdown = function(filteredStudents = getFilteredStudents()) {
             const courseFilterId = courseFilterSelect.value || "";
             const allTermsSet = /* @__PURE__ */ new Set();
@@ -23800,6 +24128,319 @@ ${buildPrintHeaderCss()}
               termSelect.appendChild(opt);
             }
             termSelect.value = defaultTermValue;
+          }, printFilteredStudents = function(classMembers) {
+            try {
+              const courseFilterId = courseFilterSelect.value || "";
+              const filteredStudents = classMembers || getFilteredStudents();
+              if (filteredStudents.length === 0) {
+                alert("Keine Schüler entsprechen dem aktuellen Filter.");
+                return;
+              }
+              if (!classMembers) updateTermsInDropdown();
+              const selectedTerm = termSelect.value || null;
+              const printWin = openReportWindow();
+              if (!printWin) {
+                alert("Popup blockiert! Bitte erlauben Sie Popups für diese Seite.");
+                return;
+              }
+              const allStudentsData = [];
+              for (const student of filteredStudents) {
+                const courses = getCoursesForMassPrint(student.id, courseFilterId);
+                const coursesData = [];
+                for (const course of courses) {
+                  const evaluationSettings = getEvaluationSettingsForCourse(course);
+                  const currentTermForCourse = deriveTermFromDateValue(/* @__PURE__ */ new Date(), course) || null;
+                  const allAssessments = state.assessments || [];
+                  const termAssessmentsMap = /* @__PURE__ */ new Map();
+                  const resultAssessments = filterPdfOverallAssessments(
+                    allAssessments,
+                    course,
+                    selectedTerm,
+                    currentTermForCourse,
+                    deriveTermFromDateValue
+                  );
+                  for (const asm of resultAssessments) {
+                    const termValue = getAssessmentTerm(asm, course, deriveTermFromDateValue) || selectedTerm && currentTermForCourse || "no-term";
+                    const reportTerm = selectedTerm || termValue;
+                    if (!termAssessmentsMap.has(reportTerm)) termAssessmentsMap.set(reportTerm, []);
+                    if (termValue === reportTerm) termAssessmentsMap.get(reportTerm).push(asm);
+                  }
+                  for (const term of collectStudentReportTerms(course, student.id, resultAssessments, currentTermForCourse)) {
+                    if (selectedTerm && term !== selectedTerm) continue;
+                    if (!termAssessmentsMap.has(term)) termAssessmentsMap.set(term, []);
+                  }
+                  const assessmentsByTerm = [];
+                  const sortedTerms = Array.from(termAssessmentsMap.keys()).sort().reverse();
+                  for (const termKey of sortedTerms) {
+                    const termsAssms = termAssessmentsMap.get(termKey);
+                    const assessmentsData = termsAssms.filter((asm) => asm.visible !== false).map((asm) => {
+                      let catName = "–";
+                      if (asm.categoryId) {
+                        const cat = (evaluationSettings.categories || []).find((c) => c.id === asm.categoryId);
+                        if (cat) {
+                          catName = cat.name || "–";
+                          if (asm.subcategoryId && cat.subcategories) {
+                            const subcat = cat.subcategories.find((sc) => sc.id === asm.subcategoryId);
+                            if (subcat) {
+                              catName = cat.name + " / " + subcat.name;
+                            }
+                          }
+                        }
+                      }
+                      const termLabel = termKey !== "no-term" ? formatTermLabel(termKey, course.schemaMode, currentTermForCourse || termKey, course) : "–";
+                      const asmName = asm.title || "–";
+                      const asmDate = asm.date || "–";
+                      const weight = formatReportWeight(asm);
+                      const scorePresentation = formatReportScorePresentation(
+                        course,
+                        asm,
+                        student.id,
+                        evaluationSettings,
+                        "student"
+                      );
+                      const rawValue = scorePresentation.text;
+                      const numeric2 = scorePresentation.numeric;
+                      const isPoor = numeric2 != null && isPoorValue(course, numeric2, rawValue);
+                      return {
+                        catName,
+                        asmName,
+                        asmDate,
+                        weight,
+                        term: termLabel,
+                        rawValue,
+                        isPoor
+                      };
+                    });
+                    let termOverall = null;
+                    try {
+                      const resultAssessments2 = termKey !== "no-term" ? filterPdfOverallAssessments(
+                        allAssessments,
+                        course,
+                        termKey,
+                        currentTermForCourse,
+                        deriveTermFromDateValue
+                      ) : termsAssms;
+                      termOverall = computeReportOverallForAssessments(
+                        resultAssessments2,
+                        course,
+                        student.id,
+                        evaluationSettings,
+                        termKey
+                      );
+                    } catch (e) {
+                    }
+                    assessmentsByTerm.push({
+                      term: termKey !== "no-term" ? termKey : null,
+                      termLabel: termKey !== "no-term" ? formatTermLabel(termKey, course.schemaMode, currentTermForCourse || termKey, course) : "Ohne Halbjahr",
+                      overallLabel: getPdfOverallLabel(
+                        course,
+                        termKey !== "no-term" ? termKey : null,
+                        `Durchschnitt ${termKey !== "no-term" ? formatTermLabel(termKey, course.schemaMode, currentTermForCourse || termKey, course) : "Ohne Halbjahr"}`
+                      ),
+                      assessments: assessmentsData,
+                      overall: termOverall,
+                      overallIsPoor: termOverall != null && isPoorValue(course, termOverall),
+                      presentation: course.schemaMode === DomainModel.SCHEMA_MODES.UPPERSEC ? buildUpperSecContextPresentation(course, student.id, termKey !== "no-term" ? termKey : null, state) : null
+                    });
+                  }
+                  coursesData.push({
+                    name: course.name || "Kurs",
+                    classLabel: course.classLabel || "",
+                    isArchived: !!course.archivedAt,
+                    assessmentsByTerm
+                  });
+                }
+                allStudentsData.push({
+                  lastName: student.lastName || "",
+                  firstName: student.firstName || "",
+                  homeClass: DomainModel.reportHomeClass(state, student, courses, selectedTerm),
+                  birthDate: student.birthDate || "–",
+                  courses: coursesData
+                });
+              }
+              let html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <base href=".">
+  <meta charset="UTF-8">
+  <title>Notenübersichten - Sammelausdruck</title>
+  <style>
+    @page {
+      size: A4 landscape;
+      margin: 1.5cm;
+    }
+    @media print {
+      body { margin: 0; }
+      .page-break { page-break-after: always; }
+    }
+    body {
+      font-family: Arial, sans-serif;
+      font-size: 11pt;
+      line-height: 1.3;
+    }
+    h1 {
+      font-size: 16pt;
+      margin: 0 0 0.3em 0;
+    }
+${buildPrintHeaderCss()}
+    h2 {
+      font-size: 13pt;
+      margin: 0.5em 0 0.3em 0;
+      border-bottom: 1px solid #333;
+    }
+    h3 {
+      font-size: 11pt;
+      margin: 0.4em 0 0.2em 0;
+      color: #555;
+      font-weight: 600;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 0.5em;
+    }
+    th, td {
+      border: 1px solid #333;
+      padding: 4px 6px;
+      text-align: left;
+    }
+    th {
+      background: #e0e0e0;
+      font-weight: 600;
+    }
+    .poor-grade {
+      background: #ffcdd2 !important;
+      color: #000;
+    }
+    .info-line {
+      margin: 0.3em 0;
+      font-size: 10pt;
+    }
+    .signature-area {
+      display: flex;
+      justify-content: space-around;
+      margin-top: 0.75em;
+      border-top: 2px solid #333;
+      padding-top: 0.4em;
+      break-inside: avoid-page;
+      page-break-inside: avoid;
+      break-before: avoid-page;
+      page-break-before: avoid;
+    }
+    .signature-box {
+      text-align: center;
+      width: 30%;
+    }
+    .signature-line {
+      border-bottom: 1px solid #000;
+      margin-bottom: 0.3em;
+      height: 2.5em;
+    }
+    .term-average {
+      font-weight: 600;
+      margin-top: 0.3em;
+      margin-bottom: 0.4em;
+      font-size: 11pt;
+    }
+  </style>
+</head>
+<body>
+`;
+              for (let i = 0; i < allStudentsData.length; i++) {
+                const studentData = allStudentsData[i];
+                html += buildPrintHeaderHtml(`Notenübersicht: ${studentData.lastName}, ${studentData.firstName}`) + "\n";
+                html += `<div class="info-line"><strong>Klasse:</strong> ${escapeHtml(studentData.homeClass)} | <strong>Geburtsdatum:</strong> ${escapeHtml(studentData.birthDate)}</div>
+`;
+                if (studentData.courses.length === 0) {
+                  html += "<p>Dieser Schüler ist in keinem Kurs eingeschrieben.</p>\n";
+                } else {
+                  let archiveSectionStarted = false;
+                  for (const courseData of studentData.courses) {
+                    if (courseData.isArchived && !archiveSectionStarted) {
+                      html += '<div style="margin-top:1.2em;padding:0.35em 0.5em;border:2px solid #666;background:#f0f0f0;font-weight:700;">Archivbereich – historische, unveränderliche Bewertungsgrundlagen</div>\n';
+                      archiveSectionStarted = true;
+                    }
+                    html += `<h2>${escapeHtml(courseData.name)}`;
+                    if (courseData.classLabel) html += ` (${escapeHtml(courseData.classLabel)})`;
+                    if (courseData.isArchived) html += " [Archiv]";
+                    html += `</h2>
+`;
+                    if (courseData.assessmentsByTerm.length === 0) {
+                      html += '<p style="font-size:10pt; color:#666;">Keine Einzelnoten zur Anzeige.</p>\n';
+                    }
+                    for (const termData of courseData.assessmentsByTerm) {
+                      html += `<h3>${escapeHtml(termData.termLabel)}</h3>
+`;
+                      if (termData.assessments.length === 0) {
+                        html += '<p style="font-size:10pt; color:#666;">Keine Einzelnoten zur Anzeige.</p>\n';
+                      } else {
+                        html += "<table>\n";
+                        html += "<thead><tr>";
+                        html += "<th>Kategorie</th>";
+                        html += "<th>Name</th>";
+                        html += "<th>Datum</th>";
+                        html += "<th>Note/Punkt</th>";
+                        html += "<th>Gewichtung</th>";
+                        html += "</tr></thead>\n<tbody>\n";
+                        for (const asm of termData.assessments) {
+                          const rowClass = asm.isPoor ? ' class="poor-grade"' : "";
+                          html += `<tr${rowClass}>`;
+                          html += `<td>${escapeHtml(asm.catName)}</td>`;
+                          html += `<td>${escapeHtml(asm.asmName)}</td>`;
+                          html += `<td>${escapeHtml(asm.asmDate)}</td>`;
+                          html += `<td>${escapeHtml(asm.rawValue)}</td>`;
+                          html += `<td>${escapeHtml(asm.weight)}</td>`;
+                          html += "</tr>\n";
+                        }
+                        html += "</tbody></table>\n";
+                      }
+                      const termAvgClass = termData.overallIsPoor ? ' class="poor-grade"' : "";
+                      html += `<div class="term-average"${termAvgClass}>`;
+                      if (termData.presentation) {
+                        html += `${termData.presentation.qualificationPhase}, ${termData.presentation.courseTypeLabel}, ${termData.presentation.examRequirementLabel}: ${termData.presentation.calculatedLabel}: ${termData.presentation.calculatedText}`;
+                      } else if (termData.overall != null && Number.isFinite(termData.overall)) {
+                        html += `${termData.overallLabel}: ${formatLegacyFixed(termData.overall, 2)}`;
+                      } else {
+                        html += `${termData.overallLabel}: noch nicht berechenbar`;
+                      }
+                      html += "</div>\n";
+                      if (termData.presentation && Number.isInteger(termData.presentation.finalizedPoints)) {
+                        html += `<div class="term-average">${termData.presentation.finalizedLabel}: ${termData.presentation.finalizedPoints}</div>
+`;
+                      }
+                    }
+                  }
+                }
+                html += `
+<div class="signature-area">
+  <div class="signature-box">
+    <div class="signature-line"></div>
+    <div>Datum</div>
+  </div>
+  <div class="signature-box">
+    <div class="signature-line"></div>
+    <div>Unterschrift Schüler/in</div>
+  </div>
+  <div class="signature-box">
+    <div class="signature-line"></div>
+    <div>Unterschrift Erziehungsberechtigte/r</div>
+  </div>
+</div>
+`;
+                if (i < allStudentsData.length - 1) {
+                  html += '<div class="page-break"></div>\n';
+                }
+              }
+              html += "</body></html>";
+              printWin.document.open();
+              printWin.document.write(html);
+              printWin.document.close();
+              printWhenAssetsReady(printWin);
+            } catch (err2) {
+              console.error("Fehler beim Sammeldruck", err2);
+              alert("Druck konnte nicht erstellt werden: " + err2.message);
+            }
           }, appendStudentField = function(parent, labelText, id2, input) {
             trackDraftFields([input]);
             const field2 = document.createElement("div");
@@ -23852,7 +24493,6 @@ ${buildPrintHeaderCss()}
             infoRow.style.fontSize = "0.9rem";
             infoRow.style.marginBottom = "0.8rem";
             infoRow.className = "text-muted";
-            infoRow.textContent = "Klasse: " + (student.homeClass || "–") + " | Geburtstag: " + (student.birthDate || "–");
             dialog.appendChild(infoRow);
             const reportCourses = DomainModel.listStudentReportCourses(state, student.id);
             const courses = reportCourses.filter((course) => !course.archivedAt);
@@ -23902,7 +24542,7 @@ ${buildPrintHeaderCss()}
                     asmTable.style.marginBottom = "0.4rem";
                     const asmThead = document.createElement("thead");
                     const asmTr = document.createElement("tr");
-                    ["Leistung", "Kategorie", "Datum", "Halbjahr", "Note/Punkte", "Status"].forEach((t) => {
+                    ["Leistung", "Kategorie", "Datum", "Halbjahr", "Note/Punkte", "Gewichtung", "Status"].forEach((t) => {
                       const th = document.createElement("th");
                       th.textContent = t;
                       th.style.textAlign = "left";
@@ -23952,6 +24592,9 @@ ${buildPrintHeaderCss()}
                       } catch (e) {
                       }
                       tr.appendChild(tdValue);
+                      const tdWeight = document.createElement("td");
+                      tdWeight.textContent = formatReportWeight(asm);
+                      tr.appendChild(tdWeight);
                       const tdStatus = document.createElement("td");
                       if (status === DomainModel.SCORE_STATUS.VALID) tdStatus.textContent = "gültig";
                       else if (status === DomainModel.SCORE_STATUS.MISSING) tdStatus.textContent = "fehlt";
@@ -24112,6 +24755,8 @@ ${buildPrintHeaderCss()}
             detailPrintVisibilityHint.textContent = "Nur für PDF-Berichte freigegebene Leistungen werden einzeln aufgeführt. Ausgeblendete Einzelleistungen zählen zum ausgewiesenen Leistungsstand.";
             detailPrintScope.appendChild(detailPrintVisibilityHint);
             function updateDetailPrintScope() {
+              const homeClass = DomainModel.reportHomeClass(state, student, reportCourses, detailTermSelect?.value);
+              infoRow.textContent = "Klasse: " + homeClass + " | Geburtstag: " + (student.birthDate || "–");
               detailPrintPerson.textContent = "Person: " + (student.lastName || "") + (student.lastName && student.firstName ? ", " : "") + (student.firstName || "");
               detailPrintCourses.textContent = "Kurse: " + (reportCourses.length > 0 ? reportCourses.map((course) => {
                 const context2 = [];
@@ -24390,7 +25035,7 @@ ${buildPrintHeaderCss()}
           openCreateButton.setAttribute("aria-expanded", "false");
           headingRow.appendChild(openCreateButton);
           section.appendChild(headingRow);
-          const { coursesByStudent, allClasses } = buildStudentCourseIndex();
+          let { coursesByStudent, allClasses } = buildStudentCourseIndex();
           const filterBox = document.createElement("div");
           filterBox.className = "students-filters";
           const filterTitle = document.createElement("h3");
@@ -24421,15 +25066,7 @@ ${buildPrintHeaderCss()}
           optAllClasses.value = "";
           optAllClasses.textContent = "Alle Stammklassen";
           classFilterSelect.appendChild(optAllClasses);
-          const sortedClasses = Array.from(allClasses).sort(
-            (a, b) => compareText(a, b)
-          );
-          for (const cls of sortedClasses) {
-            const opt = document.createElement("option");
-            opt.value = cls;
-            opt.textContent = cls;
-            classFilterSelect.appendChild(opt);
-          }
+          populateClassFilter("");
           classFilterWrapper.appendChild(classFilterLabel);
           classFilterWrapper.appendChild(classFilterSelect);
           filterRow.appendChild(classFilterWrapper);
@@ -24543,317 +25180,49 @@ ${buildPrintHeaderCss()}
           const massPrintBtn = document.createElement("button");
           massPrintBtn.type = "button";
           massPrintBtn.textContent = "PDF für alle angezeigten Schüler drucken";
-          massPrintBtn.addEventListener("click", function() {
-            try {
-              const courseFilterId = courseFilterSelect.value || "";
-              const filteredStudents = getFilteredStudents();
-              if (filteredStudents.length === 0) {
-                alert("Keine Schüler entsprechen dem aktuellen Filter.");
-                return;
-              }
-              updateTermsInDropdown();
-              const selectedTerm = termSelect.value || null;
-              const printWin = openReportWindow();
-              if (!printWin) {
-                alert("Popup blockiert! Bitte erlauben Sie Popups für diese Seite.");
-                return;
-              }
-              const allStudentsData = [];
-              for (const student of filteredStudents) {
-                const courses = getCoursesForMassPrint(student.id, courseFilterId);
-                const coursesData = [];
-                for (const course of courses) {
-                  const evaluationSettings = getEvaluationSettingsForCourse(course);
-                  const currentTermForCourse = deriveTermFromDateValue(/* @__PURE__ */ new Date(), course) || null;
-                  const allAssessments = state.assessments || [];
-                  const termAssessmentsMap = /* @__PURE__ */ new Map();
-                  const resultAssessments = filterPdfOverallAssessments(
-                    allAssessments,
-                    course,
-                    selectedTerm,
-                    currentTermForCourse,
-                    deriveTermFromDateValue
-                  );
-                  for (const asm of resultAssessments) {
-                    const termValue = getAssessmentTerm(asm, course, deriveTermFromDateValue) || selectedTerm && currentTermForCourse || "no-term";
-                    const reportTerm = selectedTerm || termValue;
-                    if (!termAssessmentsMap.has(reportTerm)) termAssessmentsMap.set(reportTerm, []);
-                    if (termValue === reportTerm) termAssessmentsMap.get(reportTerm).push(asm);
-                  }
-                  for (const term of collectStudentReportTerms(course, student.id, resultAssessments, currentTermForCourse)) {
-                    if (selectedTerm && term !== selectedTerm) continue;
-                    if (!termAssessmentsMap.has(term)) termAssessmentsMap.set(term, []);
-                  }
-                  const assessmentsByTerm = [];
-                  const sortedTerms = Array.from(termAssessmentsMap.keys()).sort().reverse();
-                  for (const termKey of sortedTerms) {
-                    const termsAssms = termAssessmentsMap.get(termKey);
-                    const assessmentsData = termsAssms.filter((asm) => asm.visible !== false).map((asm) => {
-                      let catName = "–";
-                      if (asm.categoryId) {
-                        const cat = (evaluationSettings.categories || []).find((c) => c.id === asm.categoryId);
-                        if (cat) {
-                          catName = cat.name || "–";
-                          if (asm.subcategoryId && cat.subcategories) {
-                            const subcat = cat.subcategories.find((sc) => sc.id === asm.subcategoryId);
-                            if (subcat) {
-                              catName = cat.name + " / " + subcat.name;
-                            }
-                          }
-                        }
-                      }
-                      const termLabel = termKey !== "no-term" ? formatTermLabel(termKey, course.schemaMode, currentTermForCourse || termKey, course) : "–";
-                      const asmName = asm.title || "–";
-                      const asmDate = asm.date || "–";
-                      const weight = asm.weight != null ? String(asm.weight) : "–";
-                      const scorePresentation = formatReportScorePresentation(
-                        course,
-                        asm,
-                        student.id,
-                        evaluationSettings,
-                        "student"
-                      );
-                      const rawValue = scorePresentation.text;
-                      const numeric2 = scorePresentation.numeric;
-                      const isPoor = numeric2 != null && isPoorValue(course, numeric2, rawValue);
-                      return {
-                        catName,
-                        asmName,
-                        asmDate,
-                        weight,
-                        term: termLabel,
-                        rawValue,
-                        isPoor
-                      };
-                    });
-                    let termOverall = null;
-                    try {
-                      const resultAssessments2 = termKey !== "no-term" ? filterPdfOverallAssessments(
-                        allAssessments,
-                        course,
-                        termKey,
-                        currentTermForCourse,
-                        deriveTermFromDateValue
-                      ) : termsAssms;
-                      termOverall = computeReportOverallForAssessments(
-                        resultAssessments2,
-                        course,
-                        student.id,
-                        evaluationSettings,
-                        termKey
-                      );
-                    } catch (e) {
-                    }
-                    assessmentsByTerm.push({
-                      term: termKey !== "no-term" ? termKey : null,
-                      termLabel: termKey !== "no-term" ? formatTermLabel(termKey, course.schemaMode, currentTermForCourse || termKey, course) : "Ohne Halbjahr",
-                      overallLabel: getPdfOverallLabel(
-                        course,
-                        termKey !== "no-term" ? termKey : null,
-                        `Durchschnitt ${termKey !== "no-term" ? formatTermLabel(termKey, course.schemaMode, currentTermForCourse || termKey, course) : "Ohne Halbjahr"}`
-                      ),
-                      assessments: assessmentsData,
-                      overall: termOverall,
-                      overallIsPoor: termOverall != null && isPoorValue(course, termOverall),
-                      presentation: course.schemaMode === DomainModel.SCHEMA_MODES.UPPERSEC ? buildUpperSecContextPresentation(course, student.id, termKey !== "no-term" ? termKey : null, state) : null
-                    });
-                  }
-                  coursesData.push({
-                    name: course.name || "Kurs",
-                    classLabel: course.classLabel || "",
-                    isArchived: !!course.archivedAt,
-                    assessmentsByTerm
-                  });
-                }
-                allStudentsData.push({
-                  lastName: student.lastName || "",
-                  firstName: student.firstName || "",
-                  homeClass: student.homeClass || "–",
-                  birthDate: student.birthDate || "–",
-                  courses: coursesData
-                });
-              }
-              let html = `
-<!DOCTYPE html>
-<html>
-<head>
-  <base href=".">
-  <meta charset="UTF-8">
-  <title>Notenübersichten - Sammelausdruck</title>
-  <style>
-    @page {
-      size: A4 landscape;
-      margin: 1.5cm;
-    }
-    @media print {
-      body { margin: 0; }
-      .page-break { page-break-after: always; }
-    }
-    body {
-      font-family: Arial, sans-serif;
-      font-size: 11pt;
-      line-height: 1.3;
-    }
-    h1 {
-      font-size: 16pt;
-      margin: 0 0 0.3em 0;
-    }
-${buildPrintHeaderCss()}
-    h2 {
-      font-size: 13pt;
-      margin: 0.5em 0 0.3em 0;
-      border-bottom: 1px solid #333;
-    }
-    h3 {
-      font-size: 11pt;
-      margin: 0.4em 0 0.2em 0;
-      color: #555;
-      font-weight: 600;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      margin-bottom: 0.5em;
-    }
-    th, td {
-      border: 1px solid #333;
-      padding: 4px 6px;
-      text-align: left;
-    }
-    th {
-      background: #e0e0e0;
-      font-weight: 600;
-    }
-    .poor-grade {
-      background: #ffcdd2 !important;
-      color: #000;
-    }
-    .info-line {
-      margin: 0.3em 0;
-      font-size: 10pt;
-    }
-    .signature-area {
-      display: flex;
-      justify-content: space-around;
-      margin-top: 0.75em;
-      border-top: 2px solid #333;
-      padding-top: 0.4em;
-      break-inside: avoid-page;
-      page-break-inside: avoid;
-      break-before: avoid-page;
-      page-break-before: avoid;
-    }
-    .signature-box {
-      text-align: center;
-      width: 30%;
-    }
-    .signature-line {
-      border-bottom: 1px solid #000;
-      margin-bottom: 0.3em;
-      height: 2.5em;
-    }
-    .term-average {
-      font-weight: 600;
-      margin-top: 0.3em;
-      margin-bottom: 0.4em;
-      font-size: 11pt;
-    }
-  </style>
-</head>
-<body>
-`;
-              for (let i = 0; i < allStudentsData.length; i++) {
-                const studentData = allStudentsData[i];
-                html += buildPrintHeaderHtml(`Notenübersicht: ${studentData.lastName}, ${studentData.firstName}`) + "\n";
-                html += `<div class="info-line"><strong>Klasse:</strong> ${escapeHtml(studentData.homeClass)} | <strong>Geburtsdatum:</strong> ${escapeHtml(studentData.birthDate)}</div>
-`;
-                if (studentData.courses.length === 0) {
-                  html += "<p>Dieser Schüler ist in keinem Kurs eingeschrieben.</p>\n";
-                } else {
-                  let archiveSectionStarted = false;
-                  for (const courseData of studentData.courses) {
-                    if (courseData.isArchived && !archiveSectionStarted) {
-                      html += '<div style="margin-top:1.2em;padding:0.35em 0.5em;border:2px solid #666;background:#f0f0f0;font-weight:700;">Archivbereich – historische, unveränderliche Bewertungsgrundlagen</div>\n';
-                      archiveSectionStarted = true;
-                    }
-                    html += `<h2>${escapeHtml(courseData.name)}`;
-                    if (courseData.classLabel) html += ` (${escapeHtml(courseData.classLabel)})`;
-                    if (courseData.isArchived) html += " [Archiv]";
-                    html += `</h2>
-`;
-                    if (courseData.assessmentsByTerm.length === 0) {
-                      html += '<p style="font-size:10pt; color:#666;">Keine Einzelnoten zur Anzeige.</p>\n';
-                    }
-                    for (const termData of courseData.assessmentsByTerm) {
-                      html += `<h3>${escapeHtml(termData.termLabel)}</h3>
-`;
-                      if (termData.assessments.length === 0) {
-                        html += '<p style="font-size:10pt; color:#666;">Keine Einzelnoten zur Anzeige.</p>\n';
-                      } else {
-                        html += "<table>\n";
-                        html += "<thead><tr>";
-                        html += "<th>Kategorie</th>";
-                        html += "<th>Name</th>";
-                        html += "<th>Datum</th>";
-                        html += "<th>Note/Punkt</th>";
-                        html += "</tr></thead>\n<tbody>\n";
-                        for (const asm of termData.assessments) {
-                          const rowClass = asm.isPoor ? ' class="poor-grade"' : "";
-                          html += `<tr${rowClass}>`;
-                          html += `<td>${escapeHtml(asm.catName)}</td>`;
-                          html += `<td>${escapeHtml(asm.asmName)}</td>`;
-                          html += `<td>${escapeHtml(asm.asmDate)}</td>`;
-                          html += `<td>${escapeHtml(asm.rawValue)}</td>`;
-                          html += "</tr>\n";
-                        }
-                        html += "</tbody></table>\n";
-                      }
-                      const termAvgClass = termData.overallIsPoor ? ' class="poor-grade"' : "";
-                      html += `<div class="term-average"${termAvgClass}>`;
-                      if (termData.presentation) {
-                        html += `${termData.presentation.qualificationPhase}, ${termData.presentation.courseTypeLabel}, ${termData.presentation.examRequirementLabel}: ${termData.presentation.calculatedLabel}: ${termData.presentation.calculatedText}`;
-                      } else if (termData.overall != null && Number.isFinite(termData.overall)) {
-                        html += `${termData.overallLabel}: ${formatLegacyFixed(termData.overall, 2)}`;
-                      } else {
-                        html += `${termData.overallLabel}: noch nicht berechenbar`;
-                      }
-                      html += "</div>\n";
-                      if (termData.presentation && Number.isInteger(termData.presentation.finalizedPoints)) {
-                        html += `<div class="term-average">${termData.presentation.finalizedLabel}: ${termData.presentation.finalizedPoints}</div>
-`;
-                      }
-                    }
-                  }
-                }
-                html += `
-<div class="signature-area">
-  <div class="signature-box">
-    <div class="signature-line"></div>
-    <div>Datum</div>
-  </div>
-  <div class="signature-box">
-    <div class="signature-line"></div>
-    <div>Unterschrift Schüler/in</div>
-  </div>
-  <div class="signature-box">
-    <div class="signature-line"></div>
-    <div>Unterschrift Erziehungsberechtigte/r</div>
-  </div>
-</div>
-`;
-                if (i < allStudentsData.length - 1) {
-                  html += '<div class="page-break"></div>\n';
-                }
-              }
-              html += "</body></html>";
-              printWin.document.open();
-              printWin.document.write(html);
-              printWin.document.close();
-              printWhenAssetsReady(printWin);
-            } catch (err2) {
-              console.error("Fehler beim Sammeldruck", err2);
-              alert("Druck konnte nicht erstellt werden: " + err2.message);
-            }
+          const classPrintRow = document.createElement("div");
+          classPrintRow.className = "students-class-print";
+          const classPrintScope = document.createElement("span");
+          classPrintScope.id = "students-class-print-scope";
+          classPrintScope.setAttribute("aria-live", "polite");
+          classPrintRow.appendChild(classPrintScope);
+          let classRoster = DomainModel.homeClassRoster(state);
+          const correctClassBtn = document.createElement("button");
+          correctClassBtn.type = "button";
+          correctClassBtn.textContent = "Stammklasse korrigieren";
+          correctClassBtn.setAttribute("aria-haspopup", "dialog");
+          correctClassBtn.addEventListener("click", openClassCorrection);
+          classPrintRow.appendChild(correctClassBtn);
+          const clearFiltersBtn = document.createElement("button");
+          clearFiltersBtn.type = "button";
+          clearFiltersBtn.textContent = "Namens- und Kursfilter aufheben";
+          clearFiltersBtn.addEventListener("click", () => {
+            nameFilterInput.value = "";
+            courseFilterSelect.value = "";
+            refreshFilteredStudentsView();
+            classPrintBtn.focus();
+          });
+          classPrintRow.appendChild(clearFiltersBtn);
+          const changePeriodBtn = document.createElement("button");
+          changePeriodBtn.type = "button";
+          changePeriodBtn.textContent = "Zeitraum ändern";
+          changePeriodBtn.addEventListener("click", () => {
+            massPrintBox.open = true;
+            termSelect.focus();
+          });
+          classPrintRow.appendChild(changePeriodBtn);
+          const classPrintBtn = document.createElement("button");
+          classPrintBtn.type = "button";
+          classPrintBtn.className = "students-print-trigger";
+          classPrintBtn.textContent = "Ganze Klasse drucken";
+          classPrintBtn.setAttribute("aria-describedby", classPrintScope.id);
+          classPrintRow.appendChild(classPrintBtn);
+          filterBox.appendChild(classPrintRow);
+          massPrintBtn.addEventListener("click", () => printFilteredStudents());
+          classPrintBtn.addEventListener("click", () => {
+            if (hasAdditionalFilters()) return;
+            const members = currentClassMembers(getFilteredStudents());
+            if (members.length) printFilteredStudents(members);
           });
           massPrintBody.appendChild(massPrintBtn);
           section.appendChild(filterBox);

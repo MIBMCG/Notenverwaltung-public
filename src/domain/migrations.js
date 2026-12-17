@@ -642,12 +642,20 @@ export function ensureStateShape(raw, now, termServices) {
       if (c._prevCollapsed === undefined) c._prevCollapsed = false;
       if (c._currCollapsed === undefined) c._currCollapsed = false;
       if (!Array.isArray(c.enrollments)) c.enrollments = [];
+      const level = c.schemaMode === SCHEMA_MODES.UPPERSEC ? 'seckII' : 'seckI';
+      const differentYear = c.schoolYearStartYear > 0 &&
+        c.schoolYearStartYear !== Number(raw.settings.halfYearSettings?.[level]?.schoolYearStartYear);
+      const frozenEnrollments = c.archiveSnapshot?.enrollments;
       c.enrollments = c.enrollments
         .filter(e => e && e.studentId)
         .map(e => {
           e.subgroup = e.subgroup || null;
-          e.homeClassAtEnrollment = e.homeClassAtEnrollment ||
-            ((raw.students || []).find(s => s.id === e.studentId) || {}).homeClass || null;
+          if (!e.homeClassAtEnrollment) {
+            const frozen = Array.isArray(frozenEnrollments) && frozenEnrollments.find(item => item?.studentId === e.studentId);
+            e.homeClassAtEnrollment = c.archivedAt || differentYear
+              ? frozen?.homeClassAtEnrollment || null
+              : (raw.students || []).find(s => s.id === e.studentId)?.homeClass || null;
+          }
           e.writtenExamSubjectQ4 = e.writtenExamSubjectQ4 === true;
           return e;
         });

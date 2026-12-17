@@ -1,10 +1,10 @@
-# Notenverwaltung 1.8.1 – Kurzanleitung
+# Notenverwaltung 1.8.2 – Kurzanleitung
 
 Diese Anleitung beschreibt den vorgesehenen Alltag mit der lokalen
 `Notenverwaltung.html`. Die Anwendung benötigt keine Installation und keinen
 Internetanschluss.
 
-Version 1.8.1 vom 13.12.2026 richtet sich vor allem an Desktop-PCs und Laptops.
+Version 1.8.2 vom 17.12.2026 richtet sich vor allem an Desktop-PCs und Laptops.
 Die Nachrüstung eines Codes und eine Wiederherstellung wurden vom Nutzer
 erfolgreich ausprobiert; Browser, Betriebssystem und Wiederherstellungsvariante
 sind dabei nicht benannt. Eine vollständige Browser- oder Geräteabnahme liegt
@@ -274,6 +274,24 @@ bleibt als interner Hinweis sichtbar. Im Schülerbericht erscheint er nicht.
 
 Das Kopieren der HTML-Datei, Git oder eine Ordnersynchronisierung übertragen die
 Browserdaten nicht. Für den Datenumzug ist die verschlüsselte Backup-Datei nötig.
+
+## Eine ganze Klasse drucken
+
+1. Öffne **Stammdaten** und wähle unter **Stammklasse filtern** die Klasse aus.
+2. Prüfe Personenzahl und Halbjahr. Mit **Zeitraum ändern** erreichst du die Halbjahreswahl. Falls noch eine Suche oder ein Kursfilter aktiv ist, wähle **Namens- und Kursfilter aufheben**.
+3. Wähle **Ganze Klasse drucken**. Jede Person mit aktueller Einschreibung erhält eine eigene Notenübersicht. Ehemalige Mitglieder einer gleichnamigen Klasse bleiben außen vor.
+
+Für eine Teilgruppe oder für Personen aus dem Archiv nutze **Berichte für angezeigte Personen**. Prüfe dabei die gefilterte Namensliste.
+
+Die Spalte **Gewichtung** zeigt den Faktor der einzelnen Leistung. Eine Leistung mit ×2 zählt innerhalb derselben Bewertungsgruppe doppelt so viel wie eine mit ×1.
+
+## Eine veraltete Stammklasse korrigieren
+
+Steht bei der heutigen 8n noch 7n, wähle unter **Stammdaten → Stammklasse filtern** die **7n**. Hebe zusätzliche Filter auf und öffne **Stammklasse korrigieren**. Prüfe die vorgeschlagene **8n** und entferne bei Ausnahmen das Häkchen. Mit **Änderungen übernehmen** speicherst du die Auswahl. Danach ist die 8n zum Drucken ausgewählt.
+
+Die Vorschau berücksichtigt Personen mit aktiver Einschreibung im laufenden Schuljahr. Kurse und Archiv bleiben erhalten. Den regulären **Schuljahreswechsel** verwendest du nur, wenn du auch die bisherigen Kurse archivieren und Nachfolgekurse anlegen möchtest.
+
+Beim regulären Wechsel schlägt der Assistent für Klassen der Jahrgänge 5 bis 9 mit einem Buchstaben die nächste Stufe vor. Prüfe die **Stammklassen-Vorschau**, bevor du den Wechsel bestätigst. Bei mehreren Schuljahren zeigt die Notenübersicht das Jahr neben jeder Klasse an. Ein Strich bedeutet, dass die frühere Stammklasse fehlt oder die Angaben einander widersprechen.
 
 ## Jahresnote in Sek I drucken
 

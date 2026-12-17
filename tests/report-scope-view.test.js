@@ -95,6 +95,151 @@ async function reportScopeApp() {
   return { app, biology, mathematics, history, ada, bert, clara };
 }
 
+async function classReportApp() {
+  const probe = await loadDashboardUi({ dateImpl: FixedMarch2026Date });
+  const ctx = buildCourseState(probe, { studentCount: 3 });
+  ctx.students[0].homeClass = ctx.students[1].homeClass = '8n';
+  ctx.students[2].homeClass = '8a';
+  for (const [title, weight, score, visible] of [
+    ['Modell', 0.5, '3', true], ['Vortrag', 2, '1', true], ['Intern', 7, '4', false]
+  ]) {
+    const asm = addAssessment(probe, ctx, {
+      categoryId: ctx.categoryIds.oral, title, weight, visible, term: '2025-H1'
+    });
+    for (const student of ctx.students) setScore(probe, asm, student.id, score);
+  }
+  const app = await loadDashboardUi({ state: ctx.state, dateImpl: FixedMarch2026Date });
+  await app.UiShell.init('app');
+  await findByText(findByClass(app.root, 'nav-main'), 'Stammdaten').dispatch('click');
+  await settleRender();
+  return { app, reports: captureReportWindows(app), ...ctx };
+}
+
+function captureReportWindows(app) {
+  const reports = [];
+  app.sandbox.window.open = () => {
+    const report = {
+      closed: false, close() { this.closed = true; }, focus() {}, print() {},
+      document: { images: [], open() {}, write(html) { this.html = html; }, close() {} }
+    };
+    reports.push(report);
+    return report;
+  };
+  return reports;
+}
+
+for (const term of ['2025-H1', '']) {
+  test('Gewichtung steht in Details, Einzel- und Sammeldruck bei der richtigen Note – ' + (term || 'alle Halbjahre'), async () => {
+    const { app, reports, students } = await classReportApp();
+    const batchTerm = findByAttribute(app.root, 'id', 'students-report-term');
+    batchTerm.value = term;
+    await batchTerm.dispatch('change');
+    await findByText(app.root, 'PDF für alle angezeigten Schüler drucken').dispatch('click');
+    await findByText(findByAttribute(app.root, 'data-student-id', students[0].id), 'Details').dispatch('click');
+    const dialog = findByClass(app.document.body, 'students-detail-dialog');
+    const detailTerm = dialog.querySelector('select');
+    detailTerm.value = term;
+    await detailTerm.dispatch('change');
+    await findByText(dialog, '📄 PDF Notenübersicht drucken').dispatch('click');
+    assert.equal(reports.length, 2);
+    const rows = dialog.querySelectorAll('tr').map(row => row.children.map(cell => cell.textContent));
+    assert.ok(rows.some(row => row.includes('Gewichtung')), 'Gewichtung fehlt im Detailkopf');
+    const expectations = [['Modell', '3', '×0,5'], ['Vortrag', '1', '×2']];
+    for (const [title, score, weight] of expectations) {
+      const row = rows.find(cells => cells.includes(title));
+      assert.equal(row[row.indexOf(score) + 1], weight);
+    }
+    for (const [index, report] of reports.entries()) {
+      const { html } = report.document;
+      assert.match(html, /<th>Gewichtung<\/th>/);
+      assert.doesNotMatch(html, /Intern|×7/);
+      const printedRows = html.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g);
+      for (const [title, score, weight] of expectations) {
+        const matching = printedRows.filter(line => line.includes(title));
+        assert.equal(matching.length, index === 0 ? 3 : 1);
+        for (const line of matching) assert.ok(line.includes('<td>' + score + '</td><td>' + weight + '</td>'), line);
+      }
+    }
+  });
+}
+
+test('Klassendruck zeigt Zeitraum und Anzahl vorab und druckt ausschließlich die vollständige Stammklasse', async () => {
+  const { app, course, reports } = await classReportApp();
+  const filters = findByClass(app.root, 'students-filters');
+  const classFilter = findByAttribute(filters, 'id', 'students-class-filter');
+  const courseFilter = findByAttribute(filters, 'id', 'students-course-filter');
+  const name = findByAttribute(filters, 'id', 'students-name-filter');
+  const scope = findByClass(filters, 'students-class-print');
+  assert.ok(scope, 'Klassendruck fehlt bei den Filtern');
+  const print = findByText(scope, 'Ganze Klasse drucken');
+  assert.equal(scope.hidden, true);
+  classFilter.value = '8n';
+  await classFilter.dispatch('change');
+  assert.equal(scope.hidden, false);
+  assert.match(scope.textContent, /8n.*2 Personen.*25\/26 H2/);
+  assert.equal(print.disabled, false);
+  await findByText(scope, 'Zeitraum ändern').dispatch('click');
+  const term = findByAttribute(app.root, 'id', 'students-report-term');
+  assert.equal(app.document.activeElement, term);
+  assert.equal(findByClass(app.root, 'students-reports').open, true);
+  term.value = '';
+  await term.dispatch('change');
+  assert.match(scope.textContent, /Alle Halbjahre/);
+  assert.equal(reports.length, 0);
+  await print.dispatch('click');
+  assert.equal(reports.length, 1);
+  const classHtml = reports[0].document.html;
+  assert.equal(classHtml.match(/Notenübersicht: /g).length, 2);
+  assert.match(classHtml, /Testperson1/);
+  assert.match(classHtml, /Testperson2/);
+  assert.doesNotMatch(classHtml, /Testperson3/);
+  assert.match(classHtml, /Modell/, 'Alle Halbjahre muss auch Leistungen aus H1 ausgeben');
+
+  name.value = 'Testperson1';
+  await name.dispatch('input');
+  assert.equal(print.disabled, true);
+  await print.dispatch('click');
+  assert.equal(reports.length, 1);
+  await findByText(app.root, 'PDF für alle angezeigten Schüler drucken').dispatch('click');
+  assert.equal(reports.length, 2);
+  assert.match(reports[1].document.html, /Testperson1/);
+  assert.doesNotMatch(reports[1].document.html, /Testperson[23]/);
+  name.value = '';
+  await name.dispatch('input');
+  courseFilter.value = course.id;
+  await courseFilter.dispatch('change');
+  assert.equal(print.disabled, true, 'auch bei unveränderter Personenzahl beschränkt ein Kursfilter den Bericht');
+  name.value = 'unbekannt';
+  await name.dispatch('input');
+  await findByText(scope, 'Namens- und Kursfilter aufheben').dispatch('click');
+  assert.equal(name.value, '');
+  assert.equal(courseFilter.value, '');
+  assert.equal(classFilter.value, '8n');
+  assert.equal(print.disabled, false);
+  assert.equal(app.document.activeElement, print);
+  assert.equal(reports.length, 2);
+  classFilter.value = course.classLabel;
+  await classFilter.dispatch('change');
+  assert.equal(scope.hidden, true, 'leere Kursklasse ist keine druckbare Stammklasse');
+  await app.Storage.lockSession();
+  assert.ok(reports.every(report => report.closed), 'Sitzungssperre muss auch den Klassendruck schließen');
+});
+
+test('Eine Stammklasse ohne aktuelle Einschreibung bietet keinen Klassendruck an', async () => {
+  const { app } = await reportScopeApp();
+  const reports = captureReportWindows(app);
+  const select = findByAttribute(app.root, 'id', 'students-class-filter');
+  select.value = '8c';
+  await select.dispatch('change');
+  const scope = findByClass(app.root, 'students-class-print');
+  const print = findByText(scope, 'Ganze Klasse drucken');
+  assert.equal(scope.hidden, true);
+  await print.dispatch('click');
+  assert.equal(reports.length, 0);
+  await findByText(app.root, 'PDF für alle angezeigten Schüler drucken').dispatch('click');
+  assert.match(reports[0].document.html, /Ohnekurs, Clara/);
+});
+
 test('R10 – H2-Jahresbericht mit nur einer H1-Note', async () => {
   class March10 extends Date {
     constructor(...args) { super(...(args.length ? args : [2027, 2, 10, 12])); }
@@ -291,13 +436,7 @@ test('eine Person ohne Berichtskurs bleibt als vorhandene Leerseite im Sammelber
 for (const lockType of ['manuell', 'automatisch']) {
   test('Sperren schließt Einzel- und Sammeldruckfenster (' + lockType + ')', async () => {
     const { app } = await reportScopeApp();
-    const reports = [];
-    app.sandbox.window.open = () => {
-      const report = { closed: false, close() { this.closed = true; }, focus() {}, print() {},
-        document: { images: [], open() {}, write(html) { this.html = html; }, close() {} } };
-      reports.push(report);
-      return report;
-    };
+    const reports = captureReportWindows(app);
     await findByText(app.root, 'PDF für alle angezeigten Schüler drucken').dispatch('click');
     const row = findByAttribute(app.root, 'data-student-id', 'scope-ada');
     await findByText(row, 'Details').dispatch('click');

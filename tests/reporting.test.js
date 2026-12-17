@@ -526,6 +526,7 @@ function loadStudentDetailsConsumer(modules, state, document, currentTerm = '202
     `${extractFunction(lines, 'collectStudentReportTerms')}\n` +
     `${extractFunction(lines, 'formatTermLabelForCourses')}\n` +
     `${extractFunction(lines, 'selectedOptionText')}\n` +
+    `${extractFunction(lines, 'formatReportWeight')}\n` +
     `${extractFunction(lines, 'showStudentDetailsModal')}\n` +
     'globalThis.__showStudentDetailsModal = showStudentDetailsModal;';
   vm.runInContext(source, modules.sandbox, { filename: 'showStudentDetailsModal.js' });
@@ -777,6 +778,7 @@ function loadIndividualAllTermsPdfConsumer(modules, state) {
     `${extractFunction(lines, 'buildPrintHeaderHtml')}\n` +
     `${extractFunction(lines, 'buildPrintHeaderCss')}\n` +
     `${extractFunction(lines, 'printWhenAssetsReady')}\n` +
+    `${extractFunction(lines, 'formatReportWeight')}\n` +
     `${lines.slice(start, end).join('\n')}\n` +
     'globalThis.__generateStudentGradePDF = generateStudentGradePDF;';
   vm.runInContext(source, modules.sandbox, { filename: 'generateStudentGradePDF.js' });
@@ -788,10 +790,6 @@ function loadMassAllTermsPdfConsumer(modules, state, course, student, options = 
   const print = createPdfPrintWindow();
   const courses = options.courses || [course];
   const selectedTerm = options.selectedTerm || '';
-  const start = lines.findIndex(line => line.includes("massPrintBtn.addEventListener('click', function () {"));
-  const after = lines.findIndex((line, index) => index > start && line.includes('massPrintBox.appendChild(massPrintBtn);'));
-  const end = after < 0 ? -1 : lines.slice(0, after).lastIndexOf('          });');
-  assert.ok(start >= 0 && end > start, 'der vollständige Massendruck-Consumer wurde nicht gefunden');
   Object.assign(modules.sandbox, {
     state,
     openReportWindow: () => print.window.open(),
@@ -831,8 +829,9 @@ function loadMassAllTermsPdfConsumer(modules, state, course, student, options = 
     `${extractFunction(lines, 'buildPrintHeaderHtml')}\n` +
     `${extractFunction(lines, 'buildPrintHeaderCss')}\n` +
     `${extractFunction(lines, 'printWhenAssetsReady')}\n` +
-    `function runMassPrintConsumer() {\n${lines.slice(start + 1, end).join('\n')}\n}\n` +
-    'globalThis.__runMassPrintConsumer = runMassPrintConsumer;';
+    `${extractFunction(lines, 'formatReportWeight')}\n` +
+    `${extractFunction(lines, 'printFilteredStudents')}\n` +
+    'globalThis.__runMassPrintConsumer = printFilteredStudents;';
   vm.runInContext(source, modules.sandbox, { filename: 'massPrintConsumer.js' });
   return { generate: modules.sandbox.__runMassPrintConsumer, capture: print.capture };
 }

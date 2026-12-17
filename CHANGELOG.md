@@ -1,5 +1,14 @@
 # Änderungen
 
+## 1.8.2 – 17.12.2026
+
+- Die Schülerdetails sowie der Einzel- und Klassendruck zeigen die Gewichtung jeder aufgeführten Note.
+- Beim Schuljahreswechsel lassen sich Stammklassen nach Vorschau fortführen. Historische Berichte zeigen die damalige Klasse, soweit sie bekannt ist.
+- In den Stammdaten lassen sich veraltete Zuordnungen wie 7n statt 8n gemeinsam korrigieren. Einzelne Personen können ausgenommen werden.
+- **Ganze Klasse drucken** zeigt vor dem Druck Personenzahl und Zeitraum an. Die Auswahl beschränkt sich auf aktuelle Klassenmitglieder.
+
+[Patchnotes, Klassenkorrektur und Aktualisierung](docs/releases/1.8.2.md)
+
 ## 1.8.1 – 13.12.2026
 
 - Gutachten direkt aus der Notentabelle öffnen, den Korrekturfortschritt sehen und nach dem Schließen an derselben Stelle weiterarbeiten.

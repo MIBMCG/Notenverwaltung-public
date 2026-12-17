@@ -68,10 +68,11 @@ function loadPair(instant = FIXED_INSTANT) {
     modern: exports.createDomainModel({ now, termServices }) };
 }
 
-test('facade preserves legacy public keys and adds the school profile normalizer', () => {
+test('facade preserves legacy public keys and exposes profile, period and class helpers', () => {
   const { exports, modern, legacy } = loadPair();
   assert.deepEqual(Object.keys(exports), ['createDomainModel']);
-  assert.deepEqual(Object.keys(modern).sort(), [...expected, 'normalizeSchoolProfile', 'createUpperSecPeriods'].sort());
+  assert.deepEqual(Object.keys(modern).sort(), [...expected, 'normalizeSchoolProfile', 'createUpperSecPeriods',
+    'suggestNextHomeClass', 'homeClassRoster', 'correctHomeClasses', 'reportHomeClass'].sort());
   assert.deepEqual(Object.keys(legacy).sort(), expected);
   for (const name of expected) {
     if (typeof legacy[name] === 'function') assert.equal(modern[name].length, legacy[name].length, name);

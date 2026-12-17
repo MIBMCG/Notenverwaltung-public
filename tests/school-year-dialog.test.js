@@ -201,6 +201,54 @@ function openAssistant({
   return { document, trigger, overlay, dialog, modules, state };
 }
 
+test('Klassenwechsel führt nur aktive Personen einmal fort und sichert eine fehlende alte Einschreibung', async () => {
+  let saved;
+  const { document, dialog, modules } = openAssistant({
+    courses: [{ id: 'bio', name: 'Bio 7n', classLabel: '7n', schoolYearStartYear: 2025 }],
+    prepareState(state, { DomainModel: d }) {
+      state.settings.halfYearSettings.seckI.schoolYearStartYear = 2025;
+      const old = d.createCourse({ id: 'old', name: 'Archiv', schoolYearStartYear: 2024 });
+      d.addCourseToState(state, old);
+      for (const [id, homeClass] of [['active', '7n'], ['older', '8n'], ['former', '7n']]) {
+        d.addStudentToState(state, d.createStudent({ id, lastName: id, homeClass }));
+        d.enrollStudentInCourse(state, id === 'former' ? 'old' : 'bio', id);
+      }
+      d.archiveCourse(state, 'old');
+      state.courses[0].enrollments[0].homeClassAtEnrollment = null;
+    },
+    persistState: async candidate => { saved = candidate; }
+  });
+  modules.sandbox.window.confirm = () => true;
+  const pending = dialog.querySelectorAll().at(-1).dispatch('click');
+  await document.body.children[2].children[0].querySelectorAll().at(-1).dispatch('click');
+  await pending;
+  assert.deepEqual(Array.from(saved.students, s => s.homeClass), ['8n', '9n', '7n']);
+  assert.equal(saved.courses[0].archiveSnapshot.enrollments[0].homeClassAtEnrollment, '7n');
+  assert.deepEqual(Array.from(saved.courses.at(-1).enrollments, e => e.homeClassAtEnrollment), ['8n', '9n']);
+});
+
+test('Schuljahreswechsel behält bei einer doppelten Kurs-ID sowohl Archiv als auch Nachfolger', async () => {
+  let saved;
+  const { document, dialog, modules } = openAssistant({
+    persistState: async candidate => { saved = candidate; }
+  });
+  const d = modules.DomainModel;
+  const createSuccessor = d.createSuccessorCourseCandidate;
+  d.createSuccessorCourseCandidate = (course, ...args) => ({
+    ...createSuccessor(course, ...args), id: course.id
+  });
+  modules.sandbox.window.confirm = () => true;
+  const pending = dialog.querySelectorAll().at(-1).dispatch('click');
+  await document.body.children[2].children[0].querySelectorAll().at(-1).dispatch('click');
+  await pending;
+  const [successor] = d.listActiveCourses(saved);
+  assert.notEqual(successor.id, 'course-8a');
+  assert.equal(successor.carriedForwardFromCourseId, 'course-8a');
+  assert.ok(d.findCourseById(saved, 'course-8a').archivedAt);
+  assert.equal(d.findCourseById(saved, 'course-8a').classLabel, '8a');
+  assert.equal(d.findCourseById(saved, successor.id).classLabel, '9a');
+});
+
 test('Low class rename: the school-year assistant replaces only standalone class labels', () => {
   const { dialog } = openAssistant({
     courses: [
