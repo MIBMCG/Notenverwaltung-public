@@ -3932,3 +3932,40 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
   min-width: 6.5rem;
   overflow-wrap: normal;
 }
+
+.gradesheet-part-average, .gradesheet-part-grade {
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.gradesheet-part-colored .gradesheet-part-grade {
+  background-color: transparent;
+  color: var(--grade-bg-ink);
+  color-scheme: light;
+}
+.gradesheet-part-colored small {
+  color: var(--grade-bg-ink);
+}
+
+.gradesheet-summary-order {
+  max-width: 100%;
+  min-width: 0;
+}
+.gradesheet-summary-order summary {
+  cursor: pointer;
+  padding: .35rem .5rem;
+  font-weight: 600;
+}
+.gradesheet-summary-order > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .35rem;
+  padding: .3rem 0;
+}
+.gradesheet-summary-order select {
+  max-width: min(15rem, 100%);
+}
+.gradesheet-summary-order button {
+  min-height: 2.25rem;
+  min-width: 2.25rem;
+}

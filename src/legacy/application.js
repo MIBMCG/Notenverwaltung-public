@@ -1,5 +1,5 @@
 import { bindAssessmentColumnDrag } from '../ui/assessment-column-drag.js';
-import { orderAssessmentColumns, moveAssessmentColumn, replaceVisibleSlots } from '../domain/assessment-column-order.js';
+import { orderAssessmentColumns, moveAssessmentColumn, replaceVisibleSlots, summaryColumnLayout } from '../domain/assessment-column-order.js';
 import { personLabels, renderExamWorkspace } from '../ui/exam-workspace.js';
 import { isWrittenTarget } from '../domain/exam-transfer.js';
 import { createDomainModel } from '../domain/domain-model.js';
@@ -8477,6 +8477,50 @@ ${buildPrintHeaderCss()}
           }
 
           const partRefreshers = new WeakMap();
+          const originalCategoryCells = new WeakMap();
+
+          const summaryTables = [];
+          function summaryLayout(groups, paired = false) {
+            const layout = { groups, paired, rows: [], ...summaryColumnLayout(groups, course.assessmentColumnOrder,
+              DomainModel.resolveUpperSecWrittenCategoryId(state.settings, course), paired) };
+            summaryTables.push(layout);
+            return layout;
+          }
+
+          function placeSummaryCells({ row, start, cells, annual }, indices) {
+            const suffix = Array.prototype.slice.call(row.children, start);
+            for (const cell of suffix) row.removeChild(cell);
+            indices.forEach((index, position) => {
+              const cell = cells[index];
+              if (annual) cell.classList.toggle('gradesheet-annual-group-start', position === 0);
+              row.appendChild(cell);
+            });
+            for (const total of suffix.slice(cells.length)) row.appendChild(total);
+          }
+
+          function arrangeSummary(row, layout, annual = false) {
+            // Called before totals are added. Keep stable references for edits and reordering.
+            const start = row.children.length - layout.indices.length;
+            const cells = Array.prototype.slice.call(row.children, start);
+            originalCategoryCells.set(row, cells.slice(0, -partHeaders.length));
+            const block = { row, start, cells, annual };
+            layout.rows.push(block);
+            placeSummaryCells(block, layout.indices);
+          }
+
+          function averageCellsForUpdate(row) {
+            // Recalculation walks categories in model order, irrespective of display order.
+            const categories = originalCategoryCells.get(row) || [];
+            const totals = Array.from(row.querySelectorAll('td.gradesheet-avg')).slice(categories.length);
+            return categories.concat(totals);
+          }
+
+          function colorPartCell(cell, value) {
+            const color = getBackgroundForValue(course, value);
+            cell.style.backgroundColor = color;
+            cell.style.color = color ? 'var(--grade-bg-ink)' : '';
+            cell.classList.toggle('gradesheet-part-colored', !!color);
+          }
           const partHeaders = ['Ø AT', 'AT', 'Ø ST', 'ST'];
           function partDetail(result) {
             if (result.value === null) return '';
@@ -8533,6 +8577,8 @@ ${buildPrintHeaderCss()}
               function refresh(confirmed, result) {
                 const active = Number.isFinite(result.average);
                 average.textContent = active ? formatLegacyFixed(result.average, 2) : '–';
+                colorPartCell(average, result.average);
+                colorPartCell(cell, result.value);
                 auto.textContent = active ? result.automatic + ' · Auto' : '– · Auto';
                 // In Sek I gehört die gespeicherte H2-Teilnote zum Jahr. Leere Teile bleiben zurücksetzbar.
                 const override = preview ? null : DomainModel.getPartGrade(confirmed, stu.id, term, part);
@@ -9858,6 +9904,92 @@ ${buildPrintHeaderCss()}
           orderLabel.appendChild(orderSelect);
           if (gradesheetView !== 'year' && assessmentsAll.length) gradesheetToolbar.appendChild(orderLabel);
 
+          function addSummaryOrderControl(groups) {
+            if (course.archivedAt || !groups.length) return;
+            const writtenId = DomainModel.resolveUpperSecWrittenCategoryId(state.settings, course);
+            const names = new Map(groups.map(({ category }) => ['category:' + category.id, 'Ø ' + category.name]));
+            names.set('AT', 'Ø AT und AT');
+            names.set('ST', 'Ø ST und ST');
+            const panel = document.createElement('details');
+            panel.className = 'gradesheet-summary-order';
+            const heading = document.createElement('summary');
+            heading.textContent = 'Durchschnitte anordnen';
+            panel.appendChild(heading);
+            const actions = document.createElement('div');
+            const select = document.createElement('select');
+            select.setAttribute('aria-label', 'Spaltengruppe verschieben');
+            actions.appendChild(select);
+            let order = course.assessmentColumnOrder;
+            let keys;
+            function button(text, label, step) {
+              const control = document.createElement('button');
+              control.type = 'button';
+              control.title = label;
+              control.setAttribute('aria-label', label);
+              control.textContent = text;
+              control.addEventListener('click', () => move(step));
+              actions.appendChild(control);
+              return control;
+            }
+            const left = button('←', 'Spaltengruppe nach links', -1);
+            const right = button('→', 'Spaltengruppe nach rechts', 1);
+            const reset = button('Standard', 'Standardreihenfolge der Durchschnitte wiederherstellen', 0);
+            function updateButtons() {
+              left.disabled = keys.indexOf(select.value) <= 0;
+              right.disabled = keys.indexOf(select.value) >= keys.length - 1;
+              reset.disabled = !order?.summary?.length;
+            }
+            function refresh(selected) {
+              keys = summaryColumnLayout(groups, order, writtenId).keys;
+              while (select.children.length) select.removeChild(select.children[0]);
+              keys.forEach((key, index) => {
+                const option = document.createElement('option');
+                option.value = key;
+                option.textContent = (index + 1) + '. ' + names.get(key);
+                select.appendChild(option);
+              });
+              select.value = keys.includes(selected) ? selected : 'AT';
+              updateButtons();
+            }
+            function move(step) {
+              if (savingOrder) return;
+              const selected = select.value;
+              const target = keys[keys.indexOf(selected) + step];
+              if (!target || !keys.includes(selected)) return;
+              return withTableChange(async () => {
+                savingOrder = true;
+                try {
+                  if (!await finishGradesheetEditors() || section.isConnected === false || course.id !== currentCourseId) return;
+                  section.inert = true;
+                  await commitStateChange(candidate => {
+                    const live = requireActiveCourse(candidate, course.id);
+                    const preference = { mode: 'manual', ...live.assessmentColumnOrder };
+                    if (step) {
+                      preference.summary = moveAssessmentColumn(preference.summary || [], keys, selected, target);
+                    } else delete preference.summary;
+                    live.assessmentColumnOrder = preference;
+                  }, { render: false });
+                  if (section.isConnected === false || course.id !== currentCourseId) return;
+                  order = DomainModel.findCourseById(state, course.id).assessmentColumnOrder;
+                  for (const layout of summaryTables) {
+                    const { indices } = summaryColumnLayout(layout.groups, order, writtenId, layout.paired);
+                    for (const block of layout.rows) placeSummaryCells(block, indices);
+                  }
+                  refresh(selected);
+                } catch (error) {
+                  if (section.isConnected !== false) window.alert('Spaltenfolge konnte nicht gespeichert werden. ' + error.message);
+                } finally {
+                  savingOrder = false;
+                  section.inert = false;
+                }
+              });
+            }
+            select.addEventListener('change', updateButtons);
+            refresh();
+            panel.appendChild(actions);
+            gradesheetToolbar.appendChild(panel);
+          }
+
           function orderedGroups(groups) {
             return groups.map(group => {
               const assessments = orderAssessmentColumns(group.assessments, course.assessmentColumnOrder, assessmentsAll);
@@ -10082,6 +10214,9 @@ ${buildPrintHeaderCss()}
               appendAnnualHeader(item.category.name, 'gradesheet-summary-year', index === 0);
             });
             partHeaders.forEach(label => appendAnnualHeader(label, 'gradesheet-summary-year', false));
+            addSummaryOrderControl(annualCategories);
+            const annualLayout = summaryLayout(annualCategories);
+            arrangeSummary(annualCategoryRow, annualLayout, true);
             appendAnnualHeader('Gesamt', 'gradesheet-summary-year', false);
             annualHead.appendChild(annualCategoryRow);
             annualTable.appendChild(annualHead);
@@ -10190,6 +10325,7 @@ ${buildPrintHeaderCss()}
                 appendAnnualValue(annualRow, result.value, 'gradesheet-summary-year', false,
                   partDetail(result), true);
               }
+              arrangeSummary(annualRow, annualLayout, true);
               appendAnnualValue(annualRow, parts.overall, 'gradesheet-summary-year', false,
                 formatAnnualCount(weightedCategoryCount, 'Kategorie gewichtet', 'Kategorien gewichtet'));
               annualBody.appendChild(annualRow);
@@ -11152,6 +11288,8 @@ ${buildPrintHeaderCss()}
             }
             for (const g of groupsTerm) { const th = document.createElement('th'); th.className = 'gradesheet-summary-column'; th.textContent = 'Ø ' + g.category.name; r2.appendChild(th); }
             appendPartHeaders(r2, result.annual);
+            const termLayout = summaryLayout(groupsTerm);
+            arrangeSummary(r2, termLayout);
             const thTot = document.createElement('th');
             thTot.className = 'gradesheet-summary-column';
             thTot.textContent = isUpperSecGradesheet ? `Rechenwert (${termLabel})` :
@@ -11573,6 +11711,7 @@ ${buildPrintHeaderCss()}
 
               appendPartGrades(tr, stu, termKeyRaw, result.annual ? termLabel + ' · Jahr (H1 + H2)' : termLabel,
                 result.assessments, result.annual);
+              arrangeSummary(tr, termLayout);
               const tdTotal = document.createElement('td'); tdTotal.className='gradesheet-avg gradesheet-summary-column';
               const overallTerm = renderWeightedOverallCell(
                 tdTotal,
@@ -11616,6 +11755,7 @@ ${buildPrintHeaderCss()}
                 })
               })).filter(g => g.assessments.length > 0)
             : groups;
+          addSummaryOrderControl(groups);
           if (needsSplit) {
             const assessmentsCurr = (assessmentsAll || []).filter(a => getTermValue(a, null) === currentTermLocal);
             const assessmentsPrev = (assessmentsAll || []).filter(a => getTermValue(a, null) === prevTermLocal);
@@ -11703,6 +11843,9 @@ ${buildPrintHeaderCss()}
             }
           }
 
+          const mainLayout = summaryLayout(mainGroups, hasPrev);
+          appendPartHeaders(tr2, hasPrev);
+          arrangeSummary(tr2, mainLayout);
           if (hasPrev) {
             const thTotalCurr = document.createElement('th');
             thTotalCurr.classList.add('gradesheet-summary-column', 'gradesheet-summary-current');
@@ -11728,13 +11871,11 @@ ${buildPrintHeaderCss()}
               tr2.appendChild(thResultPrev);
             }
 
-            appendPartHeaders(tr2, true);
             const thTotalAll = document.createElement('th');
             thTotalAll.classList.add('gradesheet-summary-column', 'gradesheet-summary-year');
             thTotalAll.textContent = isUpperSecGradesheet ? 'Rechenwert (gesamt)' : 'Jahresgesamtnote (H1 + H2)';
             tr2.appendChild(thTotalAll);
           } else {
-            appendPartHeaders(tr2);
             const thTotal = document.createElement("th");
             thTotal.className = 'gradesheet-summary-column';
             const currentTermLabel = formatTermLabel(currentTermLocal, course.schemaMode, currentTermLocal) || 'akt.';
@@ -11836,7 +11977,7 @@ ${buildPrintHeaderCss()}
           // Aktualisiert Durchschnittszellen direkt im DOM ohne Re-Rendering
           // um den Fokus während der Tastatureingabe zu erhalten
           function updateAveragesForRow(studentId, rowElement) {
-            const avgCells = rowElement.querySelectorAll('td.gradesheet-avg, td.term-current, td.term-prev');
+            const avgCells = averageCellsForUpdate(rowElement);
             let cellIndex = 0;
             const hasPrevCells = !!prevTermLocal;
             const confirmedCourse = DomainModel.findCourseById(state, course.id) || course;
@@ -12007,7 +12148,7 @@ ${buildPrintHeaderCss()}
             groupsTerm.sort((a,b)=>compareText(a.category.name, b.category.name));
 
             // Finde avg-Zellen in der Zeile (nur die term-spezifischen)
-            const avgCells = rowElement.querySelectorAll('td.gradesheet-avg');
+            const avgCells = averageCellsForUpdate(rowElement);
             let idx = 0;
 
             // Kategoriedurchschnitte
@@ -12562,6 +12703,10 @@ ${buildPrintHeaderCss()}
               }
             }
 
+            appendPartGrades(tr, stu, currentTermLocal, hasPrevCells ? 'Jahr (H1 + H2)' : currentCategoryTermLabel,
+              mainAssessments, hasPrevCells);
+            arrangeSummary(tr, mainLayout);
+
             // Gesamtdurchschnitte
             if (hasPrevCells) {
               // Aktuell
@@ -12619,7 +12764,6 @@ ${buildPrintHeaderCss()}
               }
 
               // Gesamt (gesamt)
-              appendPartGrades(tr, stu, currentTermLocal, 'Jahr (H1 + H2)', mainAssessments, true);
               const tdTotalAll = document.createElement('td');
               tdTotalAll.className = 'gradesheet-avg gradesheet-summary-column gradesheet-summary-year';
               const overallAll = GradingLogic.computeOverallGrade(course, stu.id, state, currentTermLocal);
@@ -12628,7 +12772,6 @@ ${buildPrintHeaderCss()}
               tr.appendChild(tdTotalAll);
 
             } else {
-              appendPartGrades(tr, stu, currentTermLocal, currentCategoryTermLabel, mainAssessments);
               const tdTotal = document.createElement("td");
               tdTotal.className = "gradesheet-avg gradesheet-summary-column"; // Klasse für späteres Finden
               const overall = GradingLogic.computeOverallGrade(course, stu.id, state);
@@ -15196,11 +15339,16 @@ ${buildPrintHeaderCss()}
 
               const assessmentCount = groups.reduce((sum, g) => sum + g.assessments.length, 0);
               const partHeaders = ['Ø AT', 'AT', 'Ø ST', 'ST'];
+              const layout = summaryColumnLayout(groups, course.assessmentColumnOrder,
+                DomainModel.resolveUpperSecWrittenCategoryId(gradingSettings, course));
+              function arrangeExcelSummary(row) {
+                const cells = row.splice(-layout.indices.length);
+                row.push(...layout.indices.map(index => cells[index]));
+              }
               const avgColCount = groups.length + partHeaders.length + 1 + reportedTerms.length * 2;
               const columnCount = 1 + assessmentCount + avgColCount;
               const averageColumns = [
-                ...groups.map(() => ({ width: 18 })),
-                ...partHeaders.map(() => ({ width: 12 })),
+                ...layout.indices.map(index => ({ width: index < groups.length ? 18 : 12 })),
                 { width: 20 },
                 ...reportedTerms.flatMap(() => [{ width: 34 }, { width: 24 }])
               ];
@@ -15298,6 +15446,7 @@ ${buildPrintHeaderCss()}
               for (const header of partHeaders) {
                 columnHeaderRow.push(createExcelTextCell(header, averageHeaderStyle));
               }
+              arrangeExcelSummary(columnHeaderRow);
               const overallTitle = course.schemaMode === DomainModel.SCHEMA_MODES.UPPERSEC
                 ? 'Rechenwert gesamt' : 'Ø Gesamt';
               columnHeaderRow.push(createExcelTextCell(overallTitle, {
@@ -15356,6 +15505,7 @@ ${buildPrintHeaderCss()}
                     ? createNumericValueCell(course, value)
                     : createValueCell(course, "", null));
                 }
+                arrangeExcelSummary(studentRow);
                 studentRow.push(Number.isFinite(overall)
                   ? createNumericValueCell(course, overall)
                   : createValueCell(course, "", null));

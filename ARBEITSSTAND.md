@@ -1,5 +1,11 @@
 # Aktueller Arbeitsstand
 
+## Lokale Änderung nach 1.8.3 · Spalten der Notenübersicht
+
+Im Zweig `codex/teilnoten-spalten` stehen die [Teilnoten](docs/KURZANLEITUNG.md#at-und-st-prüfen-und-ändern) bei den zugehörigen Kategoriedurchschnitten. Durchschnitt und ganze Note folgen unabhängig voneinander der bisherigen Farbskala. **Durchschnitte anordnen** verschiebt Gruppen pro Kurs und wirkt auch im Excel-Export. **Standard** setzt die Anordnung zurück. Die Berechnung bleibt unverändert.
+
+Alle 1.912 Tests bestanden. Chrome mit Testdaten bestätigte die Reihenfolge nach erneutem Öffnen, manuelle Werte, die Jahresansicht und die Farbskala bei 390, 1.280 und 1.366 Pixeln Breite sowie den Dunkelmodus aller drei Designs. Die Bedienung auf einem echten Tablet bleibt offen. Der veröffentlichte Stand 1.8.3 auf `main` enthält diese lokale Änderung noch nicht.
+
 ## 1.8.3 · 29. Dezember 2026
 
 Die [Releasehinweise](docs/releases/1.8.3.md) erläutern die neue Berechnung und die [Bedienung der Teilnoten](docs/KURZANLEITUNG.md#at-und-st-prüfen-und-ändern). Für die Weiterarbeit nach der Integration gilt `main`. Die [Freigabecheckliste](docs/quality/release-checklist.md) beschreibt die Prüfungen.
