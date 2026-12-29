@@ -14964,7 +14964,7 @@ ${buildPrintHeaderCss()}
           creditsText4.style.fontSize = "0.85rem";
           creditsText4.className = "text-muted";
           creditsText4.textContent =
-            "Getestet, weitergedacht und bereichert von 🙏✨ Milena Schmidt, Marie-Lisette Killmer & Friederike Lerbs";
+            "Getestet, weitergedacht und bereichert von 🙏✨ Milena Schmidt, Marie-Lisette Killmer, Friederike Lerbs & Dr. Martin Linke";
           creditsBox.appendChild(creditsText4);
 
 
