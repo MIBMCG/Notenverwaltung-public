@@ -4,9 +4,9 @@ Für die Weiterentwicklung mit dem aktuellen Stand von **main** beginnen. Der [A
 
 ## Anwendung nutzen
 
-Version **1.8.3 vom 29.12.2026** zeigt die gerundeten Teilnoten neben den Durchschnitten für AT und ST. Du kannst beide Werte ändern. Sichere vor dem Umstieg deine Daten und prüfe danach die Zuordnung eigener Kategorien.
-Das Anwendungspaket findest du auf der [Release-Seite für 1.8.3](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.8.3).
-Die [Release-Hinweise](docs/releases/1.8.3.md) erklären den Umstieg.
+Version **1.8.4 vom 29.12.2026** ordnet die farbigen Teilnoten direkt neben den zugehörigen Kategoriedurchschnitten an. Unter **Durchschnitte anordnen** kannst du die Reihenfolge anpassen.
+Das Anwendungspaket findest du auf der [Release-Seite für 1.8.4](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.8.4).
+Die [Release-Hinweise](docs/releases/1.8.4.md) erklären den Umstieg.
 Den Prüfstand und die Grenzen findest du in der [Abnahme](docs/ABNAHME.md).
 
 Das vollständige Anwendungspaket in einen festen Ordner entpacken und

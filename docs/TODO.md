@@ -1,5 +1,10 @@
 # Wünsche zur Notenverwaltung
 
+## In Version 1.8.4 umgesetzt · 29. Dezember 2026
+
+- [x] [Teilnoten farbig anzeigen und Spaltengruppen je Kurs anordnen](KURZANLEITUNG.md#at-und-st-prüfen-und-ändern).
+- [x] Danksagung um Dr. Martin Linke ergänzen.
+
 ## In Version 1.8.3 umgesetzt · 29. Dezember 2026
 
 - [x] [Gerundete Teilnoten je Person und Zeitraum ändern und zurücksetzen](KURZANLEITUNG.md#at-und-st-prüfen-und-ändern).

@@ -279,6 +279,13 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
         ? categoryIdMap.get(resolveUpperSecWrittenCategoryId(incoming.settings, course)) || null : null;
       if (!target) {
         target = clone(course);
+        if (!course.archivedAt && Array.isArray(target.assessmentColumnOrder?.summary)) {
+          target.assessmentColumnOrder.summary = target.assessmentColumnOrder.summary.map(key => {
+            if (typeof key !== 'string' || !key.startsWith('category:')) return key;
+            const id = key.slice('category:'.length);
+            return 'category:' + (categoryIdMap.get(id) || id);
+          });
+        }
         const sourceYear = effectiveCourseYear(incoming, course);
         if (!target.schoolYearStartYear && sourceYear !== effectiveCourseYear(result, target)) {
           target.schoolYearStartYear = sourceYear;

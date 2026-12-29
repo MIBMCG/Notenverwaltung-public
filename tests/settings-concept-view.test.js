@@ -74,6 +74,7 @@ test('die echten Einstellungen gliedern alle vorhandenen Inhalte in fünf zugän
 
   await areaTab(app, 'about').dispatch('click');
   assert.match(areaPanel(app, 'about').textContent, /Programmversion/);
+  assert.match(areaPanel(app, 'about').textContent, /Getestet.*Dr\. Martin Linke/);
   assert.match(areaPanel(app, 'about').textContent, /fachliche und rechtliche Verantwortung/);
 });
 

@@ -1,10 +1,10 @@
-# Notenverwaltung 1.8.3 – Kurzanleitung
+# Notenverwaltung 1.8.4 – Kurzanleitung
 
 Diese Anleitung beschreibt den vorgesehenen Alltag mit der lokalen
 `Notenverwaltung.html`. Die Anwendung benötigt keine Installation und keinen
 Internetanschluss.
 
-Version 1.8.3 vom 29.12.2026 richtet sich vor allem an Desktop-PCs und Laptops.
+Version 1.8.4 vom 29.12.2026 richtet sich vor allem an Desktop-PCs und Laptops.
 Die Nachrüstung eines Codes und eine Wiederherstellung wurden vom Nutzer
 erfolgreich ausprobiert; Browser, Betriebssystem und Wiederherstellungsvariante
 sind dabei nicht benannt. Eine vollständige Browser- oder Geräteabnahme liegt
@@ -298,6 +298,10 @@ Beim regulären Wechsel schlägt der Assistent für Klassen der Jahrgänge 5 bis
 Öffne unter **Stammdaten** die **Details** einer Person oder **Berichte für angezeigte Personen**. Wähle im zweiten Halbjahr **H2** für die Jahresgesamtnote. Bei einem aktiven Kurs reicht dafür schon eine Note aus H1 desselben Schuljahrs. Mit **Alle Halbjahre** siehst du im Ausdruck auch die freigegebenen Einzelnoten aus H1.
 
 ## AT und ST prüfen und ändern
+
+Direkt nach **Ø Mündlich** stehen **Ø AT** und **AT**, nach **Ø Schriftlich** folgen **Ø ST** und **ST**. Durchschnitt und Teilnote haben jeweils die Farbe ihres eigenen Werts. Unbewertete Felder bleiben neutral.
+
+Über **Durchschnitte anordnen** kannst du eine Spaltengruppe auswählen und mit **←** oder **→** verschieben. Durchschnitt und Teilnote bleiben zusammen. Die Reihenfolge gilt für den Kurs und wird auch beim Excel-Export verwendet. **Standard** setzt nur die Anordnung der Durchschnittsspalten zurück.
 
 Neben **Ø AT** und **Ø ST** zeigt die Notentabelle die ganze Teilnote und ihren Anteil am Gesamtwert. **Auto** rundet den genauen Durchschnitt ab 0,5 auf. Wähle im Feld **AT** oder **ST** eine andere ganze Zahl, um die Teilnote für diese Person im Kurs festzulegen. Die Kennzeichnung **manuell** bleibt auch nach neuen Einzelnoten bestehen. Mit **Auto** verwendest du wieder den aktuellen Vorschlag.
 

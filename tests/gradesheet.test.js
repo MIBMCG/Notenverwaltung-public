@@ -2761,7 +2761,7 @@ test('Sek-I Jahresansicht zeigt beide Halbjahre, konfigurierte Kategorien und di
   assert.deepEqual(headerRows[1].children.map(header => header.textContent), [
     'Mündlich', 'Schriftlich', 'Sonstiges',
     'Mündlich', 'Schriftlich', 'Sonstiges',
-    'Mündlich', 'Schriftlich', 'Sonstiges', 'Ø AT', 'AT', 'Ø ST', 'ST', 'Gesamt'
+    'Mündlich', 'Ø AT', 'AT', 'Schriftlich', 'Ø ST', 'ST', 'Sonstiges', 'Gesamt'
   ]);
   assert.deepEqual(headerRows[1].children
     .map((header, index) => header.classList.contains('gradesheet-annual-group-start') ? index : null)
@@ -2771,7 +2771,7 @@ test('Sek-I Jahresansicht zeigt beide Halbjahre, konfigurierte Kategorien und di
     'Testperson1, Vorname1',
     '1,00', '4,00', '2,00',
     '3,00', '2,00', '4,00',
-    '2,00', '3,00', '3,00', '2,29', '2', '3,00', '3', '2,30'
+    '2,00', '2,29', '2', '3,00', '3,00', '3', '3,00', '2,30'
   ], 'AT (50×2 + 20×3)/70 wird zu 2, mit ST 3 ergibt 70:30 den Jahreswert 2,30');
   const gradeBands = [
     'gradesheet-grade-color--best',
@@ -2803,7 +2803,7 @@ test('Sek-I Jahresansicht zeigt beide Halbjahre, konfigurierte Kategorien und di
     .map(element => element.textContent);
   assert.equal(detailTexts.filter(text => text === '1 berücksichtigte Leistung').length, 6);
   assert.equal(detailTexts.filter(text => text === '2 berücksichtigte Leistungen').length, 3);
-  assert.deepEqual(detailTexts.slice(-3, -1), ['70 %', '30 %']);
+  assert.deepEqual(detailTexts.filter(text => text.endsWith('%')), ['70 %', '30 %']);
   assert.equal(detailTexts.at(-1), '3 Kategorien gewichtet');
   assert.match(collectTextContent(panel), /Gewichtung: Mündlich 50 % · Schriftlich 30 % · Sonstiges 20 %/);
   assert.equal(collectElements(container, element => element.classList && element.classList.contains('gradesheet-input')).length, 0);
@@ -2854,8 +2854,7 @@ test('Sek-I Jahresdetails zählen nur Leistungen und Kategorien mit positiver Ge
     .map(element => element.textContent), [
     '1 berücksichtigte Leistung', '1 berücksichtigte Leistung', '1 berücksichtigte Leistung',
     '0 berücksichtigte Leistungen', '0 berücksichtigte Leistungen', '0 berücksichtigte Leistungen',
-    '1 berücksichtigte Leistung', '1 berücksichtigte Leistung', '1 berücksichtigte Leistung',
-    '50 %', '50 %',
+    '1 berücksichtigte Leistung', '50 %', '1 berücksichtigte Leistung', '50 %', '1 berücksichtigte Leistung',
     '2 Kategorien gewichtet'
   ]);
   assert.match(collectTextContent(container), /Berücksichtigte Einzelbewertungen haben ein positives Gewicht/);
@@ -5005,6 +5004,9 @@ test('Teilnoten in Sek I trennen H1, informatives H2 und Jahr bei Änderung und 
   assert.ok(at && st, 'Jahresteilnoten fehlen');
   assert.deepEqual(row.querySelectorAll('.gradesheet-part-average').map(el => el.textContent), ['2.50', '–']);
   assert.match(at.children[0].textContent, /3.*Auto/);
+  assert.equal(row.querySelectorAll('.gradesheet-part-average')[0].style.backgroundColor, 'var(--grade-bg-good)');
+  assert.equal(at.closest('td').style.backgroundColor, 'var(--grade-bg-middle)');
+  assert.equal(st.closest('td').style.backgroundColor, '');
   assert.equal(st.disabled, true);
   const h1AT = h1.querySelectorAll('select.gradesheet-part-grade')[0];
   h1AT.value = '5';
@@ -5013,6 +5015,7 @@ test('Teilnoten in Sek I trennen H1, informatives H2 und Jahr bei Änderung und 
   at.value = '4';
   await at.dispatch('change');
   assert.match(collectTextContent(at.closest('td')), /manuell/);
+  assert.equal(at.closest('td').style.backgroundColor, 'var(--grade-bg-notice)');
   assert.deepEqual(readCombinedOverallCells(row), ['3.00', '5.00', '4.00']);
   const score = h1.querySelectorAll('.gradesheet-input')[0];
   score.value = '1';
@@ -5098,8 +5101,11 @@ test('H2-Vorschau zeigt den eigenen Rechenwert, nur die Jahresansicht zeigt die 
   modules.sandbox.gradesheetView = 'year';
   render();
   const year = findStudentTermRow(container, student.id, 'year');
-  assert.deepEqual(year.children.slice(-5).map(readAnnualCellValue), ['2,00', '4', '–', '–', '4,00']);
-  assert.match(collectTextContent(year.children.at(-4)), /100 %.*manuell/);
+  const headers = collectElements(container, el => el.classList?.contains('gradesheet-annual-category-row'))[0];
+  const value = label => year.children[headers.children.findIndex(cell => cell.textContent === label) + 1];
+  assert.deepEqual(['Ø AT', 'AT', 'Ø ST', 'ST', 'Gesamt'].map(label => readAnnualCellValue(value(label))),
+    ['2,00', '4', '–', '–', '4,00']);
+  assert.match(collectTextContent(value('AT')), /100 %.*manuell/);
   assert.doesNotMatch(collectTextContent(container), /Kategorien der Vorlage/);
   assert.equal(year.querySelectorAll('select').length, 0);
 });
@@ -5138,6 +5144,7 @@ test('Teilnoten der Oberstufe speichern null Punkte vor Kurswechsel und bleiben 
   modules.sandbox.currentCourseId = ctx.course.id;
   render();
   assert.equal(at().value, '0');
+  assert.equal(at().closest('td').style.backgroundColor, 'var(--grade-bg-critical)');
   assert.equal(row().querySelectorAll('td.gradesheet-avg').at(-1).textContent, '0.00');
   assert.equal(row().querySelectorAll('.gradesheet-term-result-input')[0].value, '7');
   modules.sandbox.persistState = async () => { throw new Error('Speicher voll'); };
@@ -5749,3 +5756,47 @@ for (const schemaMode of ['grades', 'uppersec']) {
     assert.equal(label.textContent, 'Noch nicht bewertet');
   });
 }
+
+test('Übersichtsspalten verschieben, nach Bearbeitung den richtigen Wert färben und Standard wiederherstellen', async () => {
+  const { modules, document, render } = loadGradesheetRenderer();
+  const ctx = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
+  const student = ctx.students[0];
+  for (const [categoryId, value] of [[ctx.categoryIds.oral, '13'], [ctx.categoryIds.written, '5']]) {
+    const item = addAssessment(modules, ctx, { categoryId, term: '2025-H2' });
+    setScore(modules, item, student.id, value);
+  }
+  ctx.course.assessmentColumnOrder = { mode: 'title-asc' };
+  Object.assign(modules.sandbox, { state: ctx.state, currentCourseId: ctx.course.id });
+  const container = document.createElement('main');
+  document.body.appendChild(container);
+  render(container);
+  const row = () => findStudentTermRow(container, student.id, '2025-H2');
+  const panel = () => collectElements(container, el => el.className === 'gradesheet-summary-order')[0];
+  const move = title => collectElements(panel(), el => el.title === title)[0].dispatch('click');
+  const sequence = () => row().children.filter(cell => cell.classList.contains('gradesheet-summary-column'))
+    .slice(0, 6).map(cell => cell.classList.contains('gradesheet-part-cell') ? 'Note' : cell.textContent);
+  const defaults = ['13.00', '13.00', 'Note', '5.00', '5.00', 'Note'];
+  assert.deepEqual(sequence(), defaults);
+  const saved = modules.sandbox.persistState;
+  modules.sandbox.persistState = async () => { throw new Error('voll'); };
+  await move('Spaltengruppe nach rechts');
+  assert.deepEqual(sequence(), defaults);
+  modules.sandbox.persistState = saved;
+  await move('Spaltengruppe nach rechts');
+  assert.deepEqual(sequence(), ['13.00', '5.00', '13.00', 'Note', '5.00', 'Note']);
+  assert.equal(modules.sandbox.state.courses[0].assessmentColumnOrder.mode, 'title-asc');
+  await move('Spaltengruppe nach links');
+  await move('Spaltengruppe nach links');
+  const before = ['13.00', 'Note', '13.00', '5.00', '5.00', 'Note'];
+  assert.deepEqual(sequence(), before);
+  render();
+  assert.deepEqual(sequence(), before);
+  const input = row().querySelectorAll('.gradesheet-input').find(cell => cell.value === '13');
+  input.value = '2';
+  await input.dispatch('change');
+  assert.deepEqual(sequence(), ['2.00', 'Note', '2.00', '5.00', '5.00', 'Note']);
+  assert.equal(row().querySelectorAll('.gradesheet-part-average')[0].style.backgroundColor, 'var(--grade-bg-critical)');
+  await move('Standardreihenfolge der Durchschnitte wiederherstellen');
+  assert.deepEqual(sequence(), ['2.00', '2.00', 'Note', '5.00', '5.00', 'Note']);
+  assert.equal(modules.sandbox.state.courses[0].assessmentColumnOrder.summary, undefined);
+});

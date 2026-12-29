@@ -45,3 +45,16 @@ test('migration preserves empty valid scores and reversible zero, repairs local 
   assert.equal(m.ImportMerge.mergeImportedStateIntoCurrent(local, restored).state.courses[0].assessmentColumnOrder.mode,'title-desc');
   assert.deepEqual([...m.ImportMerge.mergeImportedStateIntoCurrent(m.DomainModel.createEmptyState(), restored).state.courses[0].assessmentColumnOrder.manualIds],[a.id]);
 });
+
+test('Manuelle Übersicht behält zusammengehörige Spalten, auch bei ausgeblendeten Kategorien und H1/H2', () => {
+  const { summaryColumnLayout } = loadEsmGraph('src/domain/assessment-column-order.js').exports;
+  const groups = [
+    { category: { id: 'm', name: 'Mündlich', part: 'AT' } },
+    { category: { id: 's', name: 'Schriftlich', part: 'ST' } },
+    { category: { id: 'x', name: 'Sonstiges', part: 'AT' } }
+  ];
+  const order = { summary: ['category:x', 'category:s', 'ST', 'category:m', 'AT'] };
+  assert.deepEqual([...summaryColumnLayout(groups, null, 's').indices], [0, 3, 4, 1, 5, 6, 2]);
+  assert.deepEqual([...summaryColumnLayout(groups, order, 's', true).indices], [4,5, 2,3, 8,9, 0,1, 6,7]);
+  assert.deepEqual([...summaryColumnLayout(groups.slice(0, 2), order, 's').indices], [1, 4,5, 0, 2,3]);
+});
