@@ -1,4 +1,12 @@
-# Abnahme und Prüfgrenzen – Version 1.8.2
+# Abnahme und Prüfgrenzen – Version 1.8.3
+
+## Teilnoten und Kategorien am 29.12.2026
+
+Alle 1.910 lokalen Tests der Teilnotenänderung bestanden. Geprüft wurden Rundung, manuelle Werte einschließlich 0 Punkten, verschlüsselte Sicherungen beider Formate, Halbjahreswechsel, Q4 und der Schutz verwendeter Kategorien.
+
+Chrome mit synthetischen Daten bei 390, 1.280 und 1.366 Pixeln Breite bestätigte Ändern, erneutes Öffnen, Zurücksetzen und Löschen ungenutzter Kategorien. Der Sammeldruck erzeugte für Sek I und Sek II jeweils zwei A4-PDF-Seiten für zwei Personen. Ein physisches Tablet und Papierausdrucke bleiben offen.
+
+Die [GitHub-Prüfläufe](https://github.com/MIBMCG/Notenverwaltung-public/actions) und das [Releasepaket 1.8.3](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.8.3) dokumentieren den veröffentlichten Stand.
 
 ## Notenübersichten und Stammklassen am 17.12.2026
 

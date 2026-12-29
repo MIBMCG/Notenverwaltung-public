@@ -1,5 +1,10 @@
 # Wünsche zur Notenverwaltung
 
+## In Version 1.8.3 umgesetzt · 29. Dezember 2026
+
+- [x] [Gerundete Teilnoten je Person und Zeitraum ändern und zurücksetzen](KURZANLEITUNG.md#at-und-st-prüfen-und-ändern).
+- [x] Alle Kategorien AT oder ST zuordnen und ungenutzte Kategorien löschen.
+
 ## In Version 1.8.2 umgesetzt · 17. Dezember 2026
 
 - [x] **Gewichtungen anzeigen.** Schülerdetails, Einzel- und Sammeldruck zeigen die Gewichtung direkt neben der Note.

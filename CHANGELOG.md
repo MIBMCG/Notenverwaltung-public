@@ -1,5 +1,14 @@
 # Änderungen
 
+## 1.8.3 – 29.12.2026
+
+- Neben Ø AT und Ø ST stehen gerundete, veränderbare Teilnoten. Nur diese ganzen Werte fließen in den Gesamtwert ein. **Auto** hebt eine manuelle Auswahl wieder auf.
+- Jede Kategorie gehört zum AT oder ST. „Sonstiges“ zählt standardmäßig im AT. Ungenutzte Kategorien lassen sich löschen.
+- Berliner Regelgewichte, eigene Kursvorlagen und die Sonderregel für Q4 werden berücksichtigt. Details, Druck, Statistik und Excel nutzen die gemeinsame Berechnung.
+- Vor der Umstellung ein verschlüsseltes Backup anlegen und danach eigene Kategorien prüfen. Frühere Rechenwerte können sich ändern. Festgesetzte Punkte bleiben erhalten.
+
+[Patchnotes, Rechenbeispiel und Aktualisierung](docs/releases/1.8.3.md)
+
 ## 1.8.2 – 17.12.2026
 
 - Die Schülerdetails sowie der Einzel- und Klassendruck zeigen die Gewichtung jeder aufgeführten Note.
