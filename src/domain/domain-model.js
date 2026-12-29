@@ -3,6 +3,7 @@ import * as assessments from './assessments.js';
 import * as courses from './courses.js';
 import * as students from './students.js';
 import * as migrations from './migrations.js';
+import { getPartGrade, setPartGrade } from './part-grades.js';
 
 // Keep the consumer namespace stable while term services stay explicit.
 export function createDomainModel({ now, termServices } = {}) {
@@ -32,6 +33,8 @@ export function createDomainModel({ now, termServices } = {}) {
     createEnrollment: courses.createEnrollment,
     createCourse: courses.createCourse,
     createCategory: assessments.createCategory,
+    deleteCategory: courses.deleteCategory,
+    isRequiredWrittenCategory: courses.isRequiredWrittenCategory,
     getDefaultSubcategoryWeight: assessments.getDefaultSubcategoryWeight,
     createWeightTemplate: assessments.createWeightTemplate,
     createScoreEntry: assessments.createScoreEntry,
@@ -41,6 +44,8 @@ export function createDomainModel({ now, termServices } = {}) {
     findAssessmentById: assessments.findAssessmentById,
     getTermResult: assessments.getTermResult,
     setTermResult: assessments.setTermResult,
+    getPartGrade,
+    setPartGrade,
     listAssessmentsForCourse: assessments.listAssessmentsForCourse,
     listEnrollmentsForCourse: courses.listEnrollmentsForCourse,
     findEnrollment: courses.findEnrollment,

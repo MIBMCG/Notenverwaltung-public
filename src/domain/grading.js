@@ -2,6 +2,7 @@ import {
   SCHEMA_MODES,
   UPPERSEC_COURSE_TYPES,
   SCORE_STATUS,
+  resolveCategoryPart,
   RECOMMENDED_WEIGHT_TEMPLATE_IDS,
   STANDARD_GRADE_LABELS,
   createDefaultGradeMapping
@@ -163,8 +164,39 @@ export function isAssessmentNotScheduledForStudent(course, assessment, studentId
   );
   if (resolveQualificationPhase(course, term) !== 'Q4') return false;
   const writtenId = resolveUpperSecWrittenCategoryId(settings, course);
-  return !!writtenId && assessment.categoryId === writtenId &&
-    resolveUpperSecGradingContext(course, studentId, term, settings).status === 'general-only';
+  const category = settings.categories?.find(item => item.id === assessment.categoryId);
+  return !!category && resolveCategoryPart(category, writtenId) === 'ST' &&
+    course.upperSecContext.courseType === UPPERSEC_COURSE_TYPES.BASIC &&
+    findEnrollment(course, studentId)?.writtenExamSubjectQ4 !== true;
+}
+
+// Compensate for lost low bits when many decimal weights accumulate near a half.
+function compensatedSum() {
+  let total = 0;
+  let correction = 0;
+  return {
+    add(value) {
+      const next = total + value;
+      correction += Math.abs(total) >= Math.abs(value)
+        ? (total - next) + value
+        : (value - next) + total;
+      total = next;
+    },
+    value() { return total + correction; }
+  };
+}
+
+function weightedMean() {
+  const values = compensatedSum();
+  const weights = compensatedSum();
+  return {
+    add(value, weight) {
+      if (!Number.isFinite(value) || !Number.isFinite(weight) || weight <= 0) return;
+      values.add(value * weight);
+      weights.add(weight);
+    },
+    value() { return weights.value() > 0 ? values.value() / weights.value() : null; }
+  };
 }
 
 export function computeCategoryAverage(assessments, course, studentId, categoryId, settings, evaluationTerm = null) {
@@ -174,64 +206,22 @@ export function computeCategoryAverage(assessments, course, studentId, categoryI
     !isAssessmentNotScheduledForStudent(course, assessment, studentId, settings, evaluationTerm)
   );
 
-  function computeFlatAverage() {
-    let sum = 0;
-    let weightSum = 0;
-
-    for (const assessment of categoryAssessments) {
-      const scoreEntry = assessment.scores ? assessment.scores[studentId] : undefined;
-      const numeric = getNumericScoreForEntry(scoreEntry, course, settings);
-      if (numeric === null) continue;
-
-      const weight = Number(assessment.weight);
-      if (!Number.isFinite(weight) || weight <= 0) continue;
-      sum += numeric * weight;
-      weightSum += weight;
+  function computeFlatAverage(items) {
+    const mean = weightedMean();
+    for (const assessment of items) {
+      const numeric = getNumericScoreForEntry(assessment.scores?.[studentId], course, settings);
+      mean.add(numeric, Number(assessment.weight));
     }
-
-    if (weightSum === 0) return null;
-    return sum / weightSum;
+    return mean.value();
   }
 
-  if (usesSubcategoryWeights(category, categoryAssessments)) {
-    let weightedSum = 0;
-    let totalWeight = 0;
-
-    for (const subcategory of category.subcategories) {
-      const subcategoryAssessments = categoryAssessments.filter(assessment =>
-        assessment.subcategoryId === subcategory.id
-      );
-
-      if (subcategoryAssessments.length === 0) continue;
-
-      let subcategorySum = 0;
-      let subcategoryWeightSum = 0;
-
-      for (const assessment of subcategoryAssessments) {
-        const scoreEntry = assessment.scores ? assessment.scores[studentId] : undefined;
-        const numeric = getNumericScoreForEntry(scoreEntry, course, settings);
-        if (numeric === null) continue;
-
-        const weight = Number(assessment.weight);
-        if (!Number.isFinite(weight) || weight <= 0) continue;
-        subcategorySum += numeric * weight;
-        subcategoryWeightSum += weight;
-      }
-
-      if (subcategoryWeightSum === 0) continue;
-
-      const subcategoryAverage = subcategorySum / subcategoryWeightSum;
-      const subcategoryWeight = Number(subcategory.weightPercent);
-
-      weightedSum += subcategoryAverage * subcategoryWeight;
-      totalWeight += subcategoryWeight;
-    }
-
-    if (totalWeight === 0) return null;
-    return weightedSum / totalWeight;
+  if (!usesSubcategoryWeights(category, categoryAssessments)) return computeFlatAverage(categoryAssessments);
+  const mean = weightedMean();
+  for (const subcategory of category.subcategories) {
+    const items = categoryAssessments.filter(item => item.subcategoryId === subcategory.id);
+    mean.add(computeFlatAverage(items), Number(subcategory.weightPercent));
   }
-
-  return computeFlatAverage();
+  return mean.value();
 }
 
 function resolveSafeUpperSecTemplate(settings, course, templateId, expectedWrittenPercent) {
@@ -242,57 +232,30 @@ function resolveSafeUpperSecTemplate(settings, course, templateId, expectedWritt
     : [];
   const template = templates.find(item => item && item.id === templateId) || null;
   if (!template || !Array.isArray(template.items) || template.items.length < 2) return null;
-  const activeCategoryIds = new Set(
-    (Array.isArray(settings && settings.categories) ? settings.categories : [])
-      .filter(category => category && category.active !== false)
-      .map(category => category.id)
-  );
+  const categories = new Map((settings.categories || []).filter(Boolean).map(category => [category.id, category]));
   const seenCategoryIds = new Set();
-  let writtenPercent = null;
-  let generalPercent = 0;
+  const sums = { AT: 0, ST: 0 };
+  let includesExam = false;
   for (const item of template.items) {
     const categoryId = item && item.categoryId;
     const percent = Number(item && item.weightPercent);
+    const category = categories.get(categoryId);
     if (!categoryId || seenCategoryIds.has(categoryId) ||
-        !activeCategoryIds.has(categoryId) || !Number.isFinite(percent) || percent < 0 || percent > 100) {
+        !category || !Number.isFinite(percent) || percent < 0 || percent > 100) {
       return null;
     }
     seenCategoryIds.add(categoryId);
-    if (categoryId === writtenCategoryId) writtenPercent = percent;
-    else generalPercent += percent;
+    if (category.active === false) continue;
+    if (categoryId === writtenCategoryId && percent > 0) includesExam = true;
+    sums[resolveCategoryPart(category, writtenCategoryId)] += percent;
   }
+  if (!includesExam || !sums.AT) return null;
+  if (standardSplit(template, writtenCategoryId)) return template;
   const tolerance = 0.01;
-  return writtenPercent !== null &&
-    Math.abs(writtenPercent - expectedWrittenPercent) <= tolerance &&
-    Math.abs(generalPercent - (100 - expectedWrittenPercent)) <= tolerance
+  return Math.abs(sums.ST - expectedWrittenPercent) <= tolerance &&
+    Math.abs(sums.AT - (100 - expectedWrittenPercent)) <= tolerance
     ? template
     : null;
-}
-
-function categoryWeightProfilesMatch(activeWeights, recommendedItems) {
-  if (!Array.isArray(activeWeights) || !Array.isArray(recommendedItems)) return false;
-  const normalize = items => {
-    const weights = new Map();
-    let total = 0;
-    for (const item of items) {
-      const categoryId = item && item.categoryId;
-      const weight = Number(item && item.weightPercent);
-      if (!categoryId || !Number.isFinite(weight) || weight < 0 || weight > 100 || weights.has(categoryId)) return null;
-      weights.set(categoryId, weight);
-      total += weight;
-    }
-    if (total <= 0) return null;
-    for (const [categoryId, weight] of weights) weights.set(categoryId, weight / total);
-    return weights;
-  };
-  const active = normalize(activeWeights);
-  const recommended = normalize(recommendedItems);
-  if (!active || !recommended || active.size !== recommended.size) return false;
-  const tolerance = 0.0001;
-  for (const [categoryId, recommendedShare] of recommended) {
-    if (!active.has(categoryId) || Math.abs(active.get(categoryId) - recommendedShare) > tolerance) return false;
-  }
-  return true;
 }
 
 export function resolveUpperSecGradingContext(course, studentId, term, settings) {
@@ -350,7 +313,7 @@ export function resolveUpperSecGradingContext(course, studentId, term, settings)
 
   if (expectedExamCount === 0) {
     const writtenCategoryId = resolveUpperSecWrittenCategoryId(settings, course);
-    if (!writtenCategoryId) {
+    if (!writtenCategoryId && !settings?.categories?.some(category => resolveCategoryPart(category) === 'ST')) {
       return {
         qualificationPhase,
         expectedExamCount: 0,
@@ -384,6 +347,8 @@ export function resolveUpperSecGradingContext(course, studentId, term, settings)
   );
   const recommendedWeightTemplateId = recommendedTemplate ? candidateTemplateId : null;
   const status = recommendedTemplate ? 'recommendation' : 'not-applicable';
+  const shares = resolvePartWeights(course, studentId, term, settings);
+  const targetShare = expectedExamCount === 2 ? 1 / 2 : 1 / 3;
   return {
     qualificationPhase,
     expectedExamCount,
@@ -393,12 +358,7 @@ export function resolveUpperSecGradingContext(course, studentId, term, settings)
     message: recommendedTemplate
       ? `Empfehlung: Klausurteil ${expectedExamCount === 2 ? '1/2' : '1/3'}.`
       : 'Empfehlung nicht automatisch anwendbar: Kategorienrollen und Vorlagengewichte entsprechen keinem sicheren Berliner Profil.',
-    isWeightingDeviation: !!(
-      recommendedTemplate && !categoryWeightProfilesMatch(
-        resolveActiveCategoryWeights(course, settings),
-        recommendedTemplate.items
-      )
-    )
+    isWeightingDeviation: Math.abs(shares.ST / (shares.AT + shares.ST) - targetShare) > 0.0001
   };
 }
 
@@ -431,71 +391,133 @@ export function resolveUpperSecAssessmentWarning(assessments, course, studentId,
   };
 }
 
-function resolveActiveCategoryWeights(course, settings) {
-  const activeCategories = Array.isArray(settings && settings.categories)
-    ? settings.categories.filter(category => category && category.active !== false)
-    : [];
-  const activeCategoryIds = new Set(activeCategories.map(category => category.id));
-  const templates = Array.isArray(settings && settings.weightTemplates)
-    ? settings.weightTemplates
-    : [];
-  const template = course && course.weightTemplateId
-    ? templates.find(item => item.id === course.weightTemplateId) || null
-    : null;
+function selectedTemplate(course, settings) {
+  if (!course?.weightTemplateId) return null;
+  const template = settings?.weightTemplates?.find(item => item.id === course.weightTemplateId);
+  return Array.isArray(template?.items) && template.items.length ? template : null;
+}
 
-  if (template && Array.isArray(template.items) && template.items.length > 0) {
-    return template.items
-      .filter(item => activeCategoryIds.has(item.categoryId))
-      .map(item => ({
-        categoryId: item.categoryId,
-        weightPercent: Number(item.weightPercent)
-      }));
+// A preset identifies the split only while its original percentages are intact.
+// The optional 10 % category can be disabled or deleted independently.
+function standardSplit(template, writtenId) {
+  const ids = RECOMMENDED_WEIGHT_TEMPLATE_IDS;
+  const profileId = template.berlinProfileId || template.id;
+  const third = profileId === ids.SEKII_ONE_EXAM;
+  if (!third && profileId !== ids.SEKII_TWO_EXAMS && profileId !== ids.SEKI_EXAMPLE) return null;
+  const written = template.items.find(item => item.categoryId === writtenId);
+  if (Number(written?.weightPercent) !== (third ? 33.33 : 50)) return null;
+  const rest = template.items.filter(item => item !== written && Number(item.weightPercent) !== 0)
+    .map(item => Number(item.weightPercent));
+  const main = third ? 56.67 : 40;
+  if ((rest.length === 2 && rest.includes(10) && rest.includes(main)) ||
+      (rest.length === 1 && [main, third ? 66.67 : 50].includes(rest[0]))) {
+    return { AT: third ? 2 : 1, ST: 1 };
+  }
+  return null;
+}
+
+export function resolvePartWeights(course, studentId, term, settings) {
+  const template = selectedTemplate(course, settings);
+  const phase = resolveQualificationPhase(course, term);
+  const type = course?.upperSecContext?.courseType;
+  const basic = type === UPPERSEC_COURSE_TYPES.BASIC;
+  const q4 = phase === 'Q4' && (type === UPPERSEC_COURSE_TYPES.ADVANCED || (basic && studentId));
+  const generalOnly = q4 && basic && findEnrollment(course, studentId)?.writtenExamSubjectQ4 !== true;
+  const writtenId = resolveUpperSecWrittenCategoryId(settings, course);
+  const categories = (settings?.categories || []).filter(category => category && category.active !== false);
+  const parts = new Map(categories.map(category => [category.id, resolveCategoryPart(
+    category, course?.schemaMode === SCHEMA_MODES.UPPERSEC || !category.part ? writtenId : null
+  )]));
+  const items = template ? template.items : categories.map(category => ({
+    categoryId: category.id, weightPercent: 1 / categories.length
+  }));
+  const weights = [];
+  const sums = { AT: 0, ST: 0 };
+  for (const item of items) {
+    const part = parts.get(item.categoryId);
+    if (!part || (generalOnly && part === 'ST')) continue;
+    const weightPercent = Number(item.weightPercent);
+    weights.push({ categoryId: item.categoryId, weightPercent, part });
+    if (Number.isFinite(weightPercent) && weightPercent > 0) sums[part] += weightPercent;
   }
 
-  if (activeCategories.length === 0) return [];
-  const equalWeight = 1 / activeCategories.length;
-  return activeCategories.map(category => ({
-    categoryId: category.id,
-    weightPercent: equalWeight
-  }));
+  if (q4) {
+    // Q4 needs both applicable parts, even if a Q3 template omits one or
+    // only its zero-weight categories have a usable mark for this student.
+    const fallback = [];
+    for (const [categoryId, part] of parts) {
+      if (generalOnly && part === 'ST') continue;
+      const existing = weights.find(item => item.categoryId === categoryId);
+      if (!sums[part]) {
+        if (existing) existing.weightPercent = 1;
+        else weights.push({ categoryId, weightPercent: 1, part });
+      } else if (!existing || existing.weightPercent === 0) {
+        fallback.push({ categoryId, weightPercent: 1, part });
+      }
+    }
+    return { weights, fallback, AT: 2, ST: generalOnly ? 0 : 1 };
+  }
+  if (!template) return { weights, AT: phase && basic ? 2 : 1, ST: 1 };
+  const preset = standardSplit(template, writtenId);
+  if (preset) return { weights, ...preset };
+  // Do not approximate the fraction by multiplying the marks by 0.3333.
+  if (Math.abs(sums.ST / (sums.AT + sums.ST) - 0.3333) < 1e-10) {
+    return { weights, AT: 2, ST: 1 };
+  }
+  return { weights, ...sums };
 }
 
 export function resolveEffectiveCategoryWeights(course, studentId, term, settings) {
-  const activeWeights = resolveActiveCategoryWeights(course, settings);
-  if (!course || course.schemaMode !== SCHEMA_MODES.UPPERSEC || !term) {
-    return activeWeights;
-  }
-  const context = resolveUpperSecGradingContext(course, studentId, term, settings);
-  if (context.status !== 'general-only') return activeWeights;
-  const writtenCategoryId = resolveUpperSecWrittenCategoryId(settings, course);
-  if (!writtenCategoryId) return activeWeights;
-  return activeWeights.filter(weight => weight.categoryId !== writtenCategoryId);
+  return resolvePartWeights(course, studentId, term, settings).weights.map(
+    ({ categoryId, weightPercent }) => ({ categoryId, weightPercent })
+  );
 }
 
-export function computeWeightedOverallForAssessments(assessments, course, studentId, settings, term = null) {
-  if (!Array.isArray(assessments) || assessments.length === 0) return null;
-  const weights = resolveEffectiveCategoryWeights(course, studentId, term, settings);
-  if (weights.length === 0) return null;
+export function computePartGrades(assessments, course, studentId, settings, term = null, options = {}) {
+  const profile = resolvePartWeights(course, studentId, term, settings);
+  const upper = course?.schemaMode === SCHEMA_MODES.UPPERSEC;
+  const min = upper ? 0 : 1;
+  const max = upper ? 15 : 6;
 
-  let weightedSum = 0;
-  let totalWeight = 0;
-  for (const weight of weights) {
-    const categoryAverage = computeCategoryAverage(
-      assessments,
-      course,
-      studentId,
-      weight.categoryId,
-      settings,
-      term
-    );
-    if (categoryAverage === null) continue;
-    const weightFactor = Number(weight.weightPercent);
-    if (!Number.isFinite(weightFactor) || weightFactor <= 0) continue;
-    weightedSum += categoryAverage * weightFactor;
-    totalWeight += weightFactor;
+  function averageForPart(part, weights) {
+    const mean = weightedMean();
+    for (const item of weights) {
+      if (item.part !== part || !Number.isFinite(item.weightPercent) || item.weightPercent <= 0) continue;
+      const average = computeCategoryAverage(
+        assessments || [], course, studentId, item.categoryId, settings, term
+      );
+      mean.add(average, item.weightPercent);
+    }
+    return mean.value();
   }
 
-  return totalWeight === 0 ? null : weightedSum / totalWeight;
+  function computePart(part) {
+    const average = averageForPart(part, profile.weights) ?? averageForPart(part, profile.fallback || []);
+    if (average === null) return { average: null, automatic: null, value: null, manual: false, weight: 0 };
+    const override = !options.ignoreOverrides && term && course.partGradeOverrides?.find(item =>
+      item.studentId === studentId && item.term === term && item.part === part
+    );
+    const manual = Number.isInteger(override?.value) && override.value >= min && override.value <= max;
+    // Correct only floating-point noise around a half, never round the displayed hundredths.
+    const rounded = Math.round(average + 8 * Number.EPSILON * Math.max(1, average));
+    const automatic = Math.max(min, Math.min(max, rounded));
+    const value = manual ? override.value : automatic;
+    return { average, automatic, value, manual, weight: profile[part] };
+  }
+
+  const AT = computePart('AT');
+  const ST = computePart('ST');
+  const total = AT.weight + ST.weight;
+  const overall = total ? (AT.value * AT.weight + ST.value * ST.weight) / total : null;
+  if (total) {
+    AT.weight /= total;
+    ST.weight /= total;
+  }
+  return { AT, ST, overall };
+}
+
+export function computeWeightedOverallForAssessments(assessments, course, studentId, settings, term = null, options = {}) {
+  return computePartGrades(assessments, course, studentId, settings, term, options).overall;
 }
 
 export function computeOverallGrade(course, studentId, state, selectedTerm, now, diagnostics) {

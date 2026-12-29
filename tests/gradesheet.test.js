@@ -2015,9 +2015,9 @@ test('Sek-I H2 keeps current, previous, and annual results isolated from a saved
   render(container);
   assert.equal(findTermSection(container, 'Halbjahr: 27/28 H1'), undefined,
     'no empty next-school-year preview is rendered');
-  assert.deepEqual(readCombinedOverallCells(findStudentTermRow(container, studentA.id, 'all')), ['4.00', '2.00', '3.00']);
-  assert.deepEqual(readCombinedOverallCells(findStudentTermRow(container, studentB.id, 'all')), ['2.00', '4.00', '3.00']);
-  assert.deepEqual(readCombinedOverallCells(findStudentTermRow(container, studentC.id, 'all')), ['4.00', '2.00', '2.92'],
+  assert.deepEqual(readCombinedOverallCells(findStudentTermRow(container, studentA.id, 'all')), ['4.00', '2.00', '3.50']);
+  assert.deepEqual(readCombinedOverallCells(findStudentTermRow(container, studentB.id, 'all')), ['2.00', '4.00', '3.50']);
+  assert.deepEqual(readCombinedOverallCells(findStudentTermRow(container, studentC.id, 'all')), ['4.00', '2.00', '3.00'],
     'unequal assessment counts must aggregate individual assessments, not term means');
 
   const controls = findAssessmentCreationControls(container);
@@ -2040,7 +2040,7 @@ test('Sek-I H2 keeps current, previous, and annual results isolated from a saved
   await nextInput.dispatch('change');
   assert.equal(findStudentTermRow(container, studentA.id, '2027-H1')
     .querySelectorAll('td.gradesheet-avg').at(-1).textContent, '6.00');
-  assert.deepEqual(readCombinedOverallCells(findStudentTermRow(container, studentA.id, 'all')), ['4.00', '2.00', '3.00'],
+  assert.deepEqual(readCombinedOverallCells(findStudentTermRow(container, studentA.id, 'all')), ['4.00', '2.00', '3.50'],
     'next-only categories and scores must not pollute the current annual table');
   assert.equal(collectElements(container, element =>
     element.tagName === 'th' && /Sonstiges \(2026-H[12]\)/.test(element.textContent || '')
@@ -2054,7 +2054,7 @@ test('Sek-I H2 keeps current, previous, and annual results isolated from a saved
   )[0];
   previousInput.value = '4';
   await previousInput.dispatch('change');
-  assert.deepEqual(readCombinedOverallCells(findStudentTermRow(container, studentA.id, 'all')), ['4.00', '3.00', '3.50'],
+  assert.deepEqual(readCombinedOverallCells(findStudentTermRow(container, studentA.id, 'all')), ['4.00', '3.00', '4.00'],
     'editing the previous H1 must keep the live current cell term-only and refresh the annual value');
 
   const currentInput = collectElements(container, element =>
@@ -2065,7 +2065,7 @@ test('Sek-I H2 keeps current, previous, and annual results isolated from a saved
   )[0];
   currentInput.value = '1';
   await currentInput.dispatch('change');
-  assert.deepEqual(readCombinedOverallCells(findStudentTermRow(container, studentA.id, 'all')), ['2.00', '3.00', '2.50'],
+  assert.deepEqual(readCombinedOverallCells(findStudentTermRow(container, studentA.id, 'all')), ['2.00', '3.00', '3.00'],
     'editing current H2 must keep current, previous, and annual live cells distinct');
 
   await modules.Storage.lockSession();
@@ -2077,7 +2077,7 @@ test('Sek-I H2 keeps current, previous, and annual results isolated from a saved
   const fresh = reader.document.createElement('main');
   reader.document.body.appendChild(fresh);
   reader.render(fresh);
-  assert.deepEqual(readCombinedOverallCells(findStudentTermRow(fresh, studentA.id, 'all')), ['2.00', '3.00', '2.50']);
+  assert.deepEqual(readCombinedOverallCells(findStudentTermRow(fresh, studentA.id, 'all')), ['2.00', '3.00', '3.00']);
   const freshNext = findTermSection(fresh, 'Halbjahr: 27/28 H1');
   assert.ok(freshNext, 'the retained next-term record must render after encrypted reload without recreation');
   assert.equal(collectElements(freshNext, element =>
@@ -2756,12 +2756,12 @@ test('Sek-I Jahresansicht zeigt beide Halbjahre, konfigurierte Kategorien und di
   assert.deepEqual(headerRows[0].children.map(header => header.textContent), [
     'Schüler', '26/27 H1', '26/27 H2', 'Jahr'
   ]);
-  assert.deepEqual(headerRows[0].children.map(header => header.colSpan || 1), [1, 3, 3, 4]);
+  assert.deepEqual(headerRows[0].children.map(header => header.colSpan || 1), [1, 3, 3, 8]);
   assert.equal(headerRows[0].children[0].rowSpan, 2);
   assert.deepEqual(headerRows[1].children.map(header => header.textContent), [
     'Mündlich', 'Schriftlich', 'Sonstiges',
     'Mündlich', 'Schriftlich', 'Sonstiges',
-    'Mündlich', 'Schriftlich', 'Sonstiges', 'Gesamt'
+    'Mündlich', 'Schriftlich', 'Sonstiges', 'Ø AT', 'AT', 'Ø ST', 'ST', 'Gesamt'
   ]);
   assert.deepEqual(headerRows[1].children
     .map((header, index) => header.classList.contains('gradesheet-annual-group-start') ? index : null)
@@ -2771,8 +2771,8 @@ test('Sek-I Jahresansicht zeigt beide Halbjahre, konfigurierte Kategorien und di
     'Testperson1, Vorname1',
     '1,00', '4,00', '2,00',
     '3,00', '2,00', '4,00',
-    '2,00', '3,00', '3,00', '2,50'
-  ], '50:30:20 muss auf allen drei realen Kategorien den handberechneten Jahreswert 2,50 ergeben');
+    '2,00', '3,00', '3,00', '2,29', '2', '3,00', '3', '2,30'
+  ], 'AT (50×2 + 20×3)/70 wird zu 2, mit ST 3 ergibt 70:30 den Jahreswert 2,30');
   const gradeBands = [
     'gradesheet-grade-color--best',
     'gradesheet-grade-color--good',
@@ -2784,7 +2784,7 @@ test('Sek-I Jahresansicht zeigt beide Halbjahre, konfigurierte Kategorien und di
   const annualValueSurfaces = collectElements(row, element =>
     element.classList && element.classList.contains('gradesheet-annual-value')
   );
-  assert.equal(annualValueSurfaces.length, 10,
+  assert.equal(annualValueSurfaces.length, 14,
     'jeder numerische Jahreswert braucht eine eigene gerundete Farbfläche');
   assert.ok(annualValueSurfaces.every(surface => gradeBands.some(band => surface.classList.contains(band))),
     'die bestehenden Notenfarbbänder gehören auf die inneren Wertflächen');
@@ -2803,6 +2803,7 @@ test('Sek-I Jahresansicht zeigt beide Halbjahre, konfigurierte Kategorien und di
     .map(element => element.textContent);
   assert.equal(detailTexts.filter(text => text === '1 berücksichtigte Leistung').length, 6);
   assert.equal(detailTexts.filter(text => text === '2 berücksichtigte Leistungen').length, 3);
+  assert.deepEqual(detailTexts.slice(-3, -1), ['70 %', '30 %']);
   assert.equal(detailTexts.at(-1), '3 Kategorien gewichtet');
   assert.match(collectTextContent(panel), /Gewichtung: Mündlich 50 % · Schriftlich 30 % · Sonstiges 20 %/);
   assert.equal(collectElements(container, element => element.classList && element.classList.contains('gradesheet-input')).length, 0);
@@ -2854,6 +2855,7 @@ test('Sek-I Jahresdetails zählen nur Leistungen und Kategorien mit positiver Ge
     '1 berücksichtigte Leistung', '1 berücksichtigte Leistung', '1 berücksichtigte Leistung',
     '0 berücksichtigte Leistungen', '0 berücksichtigte Leistungen', '0 berücksichtigte Leistungen',
     '1 berücksichtigte Leistung', '1 berücksichtigte Leistung', '1 berücksichtigte Leistung',
+    '50 %', '50 %',
     '2 Kategorien gewichtet'
   ]);
   assert.match(collectTextContent(container), /Berücksichtigte Einzelbewertungen haben ein positives Gewicht/);
@@ -3428,7 +3430,7 @@ test('dashboard finish wartet auf das bereits per change gestartete Speichern oh
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(saveCalls, 1);
   assert.equal(changeSettled, false, 'change darf vor der ausstehenden Persistenz nicht abschließen');
-  assert.equal(fixture.transition.editors.length, 1, 'sichtbarer Editor muss am Übergang registriert sein');
+  assert.equal(fixture.transition.editors.length, 2, 'Einzelnote und aktive Teilnote müssen am Übergang registriert sein');
   const finished = fixture.transition.editors[0].finish();
   let finishSettled = false;
   finished.then(() => { finishSettled = true; });
@@ -4983,6 +4985,187 @@ test('M31: the real Q4 gradesheet replaces only an unmarked written cell with no
   render(marked);
   assert.equal(collectElements(marked, element => element.className === 'gradesheet-not-scheduled').length, 0);
   assert.equal(collectElements(marked, element => element.className === 'gradesheet-input').length, 2);
+});
+
+test('Teilnoten in Sek I trennen H1, informatives H2 und Jahr bei Änderung und Rücksetzen', async () => {
+  const { modules, document, render } = loadGradesheetRenderer();
+  const ctx = buildCourseState(modules, { studentCount: 1 });
+  const student = ctx.students[0];
+  for (const [term, grade] of [['2025-H1', '2'], ['2025-H2', '3']]) {
+    const assessment = addAssessment(modules, ctx, { categoryId: ctx.categoryIds.oral, term });
+    setScore(modules, assessment, student.id, grade);
+  }
+  Object.assign(modules.sandbox, { state: ctx.state, currentCourseId: ctx.course.id });
+  const container = document.createElement('main');
+  document.body.appendChild(container);
+  render(container);
+  const row = findStudentTermRow(container, student.id, 'all');
+  const h1 = findStudentTermRow(container, student.id, '2025-H1');
+  const [at, st] = row.querySelectorAll('select.gradesheet-part-grade');
+  assert.ok(at && st, 'Jahresteilnoten fehlen');
+  assert.deepEqual(row.querySelectorAll('.gradesheet-part-average').map(el => el.textContent), ['2.50', '–']);
+  assert.match(at.children[0].textContent, /3.*Auto/);
+  assert.equal(st.disabled, true);
+  const h1AT = h1.querySelectorAll('select.gradesheet-part-grade')[0];
+  h1AT.value = '5';
+  await h1AT.dispatch('change');
+  assert.deepEqual(readCombinedOverallCells(row), ['3.00', '5.00', '3.00']);
+  at.value = '4';
+  await at.dispatch('change');
+  assert.match(collectTextContent(at.closest('td')), /manuell/);
+  assert.deepEqual(readCombinedOverallCells(row), ['3.00', '5.00', '4.00']);
+  const score = h1.querySelectorAll('.gradesheet-input')[0];
+  score.value = '1';
+  await score.dispatch('change');
+  assert.equal(row.querySelectorAll('.gradesheet-part-average')[0].textContent, '2.00');
+  assert.match(at.children[0].textContent, /2.*Auto/);
+  assert.equal(at.value, '4');
+  at.value = '';
+  await at.dispatch('change');
+  assert.deepEqual(readCombinedOverallCells(row), ['3.00', '5.00', '2.00']);
+  assert.equal(modules.sandbox.state.courses[0].partGradeOverrides.length, 1);
+});
+
+test('Vorheriges Sek-I-H2 bewahrt die editierbare Jahres-AT und aktualisiert den Vorschlag aus H1 und H2', async () => {
+  const { modules, document, render } = loadGradesheetRenderer({}, { dateImpl: fixedDateClass('2026-09-10') });
+  const ctx = buildCourseState(modules, { studentCount: 1 });
+  const { id } = ctx.students[0];
+  for (const [term, grade] of [['2025-H1', '2'], ['2025-H2', '4'], ['2026-H1', '1']]) {
+    const oral = addAssessment(modules, ctx, { categoryId: ctx.categoryIds.oral, term });
+    setScore(modules, oral, id, grade);
+  }
+  modules.DomainModel.setPartGrade(ctx.state, ctx.course.id, id, '2025-H2', 'AT', 5);
+  Object.assign(modules.sandbox, { state: ctx.state, currentCourseId: ctx.course.id });
+  const container = document.createElement('main');
+  render(container);
+  const row = findStudentTermRow(container, id, '2025-H2');
+  const [at] = row.querySelectorAll('select.gradesheet-part-grade');
+  const total = () => row.querySelectorAll('td.gradesheet-avg').at(-1).textContent;
+  assert.equal(at.value, '5');
+  assert.equal(at.disabled, false);
+  assert.match(at.children[0].textContent, /3.*Auto/);
+  assert.equal(total(), '5.00');
+  assert.match(collectTextContent(row.closest('table')), /Jahr.*H1 \+ H2/);
+  const [score] = row.querySelectorAll('.gradesheet-input');
+  score.value = '6';
+  await score.dispatch('change');
+  assert.equal(row.querySelectorAll('.gradesheet-part-average')[0].textContent, '4.00');
+  assert.match(at.children[0].textContent, /4.*Auto/);
+  assert.equal(total(), '5.00');
+  at.value = '';
+  await at.dispatch('change');
+  assert.equal(total(), '4.00');
+  assert.equal(modules.sandbox.state.courses[0].partGradeOverrides.length, 0);
+  assert.equal(findStudentTermRow(container, id, '2026-H1').querySelectorAll('td.gradesheet-avg').at(-1).textContent, '1.00');
+});
+
+test('Leere kommende H2-Vorschau zeigt und löscht keine Jahres-AT aus H1', () => {
+  const { modules, document, render } = loadGradesheetRenderer({}, { dateImpl: fixedDateClass('2026-09-10') });
+  const ctx = buildCourseState(modules, { studentCount: 1 });
+  const { id } = ctx.students[0];
+  const oral = addAssessment(modules, ctx, { categoryId: ctx.categoryIds.oral, term: '2026-H1' });
+  setScore(modules, oral, id, '2');
+  modules.DomainModel.setPartGrade(ctx.state, ctx.course.id, id, '2026-H2', 'AT', 5);
+  Object.assign(modules.sandbox, { state: ctx.state, currentCourseId: ctx.course.id });
+  const container = document.createElement('main');
+  render(container);
+  const row = findStudentTermRow(container, id, '2026-H2');
+  const [at] = row.querySelectorAll('select.gradesheet-part-grade');
+  assert.equal(at.value, '');
+  assert.equal(at.disabled, true);
+  assert.equal(row.querySelectorAll('td.gradesheet-avg').at(-1).textContent, '–');
+  assert.equal(ctx.course.partGradeOverrides[0].value, 5);
+});
+
+test('H2-Vorschau zeigt den eigenen Rechenwert, nur die Jahresansicht zeigt die manuelle Jahresnote', () => {
+  const { modules, document, render } = loadGradesheetRenderer({}, { dateImpl: fixedDateClass('2026-09-10') });
+  const ctx = buildCourseState(modules, { studentCount: 1 });
+  const student = ctx.students[0];
+  for (const [term, grade] of [['2026-H1', '1'], ['2026-H2', '3']]) {
+    const assessment = addAssessment(modules, ctx, { categoryId: ctx.categoryIds.oral, term });
+    setScore(modules, assessment, student.id, grade);
+  }
+  modules.DomainModel.setPartGrade(ctx.state, ctx.course.id, student.id, '2026-H2', 'AT', 4);
+  Object.assign(modules.sandbox, { state: ctx.state, currentCourseId: ctx.course.id });
+  const container = document.createElement('main');
+  render(container);
+  const preview = findStudentTermRow(container, student.id, '2026-H2');
+  const [at] = preview.querySelectorAll('select.gradesheet-part-grade');
+  assert.equal(at.value, '', 'Der H2-Wert darf keine manuelle Jahresnote vortäuschen');
+  assert.equal(at.disabled, true);
+  assert.match(at.children[0].textContent, /3.*Auto/);
+  assert.equal(preview.querySelectorAll('td.gradesheet-avg').at(-1).textContent, '3.00');
+  modules.sandbox.gradesheetView = 'year';
+  render();
+  const year = findStudentTermRow(container, student.id, 'year');
+  assert.deepEqual(year.children.slice(-5).map(readAnnualCellValue), ['2,00', '4', '–', '–', '4,00']);
+  assert.match(collectTextContent(year.children.at(-4)), /100 %.*manuell/);
+  assert.doesNotMatch(collectTextContent(container), /Kategorien der Vorlage/);
+  assert.equal(year.querySelectorAll('select').length, 0);
+});
+
+test('Teilnoten der Oberstufe speichern null Punkte vor Kurswechsel und bleiben von Festsetzungen getrennt', async () => {
+  const { modules, document, render } = loadGradesheetRenderer();
+  const ctx = buildUpperSecTermResultState(modules);
+  const oral = addAssessment(modules, ctx, { categoryId: ctx.categoryIds.oral, term: '2025-H2' });
+  setScore(modules, oral, ctx.student.id, '13');
+  modules.DomainModel.setTermResult(ctx.state, ctx.course.id, ctx.student.id, '2025-H2', 7);
+  const next = modules.DomainModel.createCourse({ name: 'Anderer Kurs', schemaMode: ctx.course.schemaMode });
+  modules.DomainModel.addCourseToState(ctx.state, next);
+  modules.DomainModel.enrollStudentInCourse(ctx.state, next.id, ctx.student.id);
+  Object.assign(modules.sandbox, { state: ctx.state, currentCourseId: ctx.course.id });
+  const container = document.createElement('main');
+  const gate = modules.sandbox.createDashboardTransition({
+    isAllowed: () => true,
+    onReady() { modules.sandbox.currentCourseId = next.id; render(); },
+    onFailure: assert.fail
+  });
+  render(container, gate);
+  const row = () => findStudentTermRow(container, ctx.student.id, '2025-H2');
+  const at = () => row().querySelectorAll('select.gradesheet-part-grade')[0];
+  assert.ok(at(), 'AT-Auswahl fehlt');
+  const save = deferred();
+  modules.sandbox.persistState = () => save.promise;
+  at().value = '0';
+  const changed = at().dispatch('change');
+  const navigation = gate.request();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(modules.sandbox.currentCourseId, ctx.course.id);
+  save.resolve();
+  await changed;
+  assert.equal(await navigation, true);
+  assert.equal(at().value, '');
+  modules.sandbox.currentCourseId = ctx.course.id;
+  render();
+  assert.equal(at().value, '0');
+  assert.equal(row().querySelectorAll('td.gradesheet-avg').at(-1).textContent, '0.00');
+  assert.equal(row().querySelectorAll('.gradesheet-term-result-input')[0].value, '7');
+  modules.sandbox.persistState = async () => { throw new Error('Speicher voll'); };
+  at().value = '8';
+  await at().dispatch('change');
+  assert.equal(at().value, '0');
+  assert.match(collectTextContent(at().closest('td')), /fehlgeschlagen/);
+  assert.equal(await gate.finishActiveEditors(), false);
+  assert.equal(await gate.finishActiveEditors(), true);
+});
+
+test('Teilnoten ohne Leistungen lassen sich löschen, zählen aber nicht zum Ergebnis', async () => {
+  const { modules, document, render } = loadGradesheetRenderer();
+  const ctx = buildUpperSecTermResultState(modules);
+  ctx.course.partGradeOverrides = [{ studentId: ctx.student.id, term: '2025-H1', part: 'ST', value: 11 }];
+  Object.assign(modules.sandbox, { state: ctx.state, currentCourseId: ctx.course.id });
+  const container = document.createElement('main');
+  render(container);
+  const row = findStudentTermRow(container, ctx.student.id, '2025-H1');
+  assert.ok(row, 'Die gespeicherte Teilnote muss auch ohne Leistungen erreichbar bleiben');
+  const [, st] = row.querySelectorAll('select.gradesheet-part-grade');
+  assert.equal(st.disabled, false);
+  assert.match(collectTextContent(st.closest('td')), /ohne Wertung/i);
+  assert.equal(row.querySelectorAll('td.gradesheet-avg').at(-1).textContent, '–');
+  st.value = '';
+  await st.dispatch('change');
+  assert.equal(st.disabled, true);
+  assert.equal(modules.sandbox.state.courses[0].partGradeOverrides.length, 0);
 });
 
 test('Task 8 characterization: a full synthetic rerender keeps the Sek-I H2 annual value and label', () => {

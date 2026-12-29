@@ -1,23 +1,30 @@
 import { mergeCorrection } from './exam-merge.js';
 import { supplementMissingImportPeriods, validateMergeIdentityPreflight } from './import-validation.js';
 import { courseImportScope, effectiveCourseYear, resolveUpperSecWrittenCategoryId } from '../domain/courses.js';
-import { SCHEMA_MODES } from '../domain/state.js';
-import { getNumericScoreForEntry, resolveEffectiveCategoryWeights, usesSubcategoryWeights } from '../domain/grading.js';
+import { SCHEMA_MODES, RECOMMENDED_WEIGHT_TEMPLATE_IDS } from '../domain/state.js';
+import { getPartGrade } from '../domain/part-grades.js';
+import { getNumericScoreForEntry, resolvePartWeights, usesSubcategoryWeights } from '../domain/grading.js';
 import { describePeriodChange, parseAssessmentDateValue, resolveAssessmentTermFromDateValue } from '../domain/terms.js';
 
 // Compare the shares used by grading, including the equal-weight fallback.
 // Several legacy entries can contribute to the same category.
-function categoryShares(course, settings, categoryIds) {
-  const weights = new Map();
+function weightShares(course, term, settings, categoryIds) {
+  const profile = resolvePartWeights(course, null, term, settings);
+  const categories = new Map();
   let total = 0;
-  for (const item of resolveEffectiveCategoryWeights(course, null, null, settings)) {
+  for (const item of profile.weights) {
     const id = categoryIds?.get(item.categoryId) || item.categoryId;
     if (!(item.weightPercent > 0)) continue;
-    weights.set(id, (weights.get(id) || 0) + item.weightPercent);
+    categories.set(id, (categories.get(id) || 0) + item.weightPercent);
     total += item.weightPercent;
   }
-  for (const [id, weight] of weights) weights.set(id, weight * 100 / total);
-  return weights;
+  for (const [id, weight] of categories) categories.set(id, weight * 100 / total);
+  const partTotal = profile.AT + profile.ST;
+  const parts = {
+    AT: partTotal ? profile.AT * 100 / partTotal : 0,
+    ST: partTotal ? profile.ST * 100 / partTotal : 0
+  };
+  return { categories, parts };
 }
 
 function courseLabel(course) {
@@ -123,6 +130,10 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
     const resultCategories = result.settings.categories || (result.settings.categories = []);
     for (const category of incoming.settings.categories || []) {
       let target = resultCategories.find(c => c.id === category.id) || resultCategories.find(c => norm(c.name) === norm(category.name));
+      if (target && target.part !== category.part) {
+        throw new Error('Zusammenführen abgebrochen. Die Kategorie „' + category.name +
+          '“ ist in beiden Beständen unterschiedlich AT oder ST zugeordnet.');
+      }
       if (!target) {
         target = clone(category);
         if (!target.id || resultCategories.some(c => c.id === target.id)) target.id = generateId('cat');
@@ -151,6 +162,10 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
 
     const weightTemplateIdMap = new Map();
     const resultTemplates = result.settings.weightTemplates || (result.settings.weightTemplates = []);
+    // A local ID collision must not turn a Berlin rule into a custom split.
+    const profileIds = new Set(Object.values(RECOMMENDED_WEIGHT_TEMPLATE_IDS));
+    const berlinProfile = t => profileIds.has(t.id) ? t.id :
+      (profileIds.has(t.berlinProfileId) ? t.berlinProfileId : null);
     const orderedWeights = items => items.map(item => [item.categoryId, item.weightPercent])
       .sort(([a, x], [b, y]) => a < b ? -1 : a > b ? 1 : x - y);
     for (const template of incoming.settings.weightTemplates || []) {
@@ -159,7 +174,8 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
         weightPercent: item.weightPercent
       }));
       const weights = orderedWeights(items);
-      const sameWeights = t => semanticEqual(weights, orderedWeights(t.items));
+      const profile = berlinProfile(template);
+      const sameWeights = t => berlinProfile(t) === profile && semanticEqual(weights, orderedWeights(t.items));
       let name = template.name;
       let target = resultTemplates.find(t => t.id === template.id && sameWeights(t));
       for (let suffix = 1; !target; suffix++) {
@@ -171,6 +187,7 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
       if (!target) {
         target = { ...clone(template), name, items };
         if (!target.id || resultTemplates.some(t => t.id === target.id)) target.id = generateId('wt');
+        if (profile && target.id !== profile) target.berlinProfileId = profile;
         resultTemplates.push(target);
       }
       weightTemplateIdMap.set(template.id, target.id);
@@ -200,6 +217,9 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
 
     const remapSnapshotEnrollments = snapshot => {
       const mappedSnapshot = clone(snapshot);
+      for (const grade of mappedSnapshot?.partGradeOverrides || []) {
+        grade.studentId = studentIdMap.get(grade.studentId) || grade.studentId;
+      }
       if (!mappedSnapshot || !Array.isArray(mappedSnapshot.enrollments)) return mappedSnapshot;
       const mappedByStudentId = new Map();
       for (const enrollment of mappedSnapshot.enrollments) {
@@ -274,6 +294,7 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
         target.carriedForwardFromCourseId = null;
         target.enrollments = [];
         target.termResults = [];
+        target.partGradeOverrides = [];
         target.weightTemplateId = course.archivedAt
           ? (course.weightTemplateId || null)
           : (weightTemplateIdMap.get(course.weightTemplateId) || course.weightTemplateId || null);
@@ -359,9 +380,12 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
       const accepted = !skippedExistingArchive;
       noteEnrollmentReferences(incomingCourse.enrollments, accepted);
       for (const termResult of incomingCourse.termResults || []) noteStudentReference(termResult.studentId, accepted);
+      for (const grade of incomingCourse.partGradeOverrides || []) noteStudentReference(grade.studentId, accepted);
+      for (const grade of incomingCourse.archiveSnapshot?.partGradeOverrides || []) noteStudentReference(grade.studentId, accepted);
       noteEnrollmentReferences(incomingCourse.archiveSnapshot?.enrollments, accepted);
       for (const historyEntry of incomingCourse.archiveHistory || []) {
         noteEnrollmentReferences(historyEntry.snapshot?.enrollments, accepted);
+        for (const grade of historyEntry.snapshot?.partGradeOverrides || []) noteStudentReference(grade.studentId, accepted);
       }
     }
 
@@ -384,12 +408,27 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
       }
     }
 
+    const reviewedCourses = new Set();
     const targetKey = result => `${result.studentId}|${result.term}`;
     for (const incomingCourse of incoming.courses || []) {
       const targetCourse = coursesById.get(courseIdMap.get(incomingCourse.id));
       if (!targetCourse) continue;
       const isNewArchive = !!targetCourse.archivedAt && coursesAddedByThisMerge.has(targetCourse.id);
       const isExistingArchive = !!targetCourse.archivedAt && !isNewArchive;
+      for (const grade of incomingCourse.partGradeOverrides || []) {
+        const studentId = studentIdMap.get(grade.studentId);
+        const local = getPartGrade(targetCourse, studentId, grade.term, grade.part);
+        if (local === grade.value) continue;
+        if (isExistingArchive) {
+          summary.archiveConflicts++;
+        } else if (local !== null) {
+          throw new Error('Zusammenführen abgebrochen. Widersprüchliche Teilnoten für ' +
+            grade.part + ' im Halbjahr ' + grade.term + ' in „' + targetCourse.name + '“.');
+        } else {
+          targetCourse.partGradeOverrides.push({ ...grade, studentId });
+          if (!isNewArchive) compareWeights(incomingCourse, targetCourse, grade.term);
+        }
+      }
       targetCourse.termResults = Array.isArray(targetCourse.termResults) ? targetCourse.termResults : [];
       const existing = new Set(targetCourse.termResults.map(targetKey));
       for (const result of incomingCourse.termResults || []) {
@@ -411,18 +450,25 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
     }
 
     const sourceCourses = new Map(incoming.courses.map(course => [course.id, course]));
-    const reviewedCourses = new Set();
     const reviewedGrades = new Map();
-    function compareWeights(source, target) {
+    function compareWeights(source, target, term) {
       if (reviewedCourses.has(source.id)) return;
       reviewedCourses.add(source.id);
-      const before = categoryShares(source, incoming.settings, categoryIdMap);
-      const after = categoryShares(target, result.settings);
-      for (const category of resultCategories) {
-        const from = before.get(category.id) || 0, to = after.get(category.id) || 0;
-        if (Math.abs(from - to) < 1e-10) continue;
+      const before = weightShares(source, term, incoming.settings, categoryIdMap);
+      const after = weightShares(target, term, result.settings);
+      const report = (label, from, to) => {
+        if (Math.abs(from - to) < 1e-10) return;
         summary.calculationChanges.push({ kind: 'weight', courseId: target.id, courseName: courseLabel(target),
-          label: category.name, from, to });
+          label, from, to });
+      };
+      const previousCount = summary.calculationChanges.length;
+      for (const category of resultCategories) {
+        report(category.name, before.categories.get(category.id) || 0, after.categories.get(category.id) || 0);
+      }
+      // In upper secondary courses the term-specific split can differ from the
+      // category percentages, especially for a basic course without a template.
+      if (summary.calculationChanges.length === previousCount || target.schemaMode === SCHEMA_MODES.UPPERSEC) {
+        for (const part of ['AT', 'ST']) report(part, before.parts[part], after.parts[part]);
       }
     }
     function compareGrade(score, source, target) {
@@ -531,7 +577,7 @@ export function createImportMerge({ ensureStateShape, createEmptyState, generate
       if (!accepted) continue;
       touchedCategories.add(JSON.stringify([mappedCourseId, mappedCategoryId]));
       touchedCategories.add(JSON.stringify([mappedCourseId, target.categoryId]));
-      compareWeights(sourceCourse, mappedCourse);
+      compareWeights(sourceCourse, mappedCourse, assessment.term);
       if (target.term !== assessment.term) {
         const change = describePeriodChange(
           assessment, mappedCourse, target.term, incoming.settings, result.settings, sourceCourse

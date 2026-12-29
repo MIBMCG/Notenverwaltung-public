@@ -50,7 +50,7 @@ function loadArtifactCommit({ htmlLines = readSourceLines(htmlPath), initialStat
     ...['normalizeAssessmentTerm', 'getSettingsForCourse', 'yearOffset', 'createUpperSecPeriods',
       'completeUpperSecPeriods', 'resolveSchoolYearBoundaries', 'resolveAssessmentTermFromDateValue']
       .map(name => extractFunction(htmlLines, name)),
-    ...['effectiveCourseYear', 'courseYearScope', 'courseImportScope'].map(name => extractFunction(htmlLines, name)),
+    ...['isCanonicalTerm', 'validPartValue', 'normalizePartGrades', 'samePartGrades', 'validatePartGrades', 'effectiveCourseYear', 'courseYearScope', 'courseImportScope'].map(name => extractFunction(htmlLines, name)),
     validatorNames.map(name => extractFunction(htmlLines, name)).join('\n\n')
   ].join('\n\n');
   vm.runInContext(validations, modules.sandbox, { filename: 'import-validation-from-artifact.js' });

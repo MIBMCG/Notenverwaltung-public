@@ -58,9 +58,9 @@ export function createDefaultGradeMapping() {
 
 export function createDefaultCategories() {
   return [
-    { id: generateId("cat"), name: "Mündlich",   active: true },
-    { id: generateId("cat"), name: "Schriftlich", active: true },
-    { id: generateId("cat"), name: "Sonstiges",  active: true }
+    { id: generateId("cat"), name: "Mündlich",   active: true, part: 'AT' },
+    { id: generateId("cat"), name: "Schriftlich", active: true, part: 'ST' },
+    { id: generateId("cat"), name: "Sonstiges",  active: true, part: 'AT' }
   ];
 }
 
@@ -80,6 +80,12 @@ const writtenCategoryAliases = [
 
 export function isKnownWrittenCategory(category) {
   return !!category && writtenCategoryAliases.includes(normalizeCategoryName(category.name));
+}
+
+export function resolveCategoryPart(category, writtenCategoryId = null) {
+  if (writtenCategoryId && category?.id === writtenCategoryId) return 'ST';
+  if (category?.part === 'AT' || category?.part === 'ST') return category.part;
+  return isKnownWrittenCategory(category) ? 'ST' : 'AT';
 }
 
 export function createDefaultWeightTemplates(categories, existingTemplates = []) {

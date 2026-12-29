@@ -526,6 +526,7 @@ function loadStudentDetailsConsumer(modules, state, document, currentTerm = '202
     `${extractFunction(lines, 'collectStudentReportTerms')}\n` +
     `${extractFunction(lines, 'formatTermLabelForCourses')}\n` +
     `${extractFunction(lines, 'selectedOptionText')}\n` +
+    `${extractFunction(lines, 'formatPartSummary')}\n` +
     `${extractFunction(lines, 'formatReportWeight')}\n` +
     `${extractFunction(lines, 'showStudentDetailsModal')}\n` +
     'globalThis.__showStudentDetailsModal = showStudentDetailsModal;';
@@ -778,6 +779,7 @@ function loadIndividualAllTermsPdfConsumer(modules, state) {
     `${extractFunction(lines, 'buildPrintHeaderHtml')}\n` +
     `${extractFunction(lines, 'buildPrintHeaderCss')}\n` +
     `${extractFunction(lines, 'printWhenAssetsReady')}\n` +
+    `${extractFunction(lines, 'formatPartSummary')}\n` +
     `${extractFunction(lines, 'formatReportWeight')}\n` +
     `${lines.slice(start, end).join('\n')}\n` +
     'globalThis.__generateStudentGradePDF = generateStudentGradePDF;';
@@ -829,6 +831,7 @@ function loadMassAllTermsPdfConsumer(modules, state, course, student, options = 
     `${extractFunction(lines, 'buildPrintHeaderHtml')}\n` +
     `${extractFunction(lines, 'buildPrintHeaderCss')}\n` +
     `${extractFunction(lines, 'printWhenAssetsReady')}\n` +
+    `${extractFunction(lines, 'formatPartSummary')}\n` +
     `${extractFunction(lines, 'formatReportWeight')}\n` +
     `${extractFunction(lines, 'printFilteredStudents')}\n` +
     'globalThis.__runMassPrintConsumer = printFilteredStudents;';
@@ -2199,7 +2202,7 @@ test('M31: the shared upper-sec presentation reports Q4 context and person-speci
     courseTypeLabel: 'Grundkurs', qualificationPhase: 'Q4',
     examRequirementLabel: 'Klausur vorgesehen',
     manualDecisionWarning: null,
-    calculatedLabel: 'Rechenwert', calculatedText: '11.22',
+    calculatedLabel: 'Rechenwert', calculatedText: '11.00',
     finalizedLabel: 'Festgesetzte Punktzahl', finalizedPoints: null
   });
   assert.equal(build(ctx.course, ctx.students[1].id, term, ctx.state).examRequirementLabel, 'nur allgemeiner Teil');
@@ -2219,11 +2222,9 @@ test('C1: selected and all-term reports identify the actual Q4 basis when the le
     ctx.state.settings.categoryRoles = { upperSecWrittenCategoryId: known ? ctx.categoryIds.written : null };
     for (const selected of [term, null]) {
       for (const html of bothPrintedReports(modules, ctx, selected)) {
-        assert.ok(html.includes('Rechenwert: ' + (known ? '8.00' : '11.50')));
-        if (!known) {
-          assert.match(html, /Klausurkategorie ungeklärt.*Kursgewichtung/);
-          assert.ok(!html.includes('nur allgemeiner Teil'));
-        }
+        assert.ok(html.includes('Rechenwert: 8.00'));
+        assert.ok(html.includes('nur allgemeiner Teil'));
+        assert.doesNotMatch(html, /<td>15<\/td>/);
       }
     }
   }
@@ -2868,7 +2869,9 @@ test('Review 13: XLSX behält Einzelnoten und verwendet eigene Zuordnungen für 
     assert.notEqual(index, -1, JSON.stringify(headers));
     assert.equal(student.values[index], value);
   }
-  assert.equal(student.values[headers.indexOf('Ø Gesamt')], 2.2);
+  assert.equal(student.values[headers.indexOf('Ø AT')], 2.2);
+  assert.equal(student.values[headers.indexOf('AT')], 2);
+  assert.equal(student.values[headers.indexOf('Ø Gesamt')], 2);
 });
 
 test('Review 4: Austritt, Archivierung und Backup bewahren den persönlichen Q4-Rechenwert', async () => {
@@ -2900,8 +2903,39 @@ test('Review 4: Austritt, Archivierung und Backup bewahren den persönlichen Q4-
     assert.equal(course.id, ctx.course.id);
     assert.equal(modules.DomainModel.findEnrollment(course, student.id).writtenExamSubjectQ4, true);
     for (const html of bothPrintedReports(modules, {state, course, students: [student]}, term)) {
-      assert.match(html, /Rechenwert: 9.00/);
+      assert.match(html, /Rechenwert: 7\.00/);
       assert.match(html, /Klausur vorgesehen/);
     }
   }
+});
+
+test('AT/ST im Einzel- und Klassendruck folgen dem manuell korrigierten Jahreswert', () => {
+  const modules = loadModules();
+  const ctx = buildCourseState(modules);
+  const studentId = ctx.students[0].id;
+  for (const [part, raw, term] of [['oral', '1', '2025-H1'], ['oral', '2', '2025-H2'], ['written', '4', '2025-H2']]) {
+    const a = addAssessment(modules, ctx, { categoryId: ctx.categoryIds[part], term });
+    setScore(modules, a, studentId, raw);
+  }
+  ctx.course.partGradeOverrides = [{studentId, term:'2025-H2', part:'AT', value:1}];
+  for (const term of ['2025-H2', null]) {
+    for (const html of bothPrintedReports(modules, ctx, term)) {
+      assert.match(html, /Ø AT 1,50 · AT 1/);
+      assert.match(html, /Ø ST 4,00 · ST 4/);
+      assert.match(html, /Jahresgesamtnote .{0,14}2[.,]50/);
+    }
+  }
+});
+
+test('Archiv mit H1-Leistungen verwendet die manuelle Teilnote des zugehörigen Jahres, nicht eines Folgejahrs', () => {
+  const modules = loadModules();
+  const ctx = buildCourseState(modules);
+  const studentId = ctx.students[0].id;
+  const a = addAssessment(modules, ctx, { categoryId: ctx.categoryIds.oral, term: '2026-H1' });
+  setScore(modules, a, studentId, '2');
+  modules.DomainModel.setPartGrade(ctx.state, ctx.course.id, studentId, '2026-H2', 'AT', 5);
+  modules.DomainModel.setPartGrade(ctx.state, ctx.course.id, studentId, '2027-H2', 'AT', 3);
+  modules.DomainModel.archiveCourse(ctx.state, ctx.course.id);
+  assert.equal(modules.GradingLogic.computeOverallGrade(ctx.course, studentId, ctx.state), 5);
+  assert.equal(modules.GradingLogic.computeOverallGrade(ctx.course, studentId, ctx.state, '2026-H1'), 2);
 });

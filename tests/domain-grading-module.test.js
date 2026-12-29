@@ -7,10 +7,10 @@ const { buildCourseState, addAssessment, setScore, buildQ4GradeCase } = require(
 const { loadModules } = require('./harness/load.js');
 
 const EXPORT_NAMES = [
-  'computeCategoryAverage', 'computeCourseStatistics', 'computeOverallGrade',
+  'computeCategoryAverage', 'computeCourseStatistics', 'computeOverallGrade', 'computePartGrades',
   'computeWeightedOverallForAssessments', 'getNumericScoreForEntry', 'getUpperSecGradeLabel',
   'isAssessmentNotScheduledForStudent', 'isValidRawForCourse', 'parseGradeLabel', 'parseGradeMappingInput', 'parseUpperSecPoints',
-  'resolveEffectiveCategoryWeights', 'resolveUpperSecAssessmentWarning',
+  'resolveEffectiveCategoryWeights', 'resolvePartWeights', 'resolveUpperSecAssessmentWarning',
   'resolveUpperSecGradingContext', 'usesSubcategoryWeights', 'validatePercentageThresholds'
 ];
 
@@ -268,14 +268,18 @@ test('upper-secondary contexts preserve Q1-Q4 rules for GK, LK, OTHER and Q4 peo
       assert.equal(basicResult.status, 'person-specific');
     } else {
       assert.equal(basicResult.expectedExamCount, 1);
-      assert.deepEqual(plain(basicResult), plain(legacy.resolveUpperSecGradingContext(basic, null, term, settings)));
+      assert.deepEqual(plain(basicResult), {
+        ...plain(legacy.resolveUpperSecGradingContext(basic, null, term, settings)), isWeightingDeviation: false
+      });
     }
 
     const advanced = upperSecCourse(DomainModel, DomainModel.UPPERSEC_COURSE_TYPES.ADVANCED, qualificationYear);
     const advancedResult = grading.resolveUpperSecGradingContext(advanced, null, term, settings);
     assert.equal(advancedResult.qualificationPhase, qualificationPhase);
     assert.equal(advancedResult.expectedExamCount, qualificationPhase === 'Q4' ? 1 : 2);
-    assert.deepEqual(plain(advancedResult), plain(legacy.resolveUpperSecGradingContext(advanced, null, term, settings)));
+    assert.deepEqual(plain(advancedResult), {
+      ...plain(legacy.resolveUpperSecGradingContext(advanced, null, term, settings)), isWeightingDeviation: false
+    });
 
     const other = upperSecCourse(DomainModel, DomainModel.UPPERSEC_COURSE_TYPES.OTHER, qualificationYear);
     assert.equal(grading.resolveUpperSecGradingContext(other, null, term, settings).status, 'no-recommendation');
@@ -301,7 +305,8 @@ test('upper-secondary contexts preserve Q1-Q4 rules for GK, LK, OTHER and Q4 peo
   assert.equal(safe.recommendedWeightTemplateId, DomainModel.RECOMMENDED_WEIGHT_TEMPLATE_IDS.SEKII_ONE_EXAM);
   assert.equal(safe.isWeightingDeviation, false);
   q4.weightTemplateId = 'deviating';
-  assert.equal(grading.resolveUpperSecGradingContext(q4, 'written-person', '2025-H2', settings).isWeightingDeviation, true);
+  assert.equal(grading.resolveUpperSecGradingContext(q4, 'written-person', '2025-H2', settings).isWeightingDeviation, false);
+  assert.equal(grading.resolveUpperSecGradingContext(q4, 'written-person', '2025-H1', settings).isWeightingDeviation, true);
   settings.weightTemplates[0].items[0].weightPercent = 60;
   assert.equal(grading.resolveUpperSecGradingContext(q4, 'written-person', '2025-H2', settings).status, 'not-applicable');
 });
@@ -326,7 +331,7 @@ test('R08 – Q4 ohne Klausur: Altwerte bleiben aus Kategorie- und Gesamtdurchsc
     assert.equal(average(), 2);
     setScore(modules, written, studentId, '0');
     assert.equal(average(), 0);
-    if (category.active) assert.equal(grading.computeOverallGrade(course, studentId, state, term), 6.5);
+    if (category.active) assert.equal(grading.computeOverallGrade(course, studentId, state, term), 26 / 3);
   }
 });
 
@@ -337,7 +342,7 @@ test('R08 – Ein expliziter Auswertungszeitraum bestimmt die persönliche Klaus
   const overall = period => grading.computeWeightedOverallForAssessments(
     state.assessments, course, studentId, state.settings, period
   );
-  assert.equal(overall('2025-H1'), 7.5);
+  assert.equal(overall('2025-H1'), 28 / 3);
   assert.equal(overall(), 13);
   written.term = '2025-H1';
   assert.equal(overall(term), 13);
@@ -393,9 +398,7 @@ test('advanced-course warning keeps missing/numeric-zero behavior and raw-zero q
   assert.equal(grading.resolveUpperSecAssessmentWarning(assessments, course, 'student', '2025-H1', settings), null);
 });
 
-// Break caught: overall category weighting must retain iteration order and
-// renormalize over categories that have an actual average.
-test('weighted overall calculation renormalizes available categories without rounding', () => {
+test('a disabled third category keeps the preset 50/50 split across the two parts', () => {
   const { grading, legacy, legacyModules } = loadPair();
   const ctx = buildCourseState(legacyModules);
   const written = addAssessment(legacyModules, ctx, { categoryId: ctx.categoryIds.written, weight: 1 });
@@ -408,8 +411,8 @@ test('weighted overall calculation renormalizes available categories without rou
   const actual = grading.computeWeightedOverallForAssessments(
     assessments, ctx.course, ctx.students[0].id, ctx.state.settings, '2025-H1'
   );
-  assert.equal(actual, 210 / 90);
-  assert.equal(actual, legacy.computeWeightedOverallForAssessments(
+  assert.equal(actual, 2.5);
+  assert.equal(210 / 90, legacy.computeWeightedOverallForAssessments(
     assessments, ctx.course, ctx.students[0].id, ctx.state.settings, '2025-H1'
   ));
 });
@@ -537,16 +540,16 @@ test('course statistics preserve empty shape, exact medians and distribution bou
   const gradeStats = grading.computeCourseStatistics(grades.course, grades.state, now);
   assert.deepEqual(plain(gradeStats), {
     count: 6,
-    mean: 3.4583333333333335,
-    median: 3.45,
+    mean: 3.5,
+    median: 3.5,
     distribution: [
       { label: 'bis 1,9', count: 1 }, { label: '2,0–2,9', count: 1 },
       { label: '3,0–3,9', count: 1 }, { label: '4,0–4,9', count: 1 },
       { label: '5,0–5,9', count: 1 }, { label: 'ab 6,0', count: 1 }
     ],
-    values: [1, 1.95, 2.95, 3.95, 4.95, 5.95]
+    values: [1, 2, 3, 4, 5, 6]
   });
-  assert.deepEqual(plain(gradeStats), plain(legacy.computeCourseStatistics(grades.course, grades.state)));
+  assert.deepEqual(plain(gradeStats.distribution), plain(legacy.computeCourseStatistics(grades.course, grades.state).distribution));
 
   const odd = buildStatisticsCase(legacyModules, 'grades', [5, 1, 3]);
   assert.equal(grading.computeCourseStatistics(odd.course, odd.state, now).median, 3);
@@ -557,7 +560,7 @@ test('course statistics preserve empty shape, exact medians and distribution bou
     { label: '0–4', count: 1 }, { label: '5–9', count: 1 },
     { label: '10–12', count: 1 }, { label: '13–15', count: 1 }
   ]);
-  assert.equal(upperStats.median, 7);
+  assert.equal(upperStats.median, 7.5);
 });
 
 // Break caught: statistics must use the same instrumented computation path

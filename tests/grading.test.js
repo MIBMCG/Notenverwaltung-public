@@ -220,18 +220,14 @@ test('K2/M31: a legacy include flag does not change the automatic Sek-I H2 scope
 
 test('M1: a deactivated category must not contribute to the overall grade', () => {
   const ctx = buildThreeCategoryCourse();
+  const assessment = ctx.state.assessments.find(item => item.categoryId === ctx.categoryIds.other);
+  setScore(modules, assessment, ctx.students[0].id, '1');
   const withAll = GradingLogic.computeOverallGrade(ctx.course, ctx.students[0].id, ctx.state);
   const other = ctx.state.settings.categories.find(c => c.id === ctx.categoryIds.other);
   other.active = false;
   const withoutOther = GradingLogic.computeOverallGrade(ctx.course, ctx.students[0].id, ctx.state);
-  assert.notEqual(withoutOther, withAll);
-  // Ohne "Sonstiges" bleiben Schriftlich 1,0 (50 %) und Muendlich 4,0 (40 %):
-  // (1*50 + 4*40) / 90 = 2,3333... Nur Ungleichheit zu pruefen wuerde auch
-  // eine falsche Korrektur durchgehen lassen.
-  assert.ok(
-    Math.abs(withoutOther - 210 / 90) < 1e-9,
-    `erwartet 2,3333, erhalten ${withoutOther}`
-  );
+  assert.equal(withAll, 2); // AT 3,4 → 3 und ST 1
+  assert.equal(withoutOther, 2.5); // AT 4 und ST 1
 });
 
 test('M2: createAssessment must preserve a weight of 0', () => {
@@ -555,31 +551,34 @@ test('C1: editing a different weighting template keeps the Q4 written role for a
     const settings = GradingLogic.getSettingsForCourse(ctx.course, ctx.state);
     const calculate = id => GradingLogic.computeWeightedOverallForAssessments([written, oral], ctx.course, id, settings, '2026-H2');
     assert.equal(calculate(ctx.students[1].id), 8);
-    assert.ok(Math.abs(calculate(ctx.students[0].id) - 1070 / 90) < 0.00001);
+    assert.equal(calculate(ctx.students[0].id), 31 / 3);
     setScore(modules, oral, ctx.students[1].id, '0');
     assert.equal(calculate(ctx.students[1].id), 0);
     setScore(modules, oral, ctx.students[1].id, '8');
   }
 });
 
-test('M31: a deliberate course-wide weighting deviation remains effective for a marked Q4 student', () => {
+test('Q4 uses exactly one third for marked students even with a deviating course template', () => {
   const ctx = buildMixedQ4BasicCourse();
   ctx.course.weightTemplateId = DomainModel.RECOMMENDED_WEIGHT_TEMPLATE_IDS.SEKII_TWO_EXAMS;
   ctx.course.upperSecContext.weightingDeviationReason = 'Paedagogischer Spielraum';
   const result = GradingLogic.computeWeightedOverallForAssessments(
     ctx.assessments, ctx.course, ctx.students[0].id, ctx.state.settings, '2026-H2'
   );
-  assert.equal(result, 12);
+  assert.equal(result, 11);
   const recommendation = GradingLogic.resolveUpperSecGradingContext(
     ctx.course, ctx.students[0].id, '2026-H2', ctx.state.settings
   );
-  assert.equal(recommendation.isWeightingDeviation, true);
+  assert.equal(recommendation.isWeightingDeviation, false);
 });
 
-test('M31: unsafe category roles do not trigger automatic Q4 reweighting', () => {
+test('M31: legacy categories without a part or a known role do not trigger automatic Q4 reweighting', () => {
   const ctx = buildMixedQ4BasicCourse();
   delete ctx.state.settings.categoryRoles;
-  for (const category of ctx.state.settings.categories) category.name = 'Individuell';
+  for (const category of ctx.state.settings.categories) {
+    delete category.part;
+    category.name = 'Individuell';
+  }
   ctx.state.settings.weightTemplates = ctx.state.settings.weightTemplates.filter(template =>
     template.id !== DomainModel.RECOMMENDED_WEIGHT_TEMPLATE_IDS.SEKII_ONE_EXAM &&
     template.id !== DomainModel.RECOMMENDED_WEIGHT_TEMPLATE_IDS.SEKII_TWO_EXAMS

@@ -4,6 +4,7 @@ import {
   QUALIFICATION_YEARS,
   RECOMMENDED_WEIGHT_TEMPLATE_IDS,
   isKnownWrittenCategory,
+  resolveCategoryPart,
   generateId,
   findById
 } from './state.js';
@@ -64,6 +65,7 @@ export function createCourse({
   archiveHistory = [],
   importKey = null,
   termResults = [],
+  partGradeOverrides = [],
   upperSecContext = null
 }) {
   return {
@@ -88,6 +90,7 @@ export function createCourse({
     archiveHistory: normalizeArchiveHistory(archiveHistory, schemaMode),
     importKey: importKey || null,
     termResults: Array.isArray(termResults) ? termResults.map(item => ({ ...item })) : [],
+    partGradeOverrides: Array.isArray(partGradeOverrides) ? partGradeOverrides.map(item => ({ ...item })) : [],
     upperSecContext: normalizeUpperSecContext(schemaMode, upperSecContext),
     enrollments: []
   };
@@ -175,8 +178,8 @@ export function studentHasArchivedCourseReference(state, studentId) {
     if (!course) return false;
     if (course.archivedAt && listReferencedStudentIdsForCourse(state, course.id).has(studentId)) return true;
     return (course.archiveHistory || []).some(historyEntry =>
-      ((historyEntry && historyEntry.snapshot && historyEntry.snapshot.enrollments) || [])
-        .some(enrollment => enrollment && enrollment.studentId === studentId)
+      [historyEntry?.snapshot?.enrollments, historyEntry?.snapshot?.partGradeOverrides]
+        .some(entries => entries?.some(item => item?.studentId === studentId))
     );
   });
 }
@@ -186,12 +189,14 @@ export function listReferencedStudentIdsForCourse(state, courseId) {
   const course = findCourseById(state, courseId);
   for (const enrollment of (course && course.enrollments) || []) if (enrollment && enrollment.studentId) ids.add(enrollment.studentId);
   for (const result of (course && course.termResults) || []) if (result && result.studentId) ids.add(result.studentId);
+  for (const grade of course?.partGradeOverrides || []) if (grade?.studentId) ids.add(grade.studentId);
   const snapshots = [];
   if (course && course.archiveSnapshot && typeof course.archiveSnapshot === 'object') snapshots.push(course.archiveSnapshot);
   for (const historyEntry of (course && course.archiveHistory) || []) {
     if (historyEntry && historyEntry.snapshot && typeof historyEntry.snapshot === 'object') snapshots.push(historyEntry.snapshot);
   }
   for (const snapshot of snapshots) {
+    for (const grade of snapshot.partGradeOverrides || []) if (grade?.studentId) ids.add(grade.studentId);
     for (const enrollment of snapshot.enrollments || []) {
       if (enrollment && enrollment.studentId) ids.add(enrollment.studentId);
     }
@@ -259,6 +264,44 @@ export function resolveUpperSecWrittenCategoryId(settings, course = null) {
     ? candidates[0] : null;
 }
 
+export function isRequiredWrittenCategory(state, categoryId) {
+  return !!categoryId && resolveUpperSecWrittenCategoryId(state.settings) === categoryId;
+}
+
+export function deleteCategory(state, categoryId) {
+  const { settings, courses, assessments } = state;
+  if (!findById(settings.categories, categoryId)) throw new Error('Die Kategorie ist nicht mehr verfügbar.');
+  if (isRequiredWrittenCategory(state, categoryId) ||
+      courses.some(course => {
+        if (!course.archivedAt) return resolveUpperSecWrittenCategoryId(settings, course) === categoryId;
+        const role = resolveUpperSecWrittenCategoryId(course.archiveSnapshot, course);
+        const mapping = course.archiveRestoreReferences?.categories?.find(item => item.id === role);
+        return (mapping?.targetId || role) === categoryId;
+      })) {
+    throw new Error('Die Kategorie wird als Klausurkategorie benötigt.');
+  }
+  const byCourse = new Map(courses.map(course => [course.id, course]));
+  if (assessments.some(assessment => {
+    const course = byCourse.get(assessment.courseId);
+    const mapping = course?.archiveRestoreReferences?.categories?.find(item => item.id === assessment.categoryId);
+    return (mapping?.targetId || assessment.categoryId) === categoryId;
+  })) {
+    throw new Error('Die Kategorie enthält Leistungen. Bitte zuerst die Leistungen neu zuordnen.');
+  }
+  const templates = settings.weightTemplates || [];
+  if (templates.some(template => template.items.some(item => item.categoryId === categoryId && item.weightPercent !== 0))) {
+    throw new Error('Die Kategorie wird in einer Gewichtungsvorlage verwendet. Bitte zuerst ihr Gewicht auf 0 setzen.');
+  }
+  if (templates.some(template => template.items.length && template.items.every(item => item.categoryId === categoryId) &&
+      courses.some(course => !course.archivedAt && course.weightTemplateId === template.id))) {
+    throw new Error('Die Kategorie ist der einzige Eintrag einer verwendeten Gewichtungsvorlage.');
+  }
+  settings.categories = settings.categories.filter(item => item.id !== categoryId);
+  for (const template of templates) {
+    template.items = template.items.filter(item => item.categoryId !== categoryId);
+  }
+}
+
 export function createArchiveSnapshot(state, course, now) {
   if (typeof now !== 'function') throw new TypeError('now muss eine Funktion sein.');
   const settings = (state && state.settings) || {};
@@ -272,7 +315,10 @@ export function createArchiveSnapshot(state, course, now) {
     createdAt: now().toISOString(),
     schemaMode: course && course.schemaMode,
     gradeMapping: settings.gradeMapping || {},
-    categories: settings.categories || [],
+    categories: (settings.categories || []).map(category => ({
+      ...category, part: resolveCategoryPart(category, upperSecWrittenCategoryId)
+    })),
+    partGradeOverrides: course?.partGradeOverrides || [],
     weightTemplate: selectedTemplate,
     halfYearNames: settings.halfYearNames || {},
     halfYearSettings: settings.halfYearSettings || {},
@@ -447,7 +493,8 @@ export function archiveCourse(state, courseId, reason = "manual", metadata = {},
     // Das Importjahr bleibt Teil der Kurskennung. Die Einschreibungen können
     // bei einem undatierten CSV-Kurs zu einem anderen Leistungsjahr gehören.
     course.schoolYearStartYear = effectiveCourseYear(state, course);
-    const records = [...listAssessmentsForCourse(state, courseId), ...(course.termResults || [])];
+    const records = [...listAssessmentsForCourse(state, courseId), ...(course.termResults || []),
+      ...(course.partGradeOverrides || [])];
     const years = new Set(records
       .filter(item => isCanonicalTerm(item?.term))
       .map(item => Number(item.term.slice(0, 4))));

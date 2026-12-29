@@ -213,10 +213,12 @@ for (const protection of ['V1', 'V2']) {
     const data = createState(source.DomainModel, 'Q4');
     const [oral, written, other] = data.settings.categories;
     data.settings.categoryRoles = { upperSecWrittenCategoryId: other.id };
+    delete other.part; // Legacy global role before the introduction of AT/ST.
     const course = data.courses[0];
     course.schemaMode = 'uppersec';
     course.upperSecContext = { courseType: 'basic', qualificationYear: 'q3-q4' };
     course.categoryRoles = { upperSecWrittenCategoryId: written.id };
+    source.DomainModel.setPartGrade(data, course.id, data.students[0].id, '2025-H2', 'AT', 0);
     for (const [category, points] of [[oral, '8'], [written, '15']]) {
       category.name = 'Umbenannt ' + points;
       const assessment = source.DomainModel.createAssessment({ courseId: course.id, categoryId: category.id, term: '2025-H2' });
@@ -242,6 +244,10 @@ for (const protection of ['V1', 'V2']) {
     const restored = await reopened.Storage.loadState();
     assert.equal(restored.settings.categoryRoles.upperSecWrittenCategoryId, other.id);
     assert.equal(restored.courses[0].categoryRoles.upperSecWrittenCategoryId, written.id);
+    assert.equal(reopened.DomainModel.getPartGrade(restored.courses[0], restored.students[0].id, '2025-H2', 'AT'), 0);
+    assert.equal(reopened.sandbox.__module_exports.GradingLogic.computeWeightedOverallForAssessments(restored.assessments,
+      restored.courses[0], restored.students[0].id, restored.settings, '2025-H2'), 0);
+    reopened.DomainModel.setPartGrade(restored, course.id, restored.students[0].id, '2025-H2', 'AT', null);
     assert.equal(reopened.sandbox.__module_exports.GradingLogic.computeWeightedOverallForAssessments(restored.assessments,
       restored.courses[0], restored.students[0].id, restored.settings, '2025-H2'), 8);
   });

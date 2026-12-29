@@ -22,6 +22,9 @@ test('Wave 3.1 state module preserves constants and default state', () => {
   assert.deepEqual(serializable(state.createDefaultGradeMapping()), serializable(legacy.createDefaultGradeMapping()));
   const modernDefault = serializable(state.createEmptyState());
   const legacyDefault = serializable(legacy.createEmptyState());
+  for (const category of legacyDefault.settings.categories) {
+    category.part = category.name === 'Schriftlich' ? 'ST' : 'AT';
+  }
   assert.equal(modernDefault.lastGradesheetCourseId, null,
     'ein frischer Zustand darf noch keinen Notenkurs als besucht markieren');
   delete modernDefault.lastGradesheetCourseId;

@@ -878,9 +878,14 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
         const recommendationLabel = gradingContext.status === 'recommendation'
           ? `Empfehlung: ${gradingContext.expectedExamCount} Klausur${gradingContext.expectedExamCount === 1 ? '' : 'en'}, Klausurteil ${gradingContext.expectedExamCount === 1 ? '1/3' : '1/2'}`
           : gradingContext.message;
-        const activeWeightingLabel = course.weightTemplateId
+        const q4Rule = gradingContext.qualificationPhase === 'Q4' && gradingContext.status !== 'no-recommendation' &&
+          (gradingContext.expectedExamCount === 1 || gradingContext.status === 'person-specific');
+        const activeWeightingLabel = q4Rule
+          ? 'Aktive Gewichtung: Q4 mit Klausur ⅔ AT und ⅓ ST, ohne Klausur nur AT. Vorlage für die Anteile innerhalb der Teile: ' +
+            (activeTemplate?.name || 'Gleichverteilung')
+          : course.weightTemplateId
           ? `Aktive Gewichtung: ${activeTemplate ? (activeTemplate.name || 'Vorlage') : 'Unbekannte oder entfernte Vorlage'}`
-          : 'Aktive Gewichtung: Gleichverteilung';
+          : 'Aktive Gewichtung: Berliner Regelgewicht, Gleichverteilung innerhalb von AT und ST';
         const isDeviation = gradingContext.isWeightingDeviation === true;
         const reason = context.weightingDeviationReason;
         return {
@@ -961,7 +966,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
           const hasScores = DomainModel.listAssessmentsForCourse(candidate, courseId).some(assessment =>
             Object.values(assessment.scores || {}).some(score => score &&
               (Number.isFinite(score.valueNumeric) || String(score.valueRaw ?? '').trim() !== '')));
-          if (currentCourse.termResults?.length || hasScores) {
+          if (currentCourse.termResults?.length || currentCourse.partGradeOverrides?.length || hasScores) {
             const error = new Error('Der Kurs enthält Einzelbewertungen oder festgesetzte Halbjahresergebnisse. Das Bewertungsschema muss erhalten bleiben.');
             error.code = 'COURSE_SCHEMA_HAS_RESULTS';
             throw error;
@@ -3748,7 +3753,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
             wtSelect.style.width = '100%';
             const wtNone = document.createElement('option');
             wtNone.value = '';
-            wtNone.textContent = 'Keine / manuell wählen';
+            wtNone.textContent = 'Standard AT/ST · Kategorien je Teil gleich gewichtet';
             wtSelect.appendChild(wtNone);
             const templates = (state && state.settings && state.settings.weightTemplates) ? state.settings.weightTemplates : [];
             for (const t of templates) {
@@ -4345,7 +4350,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
             const optNone = document.createElement("option");
             optNone.value = "";
-            optNone.textContent = "Gleichverteilung (alle aktiven Kategorien gleich)";
+            optNone.textContent = "Standard AT/ST · Kategorien je Teil gleich gewichtet";
             wtSelect.appendChild(optNone);
 
             for (const wt of state.settings.weightTemplates || []) {
@@ -5061,7 +5066,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
               appendMetadata("Qualifikationsabschnitt", qualificationLabels[archivedContext.qualificationYear] || "Kontext unvollständig");
               appendMetadata("Historische Gewichtung", snapshot && snapshot.weightTemplate
                 ? (snapshot.weightTemplate.name || "Gespeicherte Vorlage")
-                : "Gleichverteilung / keine gespeicherte Vorlage");
+                : "Standard AT/ST · keine gespeicherte Vorlage");
               if (archivedContext.weightingDeviationReason) {
                 appendMetadata("Optionale Begründung", archivedContext.weightingDeviationReason);
               }
@@ -5709,13 +5714,14 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
          *   - nach Kurs (zeigt nur Schüler, die in diesem Kurs sind).
          */
         // Gemeinsamer Ausgabepfad für Gesamtdurchschnitte in beiden Notentabellen.
-        function renderWeightedOverallCell(cell, assessments, course, studentId, settings, term = null) {
+        function renderWeightedOverallCell(cell, assessments, course, studentId, settings, term = null, annual = false) {
           const overall = GradingLogic.computeWeightedOverallForAssessments(
             assessments,
             course,
             studentId,
             settings,
-            term
+            term,
+            { ignoreOverrides: !annual && GradingLogic.isSchoolYearResultTerm(course, term) }
           );
           if (overall === null || !Number.isFinite(overall)) {
             cell.textContent = '–';
@@ -5826,7 +5832,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
               GradingLogic.resolveAssessmentTermsForResult(course, currentTerm).some(term => terms.has(term))) {
             terms.add(currentTerm);
           }
-          for (const result of ((course && course.termResults) || [])) {
+          for (const result of [...(course?.termResults || []), ...(course?.partGradeOverrides || [])]) {
             if (result.studentId === studentId && /^\d{4}-H[12]$/.test(String(result.term || ''))) {
               terms.add(result.term);
             }
@@ -5895,6 +5901,21 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
             return GradingLogic.isSchoolYearResultTerm(course, term)
               ? 'Jahresgesamtnote (H1 + H2)'
               : termLabel;
+          }
+
+          function formatPartSummary(assessments, course, studentId, settings, term, printed = false) {
+            // Im Ausdruck dürfen zusätzliche Mittelwerte keine verborgenen Einzelnoten verraten.
+            if (printed && assessments.some(item => item.visible === false)) return '';
+            const parts = GradingLogic.computePartGrades(assessments, course, studentId, settings, term);
+            return ['AT', 'ST'].flatMap(part => {
+              const { average, value, manual, weight } = parts[part];
+              if (value === null) return [];
+              const share = Math.abs(weight - 1 / 3) < 1e-10 ? '⅓'
+                : Math.abs(weight - 2 / 3) < 1e-10 ? '⅔'
+                : String(Number((100 * weight).toFixed(2))).replace('.', ',') + ' %';
+              return ['Ø ' + part + ' ' + formatLegacyFixed(average, 2).replace('.', ',') +
+                ' · ' + part + ' ' + value + ' (' + share + (manual && !printed ? ', manuell' : '') + ')'];
+            }).join('   |   ');
           }
 
           function formatReportWeight(assessment) {
@@ -5968,6 +5989,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
                   });
 
                   let termOverall = null;
+                  let partSummary = '';
                   try {
                     const resultAssessments = termKey !== 'no-term'
                       ? filterPdfOverallAssessments(
@@ -5981,6 +6003,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
                     termOverall = computeReportOverallForAssessments(
                       resultAssessments, course, student.id, evaluationSettings, termKey
                     );
+                    partSummary = formatPartSummary(resultAssessments, course, student.id, evaluationSettings, termKey, true);
                   } catch (e) {}
 
                   assessmentsByTerm.push({
@@ -5988,6 +6011,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
                     termLabel: termKey !== 'no-term' ? formatTermLabel(termKey, course.schemaMode, currentTermForCourse || termKey, course) : 'Ohne Halbjahr',
                     overallLabel: getPdfOverallLabel(course, termKey !== 'no-term' ? termKey : null, 'Halbjahrs-Durchschnitt'),
                     assessments: assessmentsData,
+                    partSummary,
                     overall: termOverall,
                     overallIsPoor: (termOverall != null && isPoorValue(course, termOverall)),
                     presentation: course.schemaMode === DomainModel.SCHEMA_MODES.UPPERSEC
@@ -6036,6 +6060,7 @@ const DISPLAY_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
                   assessments: assessmentsData,
                   overall,
                   overallIsPoor: overall != null && isPoorValue(course, overall),
+                  partSummary: formatPartSummary(overallAssessments, course, student.id, evaluationSettings, selectedTerm, true),
                   overallLabel: getStudentDetailOverallLabel(course, selectedTerm),
                   presentation: course.schemaMode === DomainModel.SCHEMA_MODES.UPPERSEC
                     ? buildUpperSecContextPresentation(course, student.id, selectedTerm, state)
@@ -6192,6 +6217,7 @@ ${buildPrintHeaderCss()}
                       }
                       sectionHtml += '</tbody></table>\n';
                     }
+                    if (termData.partSummary) sectionHtml += '<div class="term-average">' + escapeHtml(termData.partSummary) + '</div>';
                     const overallClassTerm = termData.overallIsPoor ? ' class="poor-grade"' : '';
                     sectionHtml += `<div class="term-average"${overallClassTerm}>`;
                     if (termData.presentation) {
@@ -6233,6 +6259,7 @@ ${buildPrintHeaderCss()}
                     }
                     sectionHtml += '</tbody></table>\n';
                   }
+                  if (courseData.partSummary) sectionHtml += '<div class="term-average">' + escapeHtml(courseData.partSummary) + '</div>';
                   const overallClass = courseData.overallIsPoor ? ' class="poor-grade"' : '';
                   sectionHtml += `<div class="overall-grade"${overallClass}>`;
                   if (courseData.presentation) {
@@ -6989,6 +7016,7 @@ ${buildPrintHeaderCss()}
 
                   // Berechne Durchschnitt für dieses Halbjahr (nur für die Leistungen in diesem Term)
                   let termOverall = null;
+                  let partSummary = '';
                   try {
                     const resultAssessments = termKey !== 'no-term'
                       ? filterPdfOverallAssessments(
@@ -7002,6 +7030,7 @@ ${buildPrintHeaderCss()}
                     termOverall = computeReportOverallForAssessments(
                       resultAssessments, course, student.id, evaluationSettings, termKey
                     );
+                    partSummary = formatPartSummary(resultAssessments, course, student.id, evaluationSettings, termKey, true);
                   } catch (e) {}
 
                   assessmentsByTerm.push({
@@ -7013,6 +7042,7 @@ ${buildPrintHeaderCss()}
                       `Durchschnitt ${termKey !== 'no-term' ? formatTermLabel(termKey, course.schemaMode, currentTermForCourse || termKey, course) : 'Ohne Halbjahr'}`
                     ),
                     assessments: assessmentsData,
+                    partSummary,
                     overall: termOverall,
                     overallIsPoor: (termOverall != null && isPoorValue(course, termOverall)),
                     presentation: course.schemaMode === DomainModel.SCHEMA_MODES.UPPERSEC
@@ -7186,6 +7216,7 @@ ${buildPrintHeaderCss()}
                     }
 
                     // Durchschnitt für dieses Halbjahr
+                    if (termData.partSummary) html += '<div class="term-average">' + escapeHtml(termData.partSummary) + '</div>';
                     const termAvgClass = termData.overallIsPoor ? ' class="poor-grade"' : '';
                     html += `<div class="term-average"${termAvgClass}>`;
                     if (termData.presentation) {
@@ -7652,6 +7683,16 @@ ${buildPrintHeaderCss()}
                     courseBox.appendChild(asmTableScroll);
                   }
 
+                  function appendPartSummary(term) {
+                    const scope = GradingLogic.resolveGradingResultScope(course, state, term);
+                    const text = formatPartSummary(scope.assessments, course, student.id, scope.settings, scope.currentTerm);
+                    if (!text) return;
+                    const summary = document.createElement('div');
+                    summary.className = 'text-muted';
+                    summary.textContent = text;
+                    courseBox.appendChild(summary);
+                  }
+
                   if (course.schemaMode === DomainModel.SCHEMA_MODES.UPPERSEC) {
                     const reportedTerms = collectStudentReportTerms(course, student.id, allAssessments)
                       .filter(term => !selectedDetailTerm || term === selectedDetailTerm);
@@ -7666,6 +7707,7 @@ ${buildPrintHeaderCss()}
                         presentation.examRequirementLabel + '): ' +
                         presentation.calculatedLabel + ': ' + presentation.calculatedText;
                       courseBox.appendChild(resultDiv);
+                      appendPartSummary(term);
                       if (Number.isInteger(presentation.finalizedPoints)) {
                         const finalizedDiv = document.createElement('div');
                         finalizedDiv.style.fontSize = '0.9rem';
@@ -7687,6 +7729,7 @@ ${buildPrintHeaderCss()}
 
                   const detailOverallLabel = getStudentDetailOverallLabel(course, selectedDetailTerm);
                   if (detailOverallLabel) {
+                    appendPartSummary(selectedDetailTerm);
                     const overall = selectedDetailTerm
                       ? GradingLogic.computeOverallGrade(course, student.id, state, selectedDetailTerm)
                       : GradingLogic.computeOverallGrade(course, student.id, state);
@@ -8431,6 +8474,129 @@ ${buildPrintHeaderCss()}
                 nextInput.select();
               }
             });
+          }
+
+          const partRefreshers = new WeakMap();
+          const partHeaders = ['Ø AT', 'AT', 'Ø ST', 'ST'];
+          function partDetail(result) {
+            if (result.value === null) return '';
+            const share = (100 * result.weight).toLocaleString('de-DE', { maximumFractionDigits: 2 });
+            return share + ' %' + (result.manual ? ' · manuell' : '');
+          }
+
+          function appendPartHeaders(row, annual = false) {
+            for (const label of partHeaders) {
+              const header = document.createElement('th');
+              header.className = 'gradesheet-summary-column';
+              header.textContent = label;
+              header.title = (label.endsWith('AT') ? 'Allgemeiner Teil' : 'Schriftlicher Teil') +
+                (annual ? ' – Schuljahr (H1 + H2)' : '');
+              row.appendChild(header);
+            }
+          }
+
+          function appendPartGrades(row, stu, term, label, assessments, annual = false) {
+            const preview = !annual && GradingLogic.isSchoolYearResultTerm(course, term);
+            const upper = course.schemaMode === DomainModel.SCHEMA_MODES.UPPERSEC;
+            const controls = [];
+            for (const part of ['AT', 'ST']) {
+              const average = document.createElement('td');
+              average.className = 'gradesheet-summary-column gradesheet-part-average';
+              row.appendChild(average);
+              const cell = document.createElement('td');
+              cell.className = 'gradesheet-summary-column gradesheet-part-cell';
+              const select = document.createElement('select');
+              select.className = 'gradesheet-part-grade';
+              select.setAttribute('aria-label', part + ' für ' + stu.lastName + ', ' + stu.firstName + ' – ' + label);
+              const auto = document.createElement('option');
+              auto.value = '';
+              select.appendChild(auto);
+              const options = [];
+              for (let grade = upper ? 0 : 1; grade <= (upper ? 15 : 6); grade++) {
+                const option = document.createElement('option');
+                option.value = option.textContent = String(grade);
+                options.push(option);
+                select.appendChild(option);
+              }
+              cell.appendChild(select);
+              const status = document.createElement('small');
+              status.id = 'gradesheet-part-status-' + (++gradesheetErrorSequence);
+              status.setAttribute('aria-live', 'polite');
+              select.setAttribute('aria-describedby', status.id);
+              cell.appendChild(status);
+              row.appendChild(cell);
+
+              let saved = '';
+              let pending = null;
+              let failed = false;
+              let registered = false;
+              function refresh(confirmed, result) {
+                const active = Number.isFinite(result.average);
+                average.textContent = active ? formatLegacyFixed(result.average, 2) : '–';
+                auto.textContent = active ? result.automatic + ' · Auto' : '– · Auto';
+                // In Sek I gehört die gespeicherte H2-Teilnote zum Jahr. Leere Teile bleiben zurücksetzbar.
+                const override = preview ? null : DomainModel.getPartGrade(confirmed, stu.id, term, part);
+                saved = override === null ? '' : String(override);
+                select.value = saved;
+                for (const option of options) option.disabled = !active || preview;
+                select.disabled = !!pending || !!confirmed.archivedAt || !term || ((!active || preview) && !saved);
+                status.textContent = failed ? 'Speichern fehlgeschlagen.' :
+                  active ? partDetail(result) : saved ? 'ohne Wertung' : '';
+                cell.classList.toggle('gradesheet-part-manual', !!saved);
+                if (!registered && !select.disabled) {
+                  registerGradesheetEditor({
+                    focus: () => select.focus(),
+                    isClean: () => !pending && !failed && select.value === saved,
+                    async finish() {
+                      if (failed) { failed = false; return false; }
+                      const ok = await save();
+                      if (!ok) failed = false;
+                      return ok;
+                    }
+                  });
+                  registered = true;
+                }
+              }
+              function save() {
+                if (pending) return pending;
+                if (select.value === saved) return true;
+                const value = select.value === '' ? null : Number(select.value);
+                failed = false;
+                select.disabled = true;
+                pending = commitStateChange(function (candidate) {
+                  const live = requireActiveCourse(candidate, course.id);
+                  if (value !== null) {
+                    const relevant = DomainModel.listAssessmentsForCourse(candidate, course.id).filter(item => {
+                      const key = getTermValue(item, null, live, candidate);
+                      return key === term || (annual && key === computePrevTerm(term));
+                    });
+                    const parts = GradingLogic.computePartGrades(relevant, live, stu.id, candidate.settings, term);
+                    if (preview || !Number.isFinite(parts[part].average)) throw new Error('Keine bewerteten Leistungen.');
+                  }
+                  DomainModel.setPartGrade(candidate, course.id, stu.id, term, part, value);
+                }, { render: false }).then(() => true, () => {
+                  failed = true;
+                  return false;
+                }).finally(function () {
+                  pending = null;
+                  updateAveragesForTermRow(stu.id, row, row.dataset.term);
+                  if (row.dataset.term !== 'all') {
+                    const combined = section.querySelectorAll(`tr[data-student="${stu.id}"][data-term="all"]`)[0];
+                    if (combined) updateAveragesForRow(stu.id, combined);
+                  }
+                });
+                return pending;
+              }
+              select.addEventListener('change', save);
+              controls.push({ part, refresh });
+            }
+            function refreshParts(confirmed, relevant) {
+              const parts = GradingLogic.computePartGrades(relevant, confirmed, stu.id, state.settings, term,
+                { ignoreOverrides: preview });
+              for (const control of controls) control.refresh(confirmed, parts[control.part]);
+            }
+            partRefreshers.set(row, refreshParts);
+            refreshParts(course, assessments);
           }
 
           // --- Integrationstest-Funktion: erstellt temporär Daten, prüft Berechnung und entfernt alles wieder ---
@@ -9811,7 +9977,7 @@ ${buildPrintHeaderCss()}
             annualToolbarText.appendChild(annualTitle);
             const annualHint = document.createElement('p');
             annualHint.className = 'section-hint gradesheet-annual-intro';
-            annualHint.textContent = 'Die Jahreswerte berücksichtigen die vorhandenen Einzelbewertungen mit den für diesen Kurs konfigurierten Kategorien und Gewichten.';
+            annualHint.textContent = 'Die Jahresnote gewichtet die ganzen Teilnoten für den allgemeinen Teil (AT) und den schriftlichen Teil (ST). Beide beruhen auf den Einzelbewertungen aus H1 und H2. Manuelle Teilnoten sind gekennzeichnet.';
             annualToolbarText.appendChild(annualHint);
             annualToolbar.appendChild(annualToolbarText);
             const annualReadonly = document.createElement('span');
@@ -9894,7 +10060,7 @@ ${buildPrintHeaderCss()}
             };
             appendAnnualGroupHeader(yearTermLabels.h1, annualCategories.length, 'gradesheet-summary-previous', false);
             appendAnnualGroupHeader(yearTermLabels.h2, annualCategories.length, 'gradesheet-summary-current', true);
-            appendAnnualGroupHeader('Jahr', annualCategories.length + 1, 'gradesheet-summary-year', true);
+            appendAnnualGroupHeader('Jahr', annualCategories.length + partHeaders.length + 1, 'gradesheet-summary-year', true);
             annualHead.appendChild(annualGroupRow);
 
             const annualCategoryRow = document.createElement('tr');
@@ -9915,6 +10081,7 @@ ${buildPrintHeaderCss()}
             annualCategories.forEach(function (item, index) {
               appendAnnualHeader(item.category.name, 'gradesheet-summary-year', index === 0);
             });
+            partHeaders.forEach(label => appendAnnualHeader(label, 'gradesheet-summary-year', false));
             appendAnnualHeader('Gesamt', 'gradesheet-summary-year', false);
             annualHead.appendChild(annualCategoryRow);
             annualTable.appendChild(annualHead);
@@ -9933,7 +10100,7 @@ ${buildPrintHeaderCss()}
             const formatAnnualCount = function (count, singular, plural) {
               return count + ' ' + (count === 1 ? singular : plural);
             };
-            const appendAnnualValue = function (row, value, summaryClass, groupStart, detail) {
+            const appendAnnualValue = function (row, value, summaryClass, groupStart, detail, whole = false) {
               const cell = document.createElement('td');
               cell.className = 'gradesheet-avg gradesheet-summary-column ' + summaryClass;
               if (groupStart) cell.classList.add('gradesheet-annual-group-start');
@@ -9943,7 +10110,7 @@ ${buildPrintHeaderCss()}
               } else {
                 const valueElement = document.createElement('span');
                 valueElement.className = 'gradesheet-annual-value';
-                valueElement.textContent = String(formatLegacyFixed(value, 2)).replace('.', ',');
+                valueElement.textContent = whole ? String(value) : String(formatLegacyFixed(value, 2)).replace('.', ',');
                 const band = resolveGradeColorBand(course.schemaMode, value);
                 if (band) valueElement.classList.add('gradesheet-grade-color--' + band);
                 cell.appendChild(valueElement);
@@ -10015,10 +10182,16 @@ ${buildPrintHeaderCss()}
                 return result.value !== null && Number.isFinite(result.value) &&
                   Number.isFinite(configuredWeight) && configuredWeight > 0;
               }).length;
-              appendAnnualValue(annualRow, GradingLogic.computeWeightedOverallForAssessments(
+              const parts = GradingLogic.computePartGrades(
                 yearAssessments, course, student.id, state.settings, yearH2Term
-              ), 'gradesheet-summary-year', false,
-              formatAnnualCount(weightedCategoryCount, 'Kategorie gewichtet', 'Kategorien gewichtet'));
+              );
+              for (const result of [parts.AT, parts.ST]) {
+                appendAnnualValue(annualRow, result.average, 'gradesheet-summary-year', false);
+                appendAnnualValue(annualRow, result.value, 'gradesheet-summary-year', false,
+                  partDetail(result), true);
+              }
+              appendAnnualValue(annualRow, parts.overall, 'gradesheet-summary-year', false,
+                formatAnnualCount(weightedCategoryCount, 'Kategorie gewichtet', 'Kategorien gewichtet'));
               annualBody.appendChild(annualRow);
             }
             annualTable.appendChild(annualBody);
@@ -10037,7 +10210,9 @@ ${buildPrintHeaderCss()}
             const totalWeight = annualCategories.reduce(function (sum, item) {
               return sum + (Number(item.weight.weightPercent) || 0);
             }, 0);
-            weightNote.textContent = 'Gewichtung: ' + annualCategories.map(function (item) {
+            weightNote.textContent = !course.weightTemplateId
+              ? 'Ohne Vorlage zählen die bewerteten Kategorien innerhalb jedes Teils gleich viel.'
+              : 'Kategorien der Vorlage · Gewichtung: ' + annualCategories.map(function (item) {
               const percentage = totalWeight > 0
                 ? (Number(item.weight.weightPercent) || 0) / totalWeight * 100
                 : 0;
@@ -10530,10 +10705,10 @@ ${buildPrintHeaderCss()}
               ? "Für diesen Kurs wurden noch keine Leistungen angelegt. Festgesetzte Punktzahlen können weiterhin halbjahresbezogen bearbeitet werden."
               : "Für diesen Kurs wurden noch keine Leistungen angelegt. Lege oben eine neue Leistung an, um mit der Noteneingabe zu beginnen.";
             section.appendChild(p);
-            if (isUpperSecResultOnly) {
+            if (isUpperSecResultOnly || course.partGradeOverrides?.length) {
               const enrolledStudentIds = new Set(enrollments.map(enrollment => enrollment.studentId));
-              const resultOnlyTerms = new Set(currentTermLocal ? [currentTermLocal] : []);
-              for (const result of course.termResults || []) {
+              const resultOnlyTerms = new Set(isUpperSecResultOnly && currentTermLocal ? [currentTermLocal] : []);
+              for (const result of [...(course.termResults || []), ...(course.partGradeOverrides || [])]) {
                 if (enrolledStudentIds.has(result.studentId) && /^\d{4}-H[12]$/.test(String(result.term || ""))) {
                   resultOnlyTerms.add(result.term);
                 }
@@ -10549,7 +10724,7 @@ ${buildPrintHeaderCss()}
                 ));
               }
             }
-            if (!isUpperSecResultOnly) {
+            if (!isUpperSecResultOnly && !course.partGradeOverrides?.length) {
               const roster = document.createElement('section');
               roster.className = 'empty-course-roster';
               roster.setAttribute('data-role', 'empty-course-roster');
@@ -10671,6 +10846,9 @@ ${buildPrintHeaderCss()}
               ? 'Ø aktuell zeigt H2, Ø vorher H1. Die Jahresgesamtnote berücksichtigt die Einzelbewertungen aus H1 und H2 und ist kein einfacher Mittelwert der beiden Halbjahreswerte.'
               : 'Die Durchschnittswerte beziehen sich nur auf H1. H2 wird erst nach dem Halbjahreswechsel einbezogen.');
           legend.appendChild(avgHint);
+          const partHint = document.createElement('div');
+          partHint.textContent = 'AT = Allgemeiner Teil, ST = Schriftlicher Teil. Für den Gesamtwert zählen die ganzen Teilnoten. „Auto“ rundet den Durchschnitt ab 0,5 auf und hebt manuelle Änderungen auf.';
+          legend.appendChild(partHint);
           if (course.schemaMode === DomainModel.SCHEMA_MODES.UPPERSEC) {
             const pointGuide = document.createElement('details');
             pointGuide.className = 'gradesheet-point-guide';
@@ -10870,7 +11048,18 @@ ${buildPrintHeaderCss()}
           }
 
           // Hilfsfunktion: rendert eine Gradesheet-Tabelle nur für ein bestimmtes Halbjahr
+          // Einzelnoten und Kategorien bleiben halbjahresbezogen. Nur das abgeschlossene H2
+          // erhält hier die Teilnoten und den Rechenwert des ganzen Schuljahres.
+          function termSectionResult(confirmed, term, termAssessments) {
+            const annual = term !== nextTermLocal && GradingLogic.isSchoolYearResultTerm(confirmed, term);
+            const assessments = annual
+              ? GradingLogic.resolveGradingResultScope(confirmed, state, term).assessments
+              : termAssessments;
+            return { annual, assessments };
+          }
+
           function renderTermSection(termLabel, assessmentsForTerm, isPrev, termKeyRaw, rowsForTerm = studentRows, persistCollapse = true) {
+            const result = termSectionResult(course, termKeyRaw, assessmentsForTerm);
             const termSection = document.createElement('div');
             termSection.className = 'term-section ' + (isPrev
               ? 'prev-term term-section-archive'
@@ -10950,8 +11139,8 @@ ${buildPrintHeaderCss()}
             const thn = document.createElement('th'); thn.rowSpan = 2; thn.className = 'gradesheet-student-name'; thn.textContent = 'Schüler'; r1.appendChild(thn);
             for (const g of groupsTerm) { const th = document.createElement('th'); th.colSpan = g.assessments.length; th.textContent = g.category.name; r1.appendChild(th); }
             const thAvg = document.createElement('th');
-            thAvg.colSpan = groupsTerm.length + 1 + (isUpperSecGradesheet ? 1 : 0);
-            thAvg.textContent = 'Durchschnitte';
+            thAvg.colSpan = groupsTerm.length + partHeaders.length + 1 + (isUpperSecGradesheet ? 1 : 0);
+            thAvg.textContent = result.annual ? 'Kategorien H2 · Teilnoten und Jahresergebnis (H1 + H2)' : 'Durchschnitte und Teilnoten';
             r1.appendChild(thAvg);
             thead2.appendChild(r1);
 
@@ -10962,9 +11151,11 @@ ${buildPrintHeaderCss()}
               }
             }
             for (const g of groupsTerm) { const th = document.createElement('th'); th.className = 'gradesheet-summary-column'; th.textContent = 'Ø ' + g.category.name; r2.appendChild(th); }
+            appendPartHeaders(r2, result.annual);
             const thTot = document.createElement('th');
             thTot.className = 'gradesheet-summary-column';
-            thTot.textContent = isUpperSecGradesheet ? `Rechenwert (${termLabel})` : 'Ø Gesamt';
+            thTot.textContent = isUpperSecGradesheet ? `Rechenwert (${termLabel})` :
+              result.annual ? 'Jahr (H1 + H2)' : 'Ø Gesamt';
             r2.appendChild(thTot);
             if (isUpperSecGradesheet) {
               const thResult = document.createElement('th');
@@ -11380,15 +11571,17 @@ ${buildPrintHeaderCss()}
                 tr.appendChild(tdAvg);
               }
 
-              // Gesamtdurchschnitt nur für dieses Halbjahr
+              appendPartGrades(tr, stu, termKeyRaw, result.annual ? termLabel + ' · Jahr (H1 + H2)' : termLabel,
+                result.assessments, result.annual);
               const tdTotal = document.createElement('td'); tdTotal.className='gradesheet-avg gradesheet-summary-column';
               const overallTerm = renderWeightedOverallCell(
                 tdTotal,
-                assessmentsForTerm,
+                result.assessments,
                 course,
                 stu.id,
                 state.settings,
-                termKeyRaw
+                termKeyRaw,
+                result.annual
               );
               if (overallTerm !== null) { let bg = getBackgroundForValue(course, overallTerm); if (isPoorValue(course, overallTerm)) bg = 'var(--grade-bg-critical)'; if (bg) { tdTotal.style.backgroundColor = bg; if (document.body.classList.contains('theme-dark')) tdTotal.style.color='#050505'; } }
               tr.appendChild(tdTotal);
@@ -11429,7 +11622,7 @@ ${buildPrintHeaderCss()}
             const assessmentsNext = (assessmentsAll || []).filter(a => getTermValue(a, null) === nextTermLocal);
 
             section.appendChild(renderTermSection(formatTermLabel(currentTermLocal, course.schemaMode, currentTermLocal) || 'akt.', assessmentsCurr, false, currentTermLocal));
-            if (nextTermLocal && assessmentsNext.length > 0) {
+            if (nextTermLocal && (assessmentsNext.length > 0 || course.partGradeOverrides?.some(item => item.term === nextTermLocal))) {
               section.appendChild(renderTermSection(formatTermLabel(nextTermLocal, course.schemaMode, currentTermLocal) || 'nächst.', assessmentsNext, false, nextTermLocal, studentRows, false));
             }
             section.appendChild(renderTermSection(formatTermLabel(prevTermLocal, course.schemaMode, currentTermLocal) || 'vorj.', assessmentsPrev, true, prevTermLocal));
@@ -11463,17 +11656,17 @@ ${buildPrintHeaderCss()}
             tr1.appendChild(th);
           }
 
-          if (mainGroups.length > 0) {
+          {
             // Berechne Spalten-Anzahl für die Durchschnitts-Box: pro Kategorie 1 oder 2 Spalten
             const hasPrev = !!prevTermLocal;
             const isUpperSecGradesheet = course.schemaMode === DomainModel.SCHEMA_MODES.UPPERSEC;
             const avgColsPerCategory = hasPrev ? 2 : 1;
-            const totalAvgCols = mainGroups.length * avgColsPerCategory + (hasPrev ? 4 : 2) +
+            const totalAvgCols = mainGroups.length * avgColsPerCategory + partHeaders.length + (hasPrev ? 4 : 2) +
               (isUpperSecGradesheet ? (hasPrev ? 2 : 1) : 0);
 
             const thAvgBlock = document.createElement("th");
             thAvgBlock.colSpan = totalAvgCols;
-            thAvgBlock.textContent = "Durchschnittswerte & Tendenz";
+            thAvgBlock.textContent = "Durchschnitte, Teilnoten und Tendenz";
             tr1.appendChild(thAvgBlock);
           }
 
@@ -11535,11 +11728,13 @@ ${buildPrintHeaderCss()}
               tr2.appendChild(thResultPrev);
             }
 
+            appendPartHeaders(tr2, true);
             const thTotalAll = document.createElement('th');
             thTotalAll.classList.add('gradesheet-summary-column', 'gradesheet-summary-year');
             thTotalAll.textContent = isUpperSecGradesheet ? 'Rechenwert (gesamt)' : 'Jahresgesamtnote (H1 + H2)';
             tr2.appendChild(thTotalAll);
           } else {
+            appendPartHeaders(tr2);
             const thTotal = document.createElement("th");
             thTotal.className = 'gradesheet-summary-column';
             const currentTermLabel = formatTermLabel(currentTermLocal, course.schemaMode, currentTermLocal) || 'akt.';
@@ -11653,6 +11848,7 @@ ${buildPrintHeaderCss()}
                 })
               : confirmedAssessments;
 
+            partRefreshers.get(rowElement)?.(confirmedCourse, confirmedMainAssessments);
             // Kategoriedurchschnitte aktualisieren
             for (const g of mainGroups) {
               if (hasPrevCells) {
@@ -11793,6 +11989,8 @@ ${buildPrintHeaderCss()}
                 : null));
               return t === termLabel;
             });
+            const result = termSectionResult(confirmedCourse, termLabel, termAssessments);
+            partRefreshers.get(rowElement)?.(confirmedCourse, result.assessments);
 
             // Gruppiere nach Kategorie
             const catByIdLocal = new Map();
@@ -11821,16 +12019,17 @@ ${buildPrintHeaderCss()}
               else { cell.textContent = formatLegacyFixed(catAvg, 2); cell.classList.remove('text-muted'); let bg = getBackgroundForValue(confirmedCourse, catAvg); if (isPoorValue(confirmedCourse, catAvg)) bg = 'var(--grade-bg-critical)'; if (bg) { cell.style.backgroundColor = bg; if (document.body.classList.contains('theme-dark')) cell.style.color = '#050505'; } else { cell.style.backgroundColor=''; cell.style.color=''; } }
             }
 
-            // Gesamtdurchschnitt für dieses Halbjahr
+            // Halbjahres- oder Jahresergebnis
             const totalCell = avgCells[idx++];
             if (totalCell) {
               const overall = renderWeightedOverallCell(
                 totalCell,
-                termAssessments,
+                result.assessments,
                 confirmedCourse,
                 studentId,
                 state.settings,
-                termLabel
+                termLabel,
+                result.annual
               );
               if (overall !== null) { let bg = getBackgroundForValue(confirmedCourse, overall); if (isPoorValue(confirmedCourse, overall)) bg = 'var(--grade-bg-critical)'; if (bg) { totalCell.style.backgroundColor = bg; if (document.body.classList.contains('theme-dark')) totalCell.style.color = '#050505'; } else { totalCell.style.backgroundColor=''; totalCell.style.color=''; } }
             }
@@ -12420,6 +12619,7 @@ ${buildPrintHeaderCss()}
               }
 
               // Gesamt (gesamt)
+              appendPartGrades(tr, stu, currentTermLocal, 'Jahr (H1 + H2)', mainAssessments, true);
               const tdTotalAll = document.createElement('td');
               tdTotalAll.className = 'gradesheet-avg gradesheet-summary-column gradesheet-summary-year';
               const overallAll = GradingLogic.computeOverallGrade(course, stu.id, state, currentTermLocal);
@@ -12428,6 +12628,7 @@ ${buildPrintHeaderCss()}
               tr.appendChild(tdTotalAll);
 
             } else {
+              appendPartGrades(tr, stu, currentTermLocal, currentCategoryTermLabel, mainAssessments);
               const tdTotal = document.createElement("td");
               tdTotal.className = "gradesheet-avg gradesheet-summary-column"; // Klasse für späteres Finden
               const overall = GradingLogic.computeOverallGrade(course, stu.id, state);
@@ -12479,7 +12680,7 @@ ${buildPrintHeaderCss()}
           const assessmentsNext = (assessmentsAll || []).filter(
             assessment => getTermValue(assessment, null) === nextTermLocal
           );
-          if (nextTermLocal && assessmentsNext.length > 0) {
+          if (nextTermLocal && (assessmentsNext.length > 0 || course.partGradeOverrides?.some(item => item.term === nextTermLocal))) {
             section.appendChild(renderTermSection(
               formatTermLabel(nextTermLocal, course.schemaMode, currentTermLocal) || 'nächst.',
               assessmentsNext,
@@ -12493,7 +12694,7 @@ ${buildPrintHeaderCss()}
           // Wenn includePrevTermGrades aktiv: Archiv-Tabelle für vorheriges Halbjahr unter der Haupttabelle
           if (showPrevTermAverages && prevTermLocal) {
             const assessmentsPrev = (assessmentsAll || []).filter(a => getTermValue(a, null) === prevTermLocal);
-            if (assessmentsPrev.length > 0) {
+            if (assessmentsPrev.length > 0 || course.partGradeOverrides?.some(item => item.term === prevTermLocal)) {
               section.appendChild(renderTermSection(
                 formatTermLabel(prevTermLocal, course.schemaMode, currentTermLocal) || 'vorj.',
                 assessmentsPrev,
@@ -14014,15 +14215,15 @@ ${buildPrintHeaderCss()}
           catText.style.fontSize = "0.85rem";
           catText.style.marginBottom = "0.4rem";
           catText.textContent =
-            "Kategorien strukturieren die Leistungen im Kurs (z. B. „Mündlich“, „Schriftlich“, „Sonstiges“). " +
-            "Kategorien können umbenannt und bei Bedarf deaktiviert werden.";
+            "Jede Kategorie gehört zum allgemeinen Teil (AT) oder zum schriftlichen Teil (ST). In der Oberstufe zählen nur Klausuren und gleichgestellte Leistungen zum ST, auch schriftliche Kurzkontrollen gehören zum AT. " +
+            "Änderungen gelten für alle aktiven Kurse. Zum Löschen muss die Kategorie unbenutzt sein und in allen Vorlagen 0 % haben.";
           catBox.appendChild(catText);
 
           const catTable = document.createElement("table");
           catTable.className = 'settings-category-table';
           const catThead = document.createElement("thead");
           const catTr = document.createElement('tr');
-          ['Name','Aktiv','Unterkategorien'].forEach(t => { const th = document.createElement('th'); th.textContent = t; catTr.appendChild(th); });
+          ['Name','Teil','Aktiv','Unterkategorien','Aktion'].forEach(t => { const th = document.createElement('th'); th.textContent = t; catTr.appendChild(th); });
           catThead.appendChild(catTr);
           catTable.appendChild(catThead);
 
@@ -14085,7 +14286,7 @@ ${buildPrintHeaderCss()}
             const tdSubcat = document.createElement("td");
             const subcatBtn = document.createElement("button");
             subcatBtn.type = "button";
-            subcatBtn.textContent = "Bearbeiten";
+            subcatBtn.textContent = "Unterkategorien";
             subcatBtn.setAttribute('aria-label', 'Unterkategorien von ' + (cat.name || 'Kategorie') + ' bearbeiten');
             subcatBtn.style.fontSize = "0.85rem";
             subcatBtn.addEventListener("click", function() {
@@ -14093,9 +14294,59 @@ ${buildPrintHeaderCss()}
             });
             tdSubcat.appendChild(subcatBtn);
 
+            const tdPart = document.createElement('td');
+            const partSelect = document.createElement('select');
+            partSelect.id = 'settings-category-part-' + categoryIndex;
+            partSelect.setAttribute('aria-label', 'Bewertungsteil für ' + cat.name);
+            for (const part of ['AT', 'ST']) {
+              const option = document.createElement('option');
+              option.value = part;
+              option.textContent = part;
+              partSelect.appendChild(option);
+            }
+            partSelect.value = cat.part;
+            partSelect.disabled = DomainModel.isRequiredWrittenCategory(state, cat.id);
+            if (partSelect.disabled) partSelect.title = 'Die Klausurkategorie gehört immer zum ST.';
+            partSelect.addEventListener('change', async function () {
+              const part = this.value;
+              try {
+                await commitStateChange(function (candidate) {
+                  const category = candidate.settings.categories.find(item => item.id === cat.id);
+                  if (!category || !['AT', 'ST'].includes(part) ||
+                      (part === 'AT' && DomainModel.isRequiredWrittenCategory(candidate, cat.id))) {
+                    throw new Error('Diese Zuordnung ist nicht möglich.');
+                  }
+                  category.part = part;
+                });
+              } catch (error) {
+                this.value = state.settings.categories.find(item => item.id === cat.id)?.part || cat.part;
+                if (!isStateCommitAborted(error)) window.alert('Zuordnung nicht gespeichert. ' + error.message);
+              }
+            });
+            tdPart.appendChild(partSelect);
+
+            const tdDelete = document.createElement('td');
+            const remove = document.createElement('button');
+            remove.id = 'settings-category-delete-' + categoryIndex;
+            remove.type = 'button';
+            remove.textContent = 'Löschen';
+            remove.setAttribute('aria-label', 'Kategorie ' + cat.name + ' löschen');
+            remove.addEventListener('click', async function () {
+              if (!window.confirm('Kategorie „' + cat.name + '“ mit ihren Unterkategorien löschen?')) return;
+              try {
+                await commitStateChange(function (candidate) {
+                  DomainModel.deleteCategory(candidate, cat.id);
+                });
+              } catch (error) {
+                if (!isStateCommitAborted(error)) window.alert('Kategorie nicht gelöscht. ' + error.message);
+              }
+            });
+            tdDelete.appendChild(remove);
             tr.appendChild(tdName);
+            tr.appendChild(tdPart);
             tr.appendChild(tdActive);
             tr.appendChild(tdSubcat);
+            tr.appendChild(tdDelete);
             catTbody.appendChild(tr);
           }
 
@@ -14140,8 +14391,9 @@ ${buildPrintHeaderCss()}
           wtText.style.fontSize = "0.85rem";
           wtText.style.marginBottom = "0.4rem";
           wtText.textContent =
-            "Gewichtungsvorlagen legen fest, mit welchem Anteil die Kategorien in das Rechenmittel eingehen. Die Berliner Profile sind anpassbare Beispiele für die vorhandenen Kategorien; ihre Summe beträgt 100 %. " +
-            "Die genaue schulische Regel, Fachkonferenzbeschlüsse und Sonderfälle müssen vor der Nutzung geprüft werden. Bestehende Kurszuordnungen werden nicht automatisch umgestellt.";
+            "Die Gewichte bestimmen das Verhältnis der Kategorien innerhalb von AT und ST. Bei eigenen Vorlagen ergeben die Summen je Teil dessen Anteil am Gesamtwert. " +
+            "Beispiel: Mündlich 40 % und Sonstiges 10 % ergeben zusammen 50 % AT, innerhalb des AT also 80 % und 20 %. " +
+            "Ohne Vorlage gilt je die Hälfte, im Grundkurs der Qualifikationsphase ein Drittel ST. In Q4 gilt ein Drittel ST mit Klausur, sonst nur AT. Fachkonferenzbeschlüsse beachten.";
           wtBox.appendChild(wtText);
 
           const weightTemplates = state.settings.weightTemplates || [];
@@ -14199,7 +14451,7 @@ ${buildPrintHeaderCss()}
               delBtn.style.padding = "0.2rem 0.6rem";
               delBtn.addEventListener("click", async function () {
                 const ok = window.confirm(
-                  "Diese Gewichtungsvorlage wirklich löschen? Kurse, die diese Vorlage verwenden, fallen dann auf Gleichverteilung zurück."
+                  "Diese Gewichtungsvorlage wirklich löschen? Betroffene Kurse nutzen danach die Standardgewichte für AT und ST mit Gleichverteilung innerhalb jedes Teils."
                 );
                 if (!ok) return;
                 try {
@@ -14238,7 +14490,7 @@ ${buildPrintHeaderCss()}
                 const tr = document.createElement("tr");
 
                 const tdCatName = document.createElement("td");
-                tdCatName.textContent = cat.name || "(Kategorie)";
+                tdCatName.textContent = (cat.name || "(Kategorie)") + ' · ' + cat.part;
                 tr.appendChild(tdCatName);
 
                 const tdWeight = document.createElement("td");
@@ -14900,7 +15152,6 @@ ${buildPrintHeaderCss()}
 
             function buildCourseWorksheet(course, sheetName, generatedAt) {
               const gradingSettings = GradingLogic.getSettingsForCourse(course, state);
-              const gradingState = { ...state, settings: gradingSettings };
               const studentIds = course.archivedAt
                 ? DomainModel.listReferencedStudentIdsForCourse(state, course.id)
                 : new Set((DomainModel.listEnrollmentsForCourse(state, course.id) || []).map(enrollment => enrollment.studentId));
@@ -14944,10 +15195,12 @@ ${buildPrintHeaderCss()}
               }
 
               const assessmentCount = groups.reduce((sum, g) => sum + g.assessments.length, 0);
-              const avgColCount = groups.length + 1 + reportedTerms.length * 2;
+              const partHeaders = ['Ø AT', 'AT', 'Ø ST', 'ST'];
+              const avgColCount = groups.length + partHeaders.length + 1 + reportedTerms.length * 2;
               const columnCount = 1 + assessmentCount + avgColCount;
               const averageColumns = [
                 ...groups.map(() => ({ width: 18 })),
+                ...partHeaders.map(() => ({ width: 12 })),
                 { width: 20 },
                 ...reportedTerms.flatMap(() => [{ width: 34 }, { width: 24 }])
               ];
@@ -15042,6 +15295,9 @@ ${buildPrintHeaderCss()}
                   height: getWrappedExcelRowHeight(averageTitle, 18, 11, 42)
                 }));
               }
+              for (const header of partHeaders) {
+                columnHeaderRow.push(createExcelTextCell(header, averageHeaderStyle));
+              }
               const overallTitle = course.schemaMode === DomainModel.SCHEMA_MODES.UPPERSEC
                 ? 'Rechenwert gesamt' : 'Ø Gesamt';
               columnHeaderRow.push(createExcelTextCell(overallTitle, {
@@ -15092,7 +15348,14 @@ ${buildPrintHeaderCss()}
                     ? createNumericValueCell(course, catAvg)
                     : createValueCell(course, "", null));
                 }
-                const overall = GradingLogic.computeOverallGrade(course, student.id, gradingState);
+                const { AT, ST, overall } = GradingLogic.computePartGrades(
+                  resultScope.assessments, course, student.id, gradingSettings, resultScope.currentTerm
+                );
+                for (const value of [AT.average, AT.value, ST.average, ST.value]) {
+                  studentRow.push(Number.isFinite(value)
+                    ? createNumericValueCell(course, value)
+                    : createValueCell(course, "", null));
+                }
                 studentRow.push(Number.isFinite(overall)
                   ? createNumericValueCell(course, overall)
                   : createValueCell(course, "", null));

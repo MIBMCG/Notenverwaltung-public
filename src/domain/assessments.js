@@ -1,10 +1,14 @@
-import { SCHEMA_MODES, SCORE_STATUS, generateId, findById } from './state.js';
+import { SCHEMA_MODES, SCORE_STATUS, generateId, findById, resolveCategoryPart } from './state.js';
 
-export function createCategory({ id = null, name, active = true, subcategories = [] }) {
+export function createCategory({ id = null, name, active = true, subcategories = [], part }) {
+  if (part !== undefined && part !== 'AT' && part !== 'ST') {
+    throw new Error('Die Kategorie muss AT oder ST zugeordnet sein.');
+  }
   return {
     id: id || generateId("cat"),
     name: name ?? "",
     active: !!active,
+    part: resolveCategoryPart({ name, part }),
     subcategories: Array.isArray(subcategories) ? subcategories : []
   };
 }

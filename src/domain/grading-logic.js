@@ -28,6 +28,7 @@ export function createGradingLogic({ now, diagnostics } = {}) {
       return terms.resolveGradingResultScope(course, state, selectedTerm, now);
     },
     computeCategoryAverage: grading.computeCategoryAverage,
+    computePartGrades: grading.computePartGrades,
     computeWeightedOverallForAssessments: grading.computeWeightedOverallForAssessments,
     computeOverallGrade(course, studentId, state, selectedTerm = null) {
       return grading.computeOverallGrade(course, studentId, state, selectedTerm, now, diagnostics);

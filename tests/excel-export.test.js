@@ -42,6 +42,9 @@ test('R08 – Q4 ohne Klausur: Excel bewahrt den Altwert nur im internen Hinweis
     assert.equal(values[headers.findIndex(label => label?.startsWith('Klausur'))], 'nicht vorgesehen (Altwert: 2)');
     assert.equal(values[headers.indexOf('Ø ' + category.name)], '');
     assert.equal(values[headers.indexOf('Ø Mündlich')], 13);
+    assert.deepEqual(headers.slice(headers.indexOf('Ø AT'), headers.indexOf('Ø AT') + 4), ['Ø AT', 'AT', 'Ø ST', 'ST']);
+    assert.equal(values[headers.indexOf('AT')], 13);
+    assert.equal(values[headers.indexOf('ST')], '');
     assert.equal(values[headers.indexOf('Rechenwert gesamt')], 13);
   }
 });

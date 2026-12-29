@@ -69,8 +69,13 @@ test('H6: every counted student lands in exactly one bucket', () => {
 test('H6: upper-secondary decimal averages cannot fall into a micro-gap', () => {
   const ctx = buildCourseState(modules, { studentCount: 1 });
   ctx.course.schemaMode = modules.DomainModel.SCHEMA_MODES.UPPERSEC;
+  ctx.course.weightTemplateId = 'boundary';
+  ctx.state.settings.weightTemplates.push({ id: 'boundary', items: [
+    { categoryId: ctx.categoryIds.oral, weightPercent: 50.005 },
+    { categoryId: ctx.categoryIds.written, weightPercent: 49.995 }
+  ] });
   const lower = addAssessment(modules, ctx, {
-    categoryId: ctx.categoryIds.written, title: 'Klausur 1', weight: 1.0002
+    categoryId: ctx.categoryIds.oral, title: 'Gespräch', weight: 1
   });
   const upper = addAssessment(modules, ctx, {
     categoryId: ctx.categoryIds.written, title: 'Klausur 2', weight: 1

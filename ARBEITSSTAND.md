@@ -1,5 +1,11 @@
 # Aktueller Arbeitsstand
 
+## 29. Dezember 2026 · Lokale Entwicklung nach 1.8.2
+
+Die [Teilnoten für AT und ST](docs/KURZANLEITUNG.md#at-und-st-prüfen-und-ändern) sind im Zweig `codex/teilnoten-at-st` eingebaut. Die lokale Offline-Datei enthält die Änderungen. Die Versionsanzeige steht bis zur Freigabe weiterhin auf 1.8.2. Es gab keine Veröffentlichung und keine Bearbeitung echter Schülerdaten.
+
+**Vor einer Übernahme** eine verschlüsselte Sicherung der bisherigen Version getrennt aufbewahren. Alte Rechenwerte können sich auch im Archiv durch die Rundung ändern. Festsetzungen bleiben getrennt. Eigene Kategorien nach dem Umstieg prüfen. Der [Prüfplan](docs/superpowers/plans/2026-12-29-teilnoten.md) enthält die Ergebnisse und die nächste Praxisprobe. Für den Rückweg die frühere Anwendung mit der Sicherung von vor dem Wechsel in einem getrennten Browserprofil verwenden. Eine ältere Anwendung kennt die neuen Teilnoten nicht.
+
 ## 1.8.2 · 17. Dezember 2026
 
 Die [Releasehinweise](docs/releases/1.8.2.md) erklären die Gewichtung jeder Leistung, den Wechsel der Stammklasse und den direkten Klassendruck. Bei einer veralteten 7n genügt die [Korrektur in den Stammdaten](docs/KURZANLEITUNG.md#eine-veraltete-stammklasse-korrigieren). Ein weiterer Schuljahreswechsel würde die laufenden Kurse archivieren.

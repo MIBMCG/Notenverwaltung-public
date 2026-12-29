@@ -3,6 +3,7 @@ import { sameExamData } from '../domain/exam-marking.js';
 import { validateRawCorrections } from '../domain/exam-sheet.js';
 import { SCHEMA_MODES, UPPERSEC_COURSE_TYPES, QUALIFICATION_YEARS } from '../domain/state.js';
 import { normalizeAssessmentTerm } from '../domain/assessments.js';
+import { normalizePartGrades } from '../domain/part-grades.js';
 import { getSettingsForCourse } from '../domain/course-settings.js';
 import { parseAssessmentDateValue, resolveAssessmentTermFromDateValue } from '../domain/terms.js';
 import { courseImportScope, courseYearScope } from '../domain/courses.js';
@@ -65,14 +66,50 @@ export function repairLegacyWeightReferences(candidate) {
     }
   }
   const notices = [];
-  if (templateCount) notices.push(templateCount + ' Kurs(e) mit gelöschter Vorlage verwenden Gleichverteilung.');
+  if (templateCount) notices.push(templateCount + ' Kurs(e) mit gelöschter Vorlage verwenden die AT/ST-Standardgewichte und Gleichverteilung innerhalb jedes Teils.');
   if (subcategoryCount) notices.push(subcategoryCount + ' Leistung(en) mit gelöschter Unterkategorie bleiben in der Hauptkategorie.');
   return notices.length ? '\n' + notices.join('\n') : '';
 }
 
 // Compare the source with the migrated copy before a merge can remap IDs.
+function samePartGrades(left = [], right = []) {
+  if (left.length !== right.length) return false;
+  const key = item => JSON.stringify([item.studentId, item.term, item.part, item.value]);
+  const values = new Set(right.map(key));
+  return left.every(item => values.has(key(item)));
+}
+
+function validatePartGrades(course, studentIds) {
+  const check = (entries, schemaMode) => {
+    if (entries !== undefined && (!Array.isArray(entries) ||
+        normalizePartGrades(entries, schemaMode, studentIds).length !== entries.length)) {
+      throw new Error('Ein Kurs enthält ungültige oder doppelte Teilnoten.');
+    }
+  };
+  check(course.partGradeOverrides, course.schemaMode);
+  const archived = course.archiveSnapshot?.partGradeOverrides;
+  check(archived, course.schemaMode);
+  if (archived && !samePartGrades(archived, course.partGradeOverrides)) {
+    throw new Error('Die Teilnoten im Kurs und im Archiv stimmen nicht überein.');
+  }
+  for (const entry of course.archiveHistory || []) {
+    check(entry?.snapshot?.partGradeOverrides, entry?.schemaMode || course.schemaMode);
+  }
+}
+
 // Legacy period defaults are allowed to change independently of corrections.
 export function assertImportPreserved(before, after) {
+  const courses = new Map(after.courses.map(course => [course.id, course]));
+  for (const course of before.courses) {
+    const target = courses.get(course.id);
+    const frozen = course.archiveSnapshot?.partGradeOverrides;
+    if (!samePartGrades(course.partGradeOverrides, target?.partGradeOverrides) ||
+        (frozen && !samePartGrades(frozen, target?.archiveSnapshot?.partGradeOverrides)) ||
+        (course.archiveHistory || []).some((entry, index) =>
+          !samePartGrades(entry.snapshot?.partGradeOverrides, target?.archiveHistory?.[index]?.snapshot?.partGradeOverrides))) {
+      throw new Error('Bei der Übernahme würden sich Teilnoten ändern.');
+    }
+  }
   const migrated = new Map(after.assessments.map(assessment => [assessment.id, assessment]));
   if (migrated.size !== before.assessments.length || migrated.size !== after.assessments.length) {
     throw new Error('Bei der Übernahme würden Leistungen verloren gehen oder hinzukommen.');
@@ -142,7 +179,16 @@ export function validateImportedState(candidate, { localRead = false } = {}) {
   }
   const categoryIds = requireUniqueIds(candidate.settings.categories, 'Kategorien');
   const weightTemplateIds = requireUniqueIds(candidate.settings.weightTemplates, 'Gewichtungsvorlagen');
+  const validateCategoryPart = (category, owner) => {
+    if (category.part === 'AT' && owner.categoryRoles?.upperSecWrittenCategoryId === category.id) {
+      throw new Error('Die Klausurkategorie kann nicht dem AT zugeordnet sein.');
+    }
+    if (category.part !== undefined && category.part !== 'AT' && category.part !== 'ST') {
+      throw new Error('Die Kategorie muss AT oder ST zugeordnet sein.');
+    }
+  };
   for (const category of candidate.settings.categories) {
+    validateCategoryPart(category, candidate.settings);
     if (category.active !== undefined && typeof category.active !== 'boolean') {
       throw new Error('Eine Kategorie besitzt keinen booleschen active-Wert.');
     }
@@ -182,6 +228,7 @@ export function validateImportedState(candidate, { localRead = false } = {}) {
     const snapshotSubcategoryIds = new Set();
     for (const category of snapshot.categories) {
       if (!category || !category.id) throw new Error(prefix + 'Eine Kategorie ohne ID wurde gefunden.');
+      validateCategoryPart(category, snapshot);
       if (snapshotCategoryIds.has(category.id)) throw new Error(prefix + 'Doppelte Kategorie-ID ' + category.id + '.');
       if (typeof category.active !== 'boolean') {
         throw new Error(prefix + 'Eine Kategorie besitzt keinen booleschen active-Wert.');
@@ -214,6 +261,7 @@ export function validateImportedState(candidate, { localRead = false } = {}) {
   }
   const importKeysByScope = new Set();
   for (const course of candidate.courses) {
+    validatePartGrades(course, studentIds);
     if (course.carriedForwardFromCourseId !== undefined && course.carriedForwardFromCourseId !== null) {
       if (typeof course.carriedForwardFromCourseId !== 'string' || !course.carriedForwardFromCourseId.trim()) {
         throw new Error('Ein Vorgaengerkurs enthaelt keine gueltige Kurs-ID.');
@@ -417,7 +465,9 @@ export function validateMergeIdentityPreflight(base, incoming) {
 export function validateRawTermResults(candidate) {
   const studentIds = new Set(((candidate && candidate.students) || []).map(student => student && student.id));
   for (const course of ((candidate && candidate.courses) || [])) {
-    if (!course || course.termResults === undefined) continue;
+    if (!course) continue;
+    validatePartGrades(course, studentIds);
+    if (course.termResults === undefined) continue;
     if (!Array.isArray(course.termResults)) throw new Error('Ein Kurs enthaelt ungueltige Festsetzungen.');
     const seen = new Set();
     for (const result of course.termResults) {
@@ -434,12 +484,16 @@ export function validateRawTermResults(candidate) {
 }
 
 export function validateRawUpperSecContexts(candidate) {
-  function validateCategoryRoles(roles, categories, label) {
+  function validateCategoryRoles(roles, categories, label, courseSpecific = false) {
     if (roles == null) return;
     if (typeof roles !== 'object' || Array.isArray(roles)) {
       throw new Error(label + ': Die Kategorienrollen sind ungueltig.');
     }
     const id = roles.upperSecWrittenCategoryId;
+    if (!courseSpecific && id && Array.isArray(categories) &&
+        categories.some(category => category?.id === id && category.part === 'AT')) {
+      throw new Error(label + ': Die Klausurkategorie kann nicht dem AT zugeordnet sein.');
+    }
     if (id != null && (typeof id !== 'string' || !Array.isArray(categories) || !categories.some(category => category?.id === id))) {
       throw new Error(label + ': Die Kategorienrolle verweist auf eine unbekannte Klausurkategorie.');
     }
@@ -490,7 +544,7 @@ export function validateRawUpperSecContexts(candidate) {
   };
   for (const course of ((candidate && candidate.courses) || [])) {
     if (!course || typeof course !== 'object') continue;
-    if (!course.archivedAt) validateCategoryRoles(course.categoryRoles, candidate?.settings?.categories, 'Kurs');
+    if (!course.archivedAt) validateCategoryRoles(course.categoryRoles, candidate?.settings?.categories, 'Kurs', true);
     validateContextAndEnrollments(course, course.schemaMode, '', false);
     const snapshots = [];
     if (course.archivedAt && course.archiveSnapshot && typeof course.archiveSnapshot === 'object') {

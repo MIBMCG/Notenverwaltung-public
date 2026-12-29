@@ -15,6 +15,7 @@ const CSV_RULE_NAMES = new Set(['parseCsvTransferContextFields', 'validateCsvCou
 function installCsvArtifactDependencies(modules, htmlLines) {
   const importValidationSource = [
     ...['effectiveCourseYear', 'courseYearScope', 'courseImportScope'].map(name => extractFunction(htmlLines, name)),
+    ...['validPartValue', 'normalizePartGrades', 'samePartGrades', 'validatePartGrades'].map(name => extractFunction(htmlLines, name)),
     extractFunction(htmlLines, 'validateRawCorrections'),
     extractFunction(htmlLines, 'validateImportedState'),
     'globalThis.__artifact_import_validation_exports = { validateImportedState };'
@@ -33,7 +34,7 @@ function installCsvArtifactDependencies(modules, htmlLines) {
   vm.runInContext(formatSource, modules.sandbox, { filename: 'csv-format-from-artifact.js' });
   Object.assign(modules.sandbox, modules.sandbox.__csv_format_exports);
 
-  const constantNames = ['SCHEMA_MODES', 'UPPERSEC_COURSE_TYPES', 'QUALIFICATION_YEARS'];
+  const constantNames = ['RECOMMENDED_WEIGHT_TEMPLATE_IDS', 'SCHEMA_MODES', 'UPPERSEC_COURSE_TYPES', 'QUALIFICATION_YEARS'];
   const constants = constantNames.map(name => {
     const marker = `  var ${name} = {`;
     const start = htmlLines.indexOf(marker);
@@ -51,6 +52,9 @@ function installCsvArtifactDependencies(modules, htmlLines) {
     ...['yearOffset','createUpperSecPeriods','completeUpperSecPeriods'].map(name=>extractFunction(htmlLines,name)),
     extractFunction(htmlLines, 'resolveSchoolYearBoundaries'),
     extractFunction(htmlLines, 'resolveAssessmentTermFromDateValue'),
+    htmlLines.slice(htmlLines.indexOf('  var writtenCategoryAliases = ['), htmlLines.findIndex(line => /^  function isKnownWrittenCategory/.test(line))).join('\n'),
+    ...['normalizeCategoryName', 'isKnownWrittenCategory', 'resolveCategoryPart', 'resolveUpperSecWrittenCategoryId']
+      .map(name => extractFunction(htmlLines, name)),
     extractFunction(htmlLines, 'createInitialAssessmentsForCourse'),
     extractFunction(htmlLines, 'completeCreatedStudent'),
     extractFunction(htmlLines, 'createCsvImportOrchestrator'),

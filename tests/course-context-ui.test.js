@@ -504,10 +504,13 @@ test('M31: the course-context presentation separates recommendation, active weig
   const deviating = helpers.describeUpperSecRecommendation(course, '2026-H1', state.settings);
   assert.equal(deviating.recommendationLabel, 'Empfehlung: 1 Klausur, Klausurteil 1/3');
   assert.equal(deviating.activeWeightingLabel, 'Aktive Gewichtung: Unbekannte oder entfernte Vorlage');
-  assert.equal(deviating.deviationLabel, 'Abweichung: Pädagogische Entscheidung');
+  assert.equal(deviating.deviationLabel, 'Keine Abweichung von der Empfehlung');
+  course.weightTemplateId = DomainModel.RECOMMENDED_WEIGHT_TEMPLATE_IDS.SEKII_TWO_EXAMS;
+  const half = helpers.describeUpperSecRecommendation(course, '2026-H1', state.settings);
+  assert.equal(half.deviationLabel, 'Abweichung: Pädagogische Entscheidung');
 });
 
-test('M31 final re-review: equal-distribution fallback remains a visible recommendation deviation', () => {
+test('M31 final re-review: without a template the GK still weights exams by one third', () => {
   const { modules, helpers, loadError } = loadCourseContextUiHelpers();
   assert.ok(helpers, loadError && loadError.message);
   const { state, course } = buildState(modules.DomainModel);
@@ -516,8 +519,8 @@ test('M31 final re-review: equal-distribution fallback remains a visible recomme
   const presentation = helpers.describeUpperSecRecommendation(course, '2026-H1', state.settings);
 
   assert.match(presentation.activeWeightingLabel, /Gleichverteilung/);
-  assert.equal(presentation.isWeightingDeviation, true);
-  assert.match(presentation.deviationLabel, /^Abweichung:/);
+  assert.equal(presentation.isWeightingDeviation, false);
+  assert.match(presentation.deviationLabel, /Keine Abweichung/);
 });
 
 test('M31: Sek-I courses expose no upper-secondary context controls', () => {
@@ -786,7 +789,7 @@ test('M31 final review: create and edit presentations use canonical H2 for a Q3/
     assert.equal(presentation.recommendedWeightTemplateId,
       modules.DomainModel.RECOMMENDED_WEIGHT_TEMPLATE_IDS.SEKII_ONE_EXAM, label);
     assert.match(presentation.recommendationLabel, /1 Klausur.*1\/3/, label);
-    assert.equal(presentation.isWeightingDeviation, true, label);
+    assert.equal(presentation.isWeightingDeviation, false, label);
     assert.ok(editor.qualificationPhaseText, `${label}: sichtbare Q-Phase fehlt`);
     assert.equal(editor.qualificationPhaseText.textContent, 'Kurshalbjahr: Q4', label);
   }
