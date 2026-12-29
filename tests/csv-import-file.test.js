@@ -121,7 +121,7 @@ test('R04 – bestehendes Q4-Kennzeichen ändert die Wertung erst nach Bestätig
   score(categoryIds.oral, '14');
   const writtenId = score(categoryIds.written, '2');
   const grade = data => modules.GradingLogic.computeOverallGrade(data.courses[0], student.id, data, term);
-  assert.equal(grade(state), 8);
+  assert.equal(grade(state), 10);
   const h = await harness(state);
   const file = flag => ({ name: 'q4.csv', text: [
     'KursID;Kurs;Fach;Klasse;SchuelerID;Nachname;Vorname;Geburtstag;Schema;Kursart;Qualifikationsabschnitt;3. Pruefungsfach schriftlich;Stammklasse;CSV-Schutz',
@@ -137,7 +137,7 @@ test('R04 – bestehendes Q4-Kennzeichen ändert die Wertung erst nach Bestätig
   await h.button('Abbrechen').dispatch('click');
   assert.equal(JSON.stringify(await h.state()), h.snapshot);
   const afterCancel = grade(await h.state());
-  assert.equal(afterCancel, 8);
+  assert.equal(afterCancel, 10);
   await h.select(file('Nein'));
   await h.button('Änderungen übernehmen').dispatch('click');
   assert.equal(h.saves(), 1);
@@ -155,7 +155,7 @@ test('R04 – bestehendes Q4-Kennzeichen ändert die Wertung erst nach Bestätig
   await reverse.select(file('Ja'));
   assert.equal(reverse.saves(), 0);
   await reverse.button('Änderungen übernehmen').dispatch('click');
-  assert.equal(grade(await reverse.state()), 8);
+  assert.equal(grade(await reverse.state()), 10);
 });
 
 test('B1: a transferred CSV and the original roster update the same people in another installation', async () => {

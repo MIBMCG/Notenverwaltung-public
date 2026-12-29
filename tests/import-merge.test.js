@@ -45,6 +45,88 @@ test('merge preserves both computed grades for colliding template names or IDs, 
   }
 });
 
+test('merge preserves the Berlin AT/ST rule even when the profile needs a different ID', () => {
+  const modules = loadModules();
+  const merge = loadImportMerge(modules);
+  const { DomainModel, GradingLogic } = modules;
+  const source = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
+  const { course, categoryIds, students, state } = source;
+  course.upperSecContext = { courseType: 'basic', qualificationYear: 'q1-q2' };
+  course.weightTemplateId = DomainModel.RECOMMENDED_WEIGHT_TEMPLATE_IDS.SEKII_ONE_EXAM;
+  const term = '2026-H1';
+  for (const [categoryId, value] of [[categoryIds.oral, '14'], [categoryIds.written, '2']]) {
+    setScore(modules, addAssessment(modules, source, { categoryId, term }), students[0].id, value);
+  }
+  const local = structuredClone(state);
+  local.courses = [];
+  local.assessments = [];
+  const template = local.settings.weightTemplates.find(item => item.id === course.weightTemplateId);
+  template.items.forEach((item, index) => { item.weightPercent = [40, 50, 10][index]; });
+  const grade = (data, current) => GradingLogic.computeWeightedOverallForAssessments(
+    data.assessments, current, students[0].id, data.settings, term
+  );
+  assert.equal(grade(state, course), 10);
+  const unchanged = merge(local, state);
+  assert.equal(unchanged.summary.calculationChanges.length, 0);
+  assert.equal(grade(unchanged.state, unchanged.state.courses[0]), 10);
+
+  for (const data of [local, state]) {
+    data.settings.categories.find(item => item.id === categoryIds.other).part = 'ST';
+  }
+  const imported = merge(local, state);
+  const target = imported.state.courses[0];
+  assert.equal(grade(state, course), 10);
+  assert.notEqual(target.weightTemplateId, course.weightTemplateId);
+  assert.equal(grade(imported.state, target), 10);
+  assert.equal(imported.summary.calculationChanges.length, 0);
+  const reopened = DomainModel.ensureStateShape(structuredClone(imported.state));
+  assert.equal(grade(reopened, reopened.courses[0]), 10);
+  assert.equal(merge(imported.state, state).summary.calculationChanges.length, 0);
+});
+
+function checkBasicCourseMerge(onlyPartGrade) {
+  const modules = loadModules();
+  const merge = loadImportMerge(modules);
+  const { DomainModel, GradingLogic } = modules;
+  const term = '2026-H1';
+  const source = buildCourseState(modules, { schemaMode: 'uppersec', studentCount: 1 });
+  const { course, categoryIds, students, state } = source;
+  const studentId = students[0].id;
+  course.upperSecContext = { courseType: 'basic', qualificationYear: 'q1-q2' };
+  course.weightTemplateId = DomainModel.RECOMMENDED_WEIGHT_TEMPLATE_IDS.SEKII_TWO_EXAMS;
+  if (!onlyPartGrade) {
+    state.settings.categories.find(item => item.id === categoryIds.other).active = false;
+    const template = state.settings.weightTemplates.find(item => item.id === course.weightTemplateId);
+    template.items.forEach((item, index) => { item.weightPercent = [50, 50, 0][index]; });
+  }
+  for (const [categoryId, value] of [[categoryIds.oral, '14'], [categoryIds.written, '2']]) {
+    setScore(modules, addAssessment(modules, source, { categoryId, term }), studentId, value);
+  }
+  const local = structuredClone(state);
+  local.courses[0].weightTemplateId = null;
+  if (onlyPartGrade) DomainModel.setPartGrade(state, course.id, studentId, term, 'ST', 5);
+  else local.assessments = [];
+  const grade = data => GradingLogic.computeWeightedOverallForAssessments(
+    data.assessments, data.courses[0], studentId, data.settings, term
+  );
+  assert.equal(grade(state), onlyPartGrade ? 9.5 : 8);
+  assert.equal(grade(local), onlyPartGrade ? 10 : null);
+  const imported = merge(local, state);
+  assert.equal(grade(imported.state), onlyPartGrade ? 11 : 10);
+  const changes = imported.summary.calculationChanges;
+  assert.equal(changes.length, onlyPartGrade ? 5 : 2);
+  for (const [part, to] of [['AT', 200 / 3], ['ST', 100 / 3]]) {
+    const change = changes.find(item => item.label === part);
+    assert.equal(change.kind, 'weight');
+    assert.equal(change.from, 50);
+    assert.ok(Math.abs(change.to - to) < 1e-10);
+  }
+  assert.equal(merge(imported.state, state).summary.calculationChanges.length, 0);
+}
+
+test('merge previews the Q1 basic course split without a local template', () => checkBasicCourseMerge(false));
+test('merge previews the Q1 basic course split when only a manual part grade is new', () => checkBasicCourseMerge(true));
+
 test('merge compares all template entries even if a legacy template repeats one category', () => {
   const modules = loadModules();
   const local = buildCourseState(modules), incoming = buildCourseState(modules);
@@ -186,7 +268,7 @@ test('C1: imported active Q4 courses keep their written role when category IDs a
   incoming.course.upperSecContext = { courseType: 'basic', qualificationYear: 'q3-q4' };
   const source = incoming.state.settings.categories.find(category => category.id === incoming.categoryIds.written);
   source.name = 'Schriftliche Fachprüfung';
-  base.settings.categories.push({ id: 'local-exam', name: source.name, active: true, subcategories: [] });
+  base.settings.categories.push({ id: 'local-exam', name: source.name, active: true, part: 'ST', subcategories: [] });
   for (const [categoryId, score] of [[source.id, '15'], [incoming.categoryIds.oral, '8']]) {
     const assessment = addAssessment(modules, incoming, { categoryId, term: '2025-H2' });
     setScore(modules, assessment, incoming.students[0].id, score);

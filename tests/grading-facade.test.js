@@ -76,10 +76,11 @@ test('D4 / R08: facade adds boundary and Q4 helpers without changing the histori
   const { createGradingLogic, legacy, modern } = loadPair();
   assert.deepEqual(
     Object.keys(modern).filter(name => !['resolveSchoolYearBoundaries', 'completeUpperSecPeriods',
-      'previewPeriodChanges', 'isAssessmentNotScheduledForStudent'].includes(name)),
+      'previewPeriodChanges', 'isAssessmentNotScheduledForStudent', 'computePartGrades'].includes(name)),
     Object.keys(legacy)
   );
-  assert.equal(Object.keys(modern).length, 24);
+  assert.equal(Object.keys(modern).length, 25);
+  assert.equal(typeof modern.computePartGrades, 'function');
   assert.equal(typeof modern.isAssessmentNotScheduledForStudent, 'function');
   assert.equal(modern.isAssessmentNotScheduledForStudent.length, 4);
   assert.equal(typeof modern.completeUpperSecPeriods, 'function');

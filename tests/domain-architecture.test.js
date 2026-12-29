@@ -13,7 +13,8 @@ const allowed = {
   'exam-transfer.js': ['state.js', 'courses.js', 'course-settings.js', 'grading.js', 'exam-marking.js', 'exam-sheet.js'],
   'state.js': [],
   'initial-state.js': ['state.js'],
-  'initial-assessments.js': [],
+  'initial-assessments.js': ['state.js', 'courses.js'],
+  'part-grades.js': ['state.js', 'assessments.js'],
   'course-settings.js': [],
   'course-symbols.js': [],
   'course-colors.js': [],
@@ -23,8 +24,8 @@ const allowed = {
   'grading.js': ['state.js', 'courses.js', 'terms.js', '../formatting/numbers.js'],
   'grading-logic.js': ['course-settings.js', 'terms.js', 'grading.js'],
   'students.js': ['state.js', 'courses.js'],
-  'migrations.js': ['state.js', 'assessments.js', 'courses.js', 'course-symbols.js', 'course-colors.js', 'terms.js', 'grading.js', 'assessment-column-order.js'],
-  'domain-model.js': ['state.js', 'assessments.js', 'courses.js', 'students.js', 'migrations.js']
+  'migrations.js': ['state.js', 'assessments.js', 'courses.js', 'course-symbols.js', 'course-colors.js', 'terms.js', 'grading.js', 'assessment-column-order.js', 'part-grades.js'],
+  'domain-model.js': ['state.js', 'assessments.js', 'courses.js', 'students.js', 'migrations.js', 'part-grades.js']
 };
 
 function localImports(source, fileName = 'state.js') {

@@ -2,8 +2,9 @@ import { repairColumnOrder } from './assessment-column-order.js';
 import {
   SCHEMA_MODES, SCORE_STATUS, STANDARD_GRADE_LABELS,
   createDefaultGradeMapping, createDefaultCategories, createDefaultWeightTemplates,
-  createDefaultSettings, createEmptyState, generateId, normalizeSchoolProfile
+  createDefaultSettings, createEmptyState, generateId, normalizeSchoolProfile, resolveCategoryPart
 } from './state.js';
+import { normalizePartGrades } from './part-grades.js';
 import { isCanonicalTerm, normalizeAssessmentTerm } from './assessments.js';
 import { normalizeCourseSymbol } from './course-symbols.js';
 import { normalizeCourseCardHue } from './course-colors.js';
@@ -164,10 +165,14 @@ function repairCategoryScope(categories) {
   };
 }
 
-function repairSnapshot(snapshot, students) {
+function repairSnapshot(snapshot, students, schemaMode) {
   if (!isRecord(snapshot)) return null;
   const categoryScope = repairCategoryScope(snapshot.categories);
   snapshot.categories = categoryScope.categories;
+  const writtenId = resolveUpperSecWrittenCategoryId(snapshot);
+  for (const category of snapshot.categories) category.part = resolveCategoryPart(category, writtenId);
+  snapshot.partGradeOverrides = normalizePartGrades(snapshot.partGradeOverrides, schemaMode, students.ids)
+    .filter(item => isUnambiguousReference(item.studentId, students));
   if (isRecord(snapshot.weightTemplate)) {
     snapshot.weightTemplate.items = (Array.isArray(snapshot.weightTemplate.items)
       ? snapshot.weightTemplate.items : []).filter(item =>
@@ -193,6 +198,10 @@ function repairStateReferences(state) {
 
   const globalCategories = repairCategoryScope(state.settings.categories);
   state.settings.categories = globalCategories.categories;
+  const writtenId = resolveUpperSecWrittenCategoryId(state.settings);
+  for (const category of state.settings.categories) {
+    category.part = resolveCategoryPart(category, writtenId);
+  }
   const templates = collectUniqueById(state.settings.weightTemplates);
   state.settings.weightTemplates = templates.items;
   for (const template of state.settings.weightTemplates) {
@@ -226,10 +235,15 @@ function repairStateReferences(state) {
       result && isUnambiguousReference(result.studentId, students)
     );
 
-    const repairedSnapshot = repairSnapshot(course.archiveSnapshot, students);
+    course.partGradeOverrides = normalizePartGrades(course.partGradeOverrides, course.schemaMode, students.ids)
+      .filter(item => isUnambiguousReference(item.studentId, students));
+    if (course.archivedAt && course.archiveSnapshot && course.archiveSnapshot.partGradeOverrides === undefined) {
+      course.archiveSnapshot.partGradeOverrides = course.partGradeOverrides.map(item => ({ ...item }));
+    }
+    const repairedSnapshot = repairSnapshot(course.archiveSnapshot, students, course.schemaMode);
     if (repairedSnapshot) archivedCategoryScopes.set(course.id, repairedSnapshot.categoryScope);
     for (const historyEntry of Array.isArray(course.archiveHistory) ? course.archiveHistory : []) {
-      if (historyEntry) repairSnapshot(historyEntry.snapshot, students);
+      if (historyEntry) repairSnapshot(historyEntry.snapshot, students, historyEntry.schemaMode || course.schemaMode);
     }
 
     if (course.archivedAt) {

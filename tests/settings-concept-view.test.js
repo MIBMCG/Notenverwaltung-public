@@ -529,3 +529,31 @@ test('Sek-II-Standard zeigt nur betroffene Leistungen, schützt Festsetzungen un
   await save();
   assert.equal(previews.length, count);
 });
+
+test('Teilzuordnung und geschütztes Löschen bleiben nach dem Speichern sichtbar', async () => {
+  const app = await settingsApp();
+  await areaTab(app, 'grading').dispatch('click');
+  const field = (kind, index) => findByAttribute(app.root, 'id', 'settings-category-' + kind + '-' + index);
+  const alerts = [];
+  app.sandbox.window.alert = message => alerts.push(message);
+  app.sandbox.window.confirm = () => true;
+  assert.deepEqual([0, 1, 2].map(i => field('part', i)?.value), ['AT', 'ST', 'AT']);
+  assert.ok(field('part', 1).disabled);
+  await field('delete', 2).dispatch('click');
+  assert.match(alerts.pop(), /Gewicht|Vorlage/i);
+  assert.ok(field('part', 2));
+  await findByText(app.root, 'Kategorie hinzufügen').dispatch('click');
+  assert.equal(field('part', 3).value, 'AT');
+  const select = field('part', 3);
+  select.value = 'ST';
+  await select.dispatch('change');
+  assert.notEqual(field('part', 3), select);
+  assert.equal(field('part', 3).value, 'ST');
+  app.sandbox.window.confirm = () => false;
+  await field('delete', 3).dispatch('click');
+  assert.ok(field('part', 3));
+  app.sandbox.window.confirm = () => true;
+  await field('delete', 3).dispatch('click');
+  assert.ok(!field('part', 3));
+  assert.deepEqual(alerts, []);
+});

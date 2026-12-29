@@ -34,6 +34,12 @@ async function fixture() {
   return { app, input, lock, studentId };
 }
 
+async function navigateFromGradesheet(app, label) {
+  await findByText(app.root.querySelector('.nav-main'), label).dispatch('click');
+  // Navigation finishes all score and part-grade editors asynchronously.
+  await new Promise(resolve => setImmediate(resolve));
+}
+
 function lockedNotice(app) {
   return app.root._find(item => item.className === 'lock-card__message')?.textContent || '';
 }
@@ -284,7 +290,7 @@ test('beforeunload warns for an unsettled write even after the editor is clean',
 
 test('locking a changed student form reports discarded input without creating a student', async () => {
   const f = await fixture();
-  await findByText(f.app.root.querySelector('.nav-main'), 'Stammdaten').dispatch('click');
+  await navigateFromGradesheet(f.app, 'Stammdaten');
   await findByText(f.app.root, 'Schüler anlegen').dispatch('click');
   findByAttribute(f.app.root, 'id', 'students-create-last-name').value = 'Testentwurf';
   findByAttribute(f.app.root, 'id', 'students-create-first-name').value = 'Unbestätigt';
@@ -321,7 +327,7 @@ test('a grade committed during lock does not suppress the notice for a separate 
 for (const [area, id] of [['periods', 'settings-seckI-h1-name'], ['school', 'settings-school-name']]) {
   test('locking warns about an unconfirmed setting after changing tabs: ' + area, async () => {
     const f = await fixture();
-    await findByText(f.app.root, 'Einstellungen').dispatch('click');
+    await navigateFromGradesheet(f.app, 'Einstellungen');
     await findByAttribute(f.app.root, 'data-settings-area', area).dispatch('click');
     const input = f.app.document.getElementById(id);
     input.value = 'Versuchsentwurf';
@@ -393,7 +399,7 @@ test('manual flush retains window A ownership until B can load the new saved val
 
 test('an old password dialog cannot rotate credentials after manual lock', async () => {
   const f = await fixture();
-  await findByText(f.app.root, 'Einstellungen').dispatch('click');
+  await navigateFromGradesheet(f.app, 'Einstellungen');
   await findByAttribute(f.app.root, 'data-settings-area', 'security').dispatch('click');
   const recoveryFlow = require('./harness/recovery-flow');
   let changes = 0;

@@ -1,10 +1,10 @@
-# Notenverwaltung 1.8.2 – Kurzanleitung
+# Notenverwaltung 1.8.3 – Kurzanleitung
 
 Diese Anleitung beschreibt den vorgesehenen Alltag mit der lokalen
 `Notenverwaltung.html`. Die Anwendung benötigt keine Installation und keinen
 Internetanschluss.
 
-Version 1.8.2 vom 17.12.2026 richtet sich vor allem an Desktop-PCs und Laptops.
+Version 1.8.3 vom 29.12.2026 richtet sich vor allem an Desktop-PCs und Laptops.
 Die Nachrüstung eines Codes und eine Wiederherstellung wurden vom Nutzer
 erfolgreich ausprobiert; Browser, Betriebssystem und Wiederherstellungsvariante
 sind dabei nicht benannt. Eine vollständige Browser- oder Geräteabnahme liegt
@@ -296,6 +296,23 @@ Beim regulären Wechsel schlägt der Assistent für Klassen der Jahrgänge 5 bis
 ## Jahresnote in Sek I drucken
 
 Öffne unter **Stammdaten** die **Details** einer Person oder **Berichte für angezeigte Personen**. Wähle im zweiten Halbjahr **H2** für die Jahresgesamtnote. Bei einem aktiven Kurs reicht dafür schon eine Note aus H1 desselben Schuljahrs. Mit **Alle Halbjahre** siehst du im Ausdruck auch die freigegebenen Einzelnoten aus H1.
+
+## AT und ST prüfen und ändern
+
+Neben **Ø AT** und **Ø ST** zeigt die Notentabelle die ganze Teilnote und ihren Anteil am Gesamtwert. **Auto** rundet den genauen Durchschnitt ab 0,5 auf. Wähle im Feld **AT** oder **ST** eine andere ganze Zahl, um die Teilnote für diese Person im Kurs festzulegen. Die Kennzeichnung **manuell** bleibt auch nach neuen Einzelnoten bestehen. Mit **Auto** verwendest du wieder den aktuellen Vorschlag.
+
+Beispiel für einen Grundkurs mit einer Klausur
+
+| Ø AT | AT | Ø ST | ST | Rechenwert |
+| ---: | ---: | ---: | ---: | ---: |
+| 10,50 | 11 | 8,00 | 8 | 10,00 |
+| 10,50 | 10 manuell | 8,00 | 8 | 9,33 |
+
+Den Rechenwert bilden nur die ganzen Teilnoten. Bei ausgeblendeten Leistungen zeigt der Ausdruck den Gesamtwert ohne zusätzliche Teilnoten, damit keine verborgenen Einzelnoten erkennbar werden. **Festgesetzt** bleibt deine gesonderte Entscheidung. In Sek I bezieht sich die Änderung im zweiten Halbjahr auf die Jahresnote aus allen Einzelbewertungen von H1 und H2. Die eigene H1-Teilnote bleibt unabhängig davon.
+
+Unter **Einstellungen → Bewertung** legst du für jede Kategorie **AT** oder **ST** fest. Prüfe eigene Kategorien nach dem Umstieg. **Sonstiges** ist zunächst dem AT zugeordnet. In der Oberstufe gehören auch schriftliche Kurzkontrollen in den AT. Wenn du sie in der Sek I dem ST zurechnest, verwende dafür eine eigene Kategorie. Die Zuordnung gilt kursübergreifend.
+
+Mit **Löschen** entfernst du unbenutzte Kategorien. Ordne vorhandene Leistungen zuerst um und stelle den Anteil der Kategorie in allen Vorlagen auf 0 %. Benötigte Klausur- und Archivverweise bleiben geschützt. Beim Löschen entfallen auch die Unterkategorien.
 
 ## Notentabelle und Klausurkorrektur
 

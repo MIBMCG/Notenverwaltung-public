@@ -41,8 +41,8 @@ test('Wave 3.1 course context and factory shapes preserve legacy behavior', () =
   const mod = loadCourses(19);
   assert.deepEqual(Object.keys(mod).sort(), [
     'addCourseToState', 'archiveCourse', 'courseImportScope', 'courseYearScope', 'createArchiveSnapshot', 'createCourse',
-    'createEnrollment', 'createSuccessorCourseCandidate', 'effectiveCourseYear', 'enrollStudentInCourse', 'findCourseById',
-    'findEnrollment', 'listActiveCourses', 'listArchivedCourses', 'listEnrollmentsForCourse',
+    'createEnrollment', 'createSuccessorCourseCandidate', 'deleteCategory', 'effectiveCourseYear', 'enrollStudentInCourse', 'findCourseById',
+    'findEnrollment', 'isRequiredWrittenCategory', 'listActiveCourses', 'listArchivedCourses', 'listEnrollmentsForCourse',
     'listReferencedStudentIdsForCourse', 'listStudentReportCourses',
     'normalizeArchiveHistory', 'normalizeArchiveNote', 'normalizeArchiveRetentionUntil',
     'normalizeUpperSecContext', 'planCourseSuccessor', 'removeCourseFromState',
@@ -65,7 +65,9 @@ test('Wave 3.1 course context and factory shapes preserve legacy behavior', () =
     { id: 'lk', name: 'LK', schemaMode: legacy.SCHEMA_MODES.UPPERSEC, upperSecContext: { courseType: 'advanced', qualificationYear: 'q1-q2' } },
     { id: 'gk', name: 'GK', schemaMode: legacy.SCHEMA_MODES.UPPERSEC, upperSecContext: { courseType: 'basic', qualificationYear: 'q3-q4' } }
   ];
-  for (const input of inputs) assert.deepEqual(serializable(mod.createCourse(input)), serializable(legacy.createCourse(input)));
+  for (const input of inputs) {
+    assert.deepEqual(serializable(mod.createCourse(input)), { ...serializable(legacy.createCourse(input)), partGradeOverrides: [] });
+  }
   const sourceTermResults = [{ studentId: 's1', term: '2026-H1', points: 12 }];
   const legacyCopied = legacy.createCourse({ id: 'copy-legacy', name: 'Kopie', termResults: sourceTermResults });
   const modernCopied = mod.createCourse({ id: 'copy-modern', name: 'Kopie', termResults: sourceTermResults });
@@ -187,6 +189,8 @@ test('Wave 3.1 archive category resolution and frozen snapshots preserve legacy 
     return now();
   });
   const legacySnapshot = legacy.createArchiveSnapshot(serializable(state), serializable(course));
+  legacySnapshot.partGradeOverrides = [];
+  for (const category of legacySnapshot.categories) category.part = category.id === 'written' ? 'ST' : 'AT';
   assert.deepEqual(serializable(snapshot), serializable(legacySnapshot));
   assert.equal(nowCalls, 1);
   assert.equal(snapshot.createdAt, '2026-09-04T08:09:10.000Z');
@@ -205,6 +209,7 @@ test('Wave 3.1 archive and restore mutations preserve metadata, history, and clo
   const legacy = loadModules({ seed: 31, dateImpl: fixedDate }).DomainModel;
   const mod = loadCourses(31);
   const state = legacy.createEmptyState();
+  for (const category of state.settings.categories) category.part = category.name === 'Schriftlich' ? 'ST' : 'AT';
   const course = legacy.createCourse({
     id: 'archive-course',
     name: 'Archivkurs',
@@ -231,6 +236,7 @@ test('Wave 3.1 archive and restore mutations preserve metadata, history, and clo
     nowCalls += 1;
     return now();
   }), legacy.archiveCourse(state, course.id, 'school-year', metadata));
+  course.archiveSnapshot.partGradeOverrides = [];
   assert.equal(nowCalls, 2);
   assert.deepEqual(serializable(direct), serializable(state));
   assert.equal(direct.courses[0].schoolYearStartYear, 2025);
@@ -392,6 +398,7 @@ test('Wave 3.1 successor candidates, course insertion, and removal preserve lega
   const plan = { ...legacy.planCourseSuccessor(oldCourse, 2027), targetWeightTemplateId: 'new-weight' };
   const successor = mod.createSuccessorCourseCandidate(serializable(oldCourse), 2027, serializable(plan));
   const legacySuccessor = legacy.createSuccessorCourseCandidate(serializable(oldCourse), 2027, serializable(plan));
+  legacySuccessor.partGradeOverrides = [];
   assert.deepEqual(serializable(successor), serializable(legacySuccessor));
   assert.equal(successor.carriedForwardFromCourseId, 'source-course');
   assert.equal(successor.schoolYearStartYear, 2027);

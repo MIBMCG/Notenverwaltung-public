@@ -156,6 +156,20 @@ async function mixedBoundaryStatisticsFixture() {
   addAssessment(probe, state, gradeCourse, {
     id: 'mixed-grade-assessment', title: 'Notengrenzen', scores: gradeScores
   });
+  // Whole AT/ST marks at 70/30 produce 1, 1.7, 2, 2.7, 3, 3.7, 4 and 4.3.
+  gradeCourse.weightTemplateId = 'mixed-boundaries';
+  const writtenId = state.settings.categoryRoles.upperSecWrittenCategoryId;
+  state.settings.weightTemplates.push({ id: gradeCourse.weightTemplateId, items: [
+    { categoryId: state.settings.categories[0].id, weightPercent: 70 },
+    { categoryId: writtenId, weightPercent: 30 }
+  ] });
+  const written = addAssessment(probe, state, gradeCourse, {
+    id: 'mixed-grade-written', title: 'Klassenarbeit',
+    scores: Object.fromEntries(['1', '1', '2', '2', '3', '3', '4', '5'].map(
+      (raw, index) => [`mixed-grade-${index}`, raw]
+    ))
+  });
+  written.categoryId = writtenId;
   addAssessment(probe, state, upperCourse, {
     id: 'mixed-upper-assessment', title: 'Punktegrenzen', scores: upperScores
   });
@@ -246,7 +260,7 @@ test('Kursübersicht trennt gemischte Schemata, zählt nur Berechenbares und sch
   assert.ok(upperRow);
   assert.equal(courseRow(app.root, archivedCourse.id), null);
   assert.deepEqual(gradeRow.children.map(cell => cell.textContent), [
-    'Biologie 10a', '10a', 'Noten (1–6)', '2', '3.15', '3.15', 'Details ansehen'
+    'Biologie 10a', '10a', 'Noten (1–6)', '2', '3.00', '3.00', 'Details ansehen'
   ]);
   assert.deepEqual(upperRow.children.map(cell => cell.textContent), [
     'Physik Q1', 'Q1', 'Punkte (0–15)', '4', '5.25', '4.50', 'Details ansehen'
@@ -401,7 +415,8 @@ test('Kritische Bewertungen behalten Schwellen, Reihenfolge und fehlende Werte o
   const criticalPanel = statsPanel(app.root, 'critical');
   assert.match(criticalPanel.textContent, /Sek I: ab 4\.25/);
   assert.match(criticalPanel.textContent, /Sek II: bis 4 Punkte/);
-  assert.match(criticalPanel.textContent, /Benz, Test/);
+  assert.doesNotMatch(criticalPanel.textContent, /Benz, Test/); // AT 4− → 4
+  assert.match(criticalPanel.textContent, /Gauss, Test/);
   assert.match(criticalPanel.textContent, /Fermi, Test/);
   assert.doesNotMatch(criticalPanel.textContent, /Lovelace, Test/);
   assert.doesNotMatch(criticalPanel.textContent, /Schumann, Test/);

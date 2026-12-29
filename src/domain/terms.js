@@ -256,6 +256,12 @@ export function resolveGradingResultScope(course, state, selectedTerm, now) {
         currentTerm = term;
       }
     }
+    // Eine Jahres-Teilnote kann bereits allein auf H1-Leistungen beruhen.
+    // Verwaiste Einträge anderer Jahre dürfen das letzte belegte Jahr nicht verschieben.
+    if (course.schemaMode === SCHEMA_MODES.GRADES && currentTerm?.endsWith('-H1')) {
+      const yearTerm = currentTerm.slice(0, 4) + '-H2';
+      if (course.partGradeOverrides?.some(entry => entry.term === yearTerm)) currentTerm = yearTerm;
+    }
   }
 
   // Aktive Kurse verwenden weiterhin das heutige schuljahrbewusste

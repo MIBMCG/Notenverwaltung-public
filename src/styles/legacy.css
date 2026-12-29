@@ -1276,9 +1276,37 @@
 
     .settings-save-periods { margin-top: 8px; }
 
-    .settings-category-table { min-width: 520px; }
+    .settings-category-table { min-width: 530px; }
+    .settings-category-table select { min-width: 4.5rem; }
 
-    .settings-category-table :is(th, td):first-child { width: 52%; }
+    .settings-category-table :is(th, td):first-child { width: 36%; }
+
+    @media (max-width: 700px) {
+      .settings-category-table, .settings-category-table tbody {
+        display: block;
+        width: 100%;
+        min-width: 0;
+      }
+      .settings-category-table thead { display: none; }
+      .settings-category-table tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 6px 10px;
+        padding: 10px 0;
+        border-top: 1px solid var(--border-soft);
+      }
+      .settings-category-table tbody td {
+        padding: 0;
+        border: none;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .settings-category-table tbody td:first-child { width: 100%; grid-column: 1 / -1; }
+      .settings-category-table tbody td:nth-child(2)::before { content: "Teil"; }
+      .settings-category-table tbody td:nth-child(3)::before { content: "Aktiv"; }
+      .settings-category-table tbody td button { min-height: 36px; width: 100%; }
+    }
 
     .settings-template-name-row input { width: 100%; }
 
@@ -3876,3 +3904,31 @@ body.theme-dark .gradesheet-assessment-header > button.gradesheet-assessment-act
 .exam-workspace .exam-yellow { background:#fff1a8!important; color:#383000!important; }
 .exam-workspace .exam-lightgreen { background:#dcf2bf!important; color:#20370e!important; }
 .exam-workspace .exam-green { background:#9fdfb8!important; color:#103926!important; }
+
+.gradesheet-table td.gradesheet-part-cell {
+  min-width: 6.6rem;
+  padding-inline: .25rem;
+}
+.gradesheet-part-grade {
+  width: 100%;
+  min-height: 2rem;
+  padding-inline: .2rem;
+  font-variant-numeric: tabular-nums;
+}
+.gradesheet-part-cell small {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.gradesheet-part-manual .gradesheet-part-grade {
+  font-weight: 700;
+  border: 2px solid var(--gradesheet-current-divider);
+}
+.gradesheet-table:not(.gradesheet-annual-table) th.gradesheet-summary-column.gradesheet-summary-year {
+  min-width: 9.5rem;
+  overflow-wrap: normal;
+}
+.gradesheet-table th.gradesheet-summary-column:has(+ .gradesheet-term-result-header) {
+  min-width: 6.5rem;
+  overflow-wrap: normal;
+}

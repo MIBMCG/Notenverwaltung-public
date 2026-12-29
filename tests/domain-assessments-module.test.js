@@ -26,7 +26,9 @@ test('Wave 3.1 assessment factories preserve legacy shapes', () => {
     ['createAssessment', { id: 'asm_1', courseId: 'c_1', categoryId: 'cat_1', title: 'K1', weight: 0 }]
   ];
   for (const [name, input] of cases) {
-    assert.deepEqual(serializable(mod[name](input)), serializable(legacy[name](input)), name);
+    const expected = serializable(legacy[name](input));
+    if (name === 'createCategory') expected.part = 'ST';
+    assert.deepEqual(serializable(mod[name](input)), expected, name);
   }
 });
 

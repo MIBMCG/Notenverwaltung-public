@@ -4,9 +4,9 @@ Für die Weiterentwicklung mit dem aktuellen Stand von **main** beginnen. Der [A
 
 ## Anwendung nutzen
 
-Version **1.8.2 vom 17.12.2026** zeigt Gewichtungen auf der Notenübersicht. In den **Stammdaten** kannst du eine veraltete Stammklasse korrigieren und die Berichte für die ganze Klasse drucken.
-Das Anwendungspaket findest du auf der [Release-Seite für 1.8.2](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.8.2).
-Die [Release-Hinweise](docs/releases/1.8.2.md) erklären den Umstieg.
+Version **1.8.3 vom 29.12.2026** zeigt die gerundeten Teilnoten neben den Durchschnitten für AT und ST. Du kannst beide Werte ändern. Sichere vor dem Umstieg deine Daten und prüfe danach die Zuordnung eigener Kategorien.
+Das Anwendungspaket findest du auf der [Release-Seite für 1.8.3](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.8.3).
+Die [Release-Hinweise](docs/releases/1.8.3.md) erklären den Umstieg.
 Den Prüfstand und die Grenzen findest du in der [Abnahme](docs/ABNAHME.md).
 
 Das vollständige Anwendungspaket in einen festen Ordner entpacken und

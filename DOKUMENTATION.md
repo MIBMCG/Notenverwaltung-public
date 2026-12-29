@@ -44,9 +44,9 @@ Entwicklungswerkzeugen; die ausgelieferte Datei benötigt weiterhin keine
 Paketverwaltung und keine Serverkomponente. `Notenverwaltung.html` kann direkt
 im Browser geöffnet werden. Alle Nutzdaten werden lokal im Browser gespeichert.
 
-Die aktuelle Programmfassung ist **1.8.2 vom 17.12.2026**. Öffentliche Downloads liegen im
+Die aktuelle Programmfassung ist **1.8.3 vom 29.12.2026**. Öffentliche Downloads liegen im
 Repository MIBMCG/Notenverwaltung-public. Die frühere private Ablage ist davon
-getrennt. Maßgeblich sind die [Release-Hinweise für 1.8.2](docs/releases/1.8.2.md).
+getrennt. Maßgeblich sind die [Release-Hinweise für 1.8.3](docs/releases/1.8.3.md).
 Die sichtbare Versionsnummer ist unabhängig von `state.version`, das nur das
 gespeicherte Datenformat bezeichnet. Ältere Prüfnachweise und Versionsangaben
 in den folgenden Abschnitten sind historische Zwischenstände.
@@ -110,7 +110,7 @@ Die Anwendung benoetigt einen Browser mit Unterstuetzung fuer:
 - moderne DOM-APIs
 
 Das frühe M06-Architekturgate für `file:` wurde mit Edge, Chrome und Firefox
-abgeschlossen. Daraus folgt keine vollständige Browserabnahme für Version 1.8.2.
+abgeschlossen. Daraus folgt keine vollständige Browserabnahme für Version 1.8.3.
 Die erfolgreiche Nutzerrückmeldung zu Nachrüstung und Wiederherstellung nennt
 keinen Browser und kein Betriebssystem. Safari/macOS sind damit nicht bestätigt.
 Fehlt die verlässliche Sperre, bleibt die Bearbeitung deaktiviert. Andere
@@ -314,7 +314,7 @@ Die Stammdatenverwaltung pflegt die globale Schuelerliste. Ein Schuelerobjekt en
 
 Schueler:innen koennen Kursen zugeordnet werden. Die Zuordnung selbst liegt im jeweiligen Kurs als `enrollments`-Liste.
 
-Die Schuelerdetailansicht, der Einzel-Schuelerdruck und der Sammeldruck unterscheiden aktive und archivierte Kurse. Aktive Kurse werden weiterhin mit den aktuellen globalen Einstellungen ausgewertet. Archivierte Kurse verwenden dagegen durchgaengig `gradeMapping`, Kategorien und Unterkategorien, die gespeicherte Gewichtungsvorlage sowie Halbjahrsnamen und -grenzen aus `archiveSnapshot`; spaetere globale Aenderungen verschieben historische Werte oder Bezeichnungen daher nicht. Fuer die Gesamtnote wird das juengste im Archivkurs selbst gespeicherte Halbjahr als Bezugsterm verwendet. Ist `includePrevTermGrades` aktiviert, wird dessen historischer Vorgaengerterm einbezogen; das heutige Datum filtert alte Leistungen nicht aus. Im Sammeldruck erscheinen Archive als klar gekennzeichneter Archivbereich. Beruecksichtigt werden sowohl archivierte Einschreibungen als auch Personen, die nur noch ueber einen Score referenziert sind. Ein ausgewaehlter aktiver Kursfilter beschraenkt den Sammeldruck auf genau diesen aktiven Kurs und zieht keine Archive irrtuemlich hinzu.
+Die Schuelerdetailansicht, der Einzel-Schuelerdruck und der Sammeldruck unterscheiden aktive und archivierte Kurse. Aktive Kurse werden weiterhin mit den aktuellen globalen Einstellungen ausgewertet. Archivierte Kurse verwenden dagegen durchgaengig `gradeMapping`, Kategorien und Unterkategorien, die gespeicherte Gewichtungsvorlage sowie Halbjahrsnamen und -grenzen aus `archiveSnapshot`; spaetere globale Aenderungen verschieben historische Werte oder Bezeichnungen daher nicht. Im Archiv gilt der letzte belegte Zeitraum. Ist in Sek I bei ausschließlich in H1 erfassten Leistungen eine Teilnote für das zugehörige Jahr festgelegt, gilt das Jahresergebnis. Das heutige Datum filtert alte Leistungen nicht aus. Im Sammeldruck erscheinen Archive als klar gekennzeichneter Archivbereich. Beruecksichtigt werden sowohl archivierte Einschreibungen als auch Personen, die nur noch ueber einen Score referenziert sind. Ein ausgewaehlter aktiver Kursfilter beschraenkt den Sammeldruck auf genau diesen aktiven Kurs und zieht keine Archive irrtuemlich hinzu.
 
 #### Stammklasse und Notenübersichten
 
@@ -397,39 +397,38 @@ Die Reihenfolge gilt innerhalb einer Kategorie und bei getrennten Halbjahrestabe
 
 Die Gesamtberechnung erfolgt in `GradingLogic.computeOverallGrade(course, studentId, state)`.
 
-Die Berechnung arbeitet grob in diesen Schritten:
+1. Die Anwendung bestimmt den Zeitraum. In Sek I gehören zur Jahresnote in H2 alle Einzelbewertungen aus H1 und H2. Sek II wertet jedes Kurshalbjahr separat aus.
+2. Aktive Kategorien bilden aus den gültigen Einzelbewertungen gewichtete Mittelwerte. Sind Unterkategorien vollständig eingerichtet, gelten deren Gewichte. Einträge ohne Note oder mit Gewicht null fallen aus.
+3. Jede Kategorie gehört zum allgemeinen Teil (AT) oder zum schriftlichen Teil (ST). Innerhalb eines Teils werden die vorhandenen Kategoriemittel nach Vorlage gewichtet, ohne Vorlage zu gleichen Teilen. Leere Kategorien verändern den Anteil des anderen Teils nicht.
+4. Erst der ungekürzte Durchschnitt des jeweiligen Teils wird auf eine ganze Note bzw. Punktzahl gerundet. Ab 0,5 gilt die nächsthöhere Zahl. Die Anzeige mit zwei Nachkommastellen kann etwa 2,50 zeigen, auch wenn der genaue Wert 2,499 beträgt und sich daraus 2 ergibt. Der automatisch berechnete Vorschlag bleibt im gültigen Bereich 1–6 bzw. 0–15.
+5. Manuelle Änderungen ersetzen den Vorschlag bis zur Auswahl von **Auto**. Die Speicherung erfolgt je Kurs in `partGradeOverrides` nach Person, Zeitraum und Teil. Eine Änderung der Einzelnoten aktualisiert den Durchschnitt. Eine manuelle Teilnote bleibt bestehen, zählt bei fehlender Bewertungsgrundlage jedoch nicht. Eine 0 in der Oberstufe ist eine gültige Punktzahl.
+6. Nur die beiden ganzen Teilnoten zählen für den Gesamtwert. Ist erst ein Teil bewertet, wird vorläufig allein dieser Teil angezeigt. Ohne Teilnoten bleibt der Wert leer. Die Festsetzung durch die Lehrkraft bleibt eigenständig.
 
-1. Alle Leistungsnachweise des Kurses laden.
-2. Aktuelles Halbjahr anhand der zentralen Halbjahreseinstellungen bestimmen.
-3. Optional vorheriges Halbjahr einbeziehen, wenn `course.includePrevTermGrades` aktiv ist.
-4. Aktive Kategorien bestimmen.
-5. Gewichtungsvorlage des Kurses laden oder ersatzweise gleichverteilt rechnen.
-6. Kategorie- oder Unterkategoriedurchschnitte berechnen.
-7. Kategorieergebnisse gemaess Gewichtung zu einem Gesamtergebnis kombinieren.
-
-Die gemeinsame Funktion `computeWeightedOverallForAssessments(...)` führt diese Gewichtung auch für bereits nach Halbjahr oder Druckumfang gefilterte Leistungsmengen aus. Hauptberechnung, Schülerdetail, Einzel- und Sammeldruck sowie beide Notentabellen verwenden dadurch dieselbe Regel: Vorlageneinträge deaktivierter Kategorien werden vor der Berechnung entfernt; die verbleibenden tatsächlich beitragenden Gewichte werden über ihre Summe renormalisiert.
+Der gemeinsame Rechenweg in `computePartGrades` gilt auch für Details, Druck, Export und Statistik. Beim Wechsel von 1.8.2 können deshalb auch frühere Rechenwerte anders ausfallen. Archivierte Kurse behalten ihre eingefrorenen Einstellungen. Bereits festgesetzte Punkte bleiben erhalten.
 
 Bei Sek I gilt: niedrigere numerische Werte sind besser. Zulaessige Standardlabels sind ausschliesslich `1+`, `1`, `1-`, fortgesetzt bis `5-`, sowie `6`; `6+` und `6-` gehoeren nicht zur Standardskala. Die Eingabe akzeptiert nur ein exaktes Standardlabel oder einen exakten vorhandenen Mapping-Schluessel. Teilstrings wie `3abc` und freie Dezimalnoten wie `2,5` oder `2.5` werden abgelehnt. `ensureStateShape` ergaenzt fehlende Standardlabels aus dem Standardmapping, ohne vorhandene oder benutzerdefinierte Werte zu ueberschreiben.
 
 Die Dezimalwerte des Sek-I-Mappings sind eine schulinterne Rechenkonvention und keine amtliche Berliner Umrechnung. Das Schema bildet das sechsstufige Notensystem ab. Das gesonderte 0-15-Punkte-System fuer ISS/Gemeinschaftsschulen nach Anlage 5 wird nicht unterstuetzt; ein vollstaendiger ER-/GR-Modus ist nicht Bestandteil der Anwendung.
 
-Bei Sek II werden ausschliesslich ganze Punkte von 0 bis 15 gespeichert und eingegeben. Die feste Zuordnung lautet: `15/14/13 = 1+/1/1-`, `12/11/10 = 2+/2/2-`, `9/8/7 = 3+/3/3-`, `6/5/4 = 4+/4/4-`, `3/2/1 = 5+/5/5-`, `0 = 6`. Sie dient als nicht editierbare Orientierung. Dezimale Rechenmittel bleiben rechnerische Zwischenwerte und setzen keine Zeugnis- oder Kursnote automatisch fest; die Anwendung erfindet keine Rundungsregel.
+Bei Sek II werden ausschliesslich ganze Punkte von 0 bis 15 gespeichert und eingegeben. Die feste Zuordnung lautet: `15/14/13 = 1+/1/1-`, `12/11/10 = 2+/2/2-`, `9/8/7 = 3+/3/3-`, `6/5/4 = 4+/4/4-`, `3/2/1 = 5+/5/5-`, `0 = 6`. Sie dient als nicht editierbare Orientierung. Der gewichtete Rechenwert setzt keine Zeugnis- oder Kursnote automatisch fest. Die Rundung der Teilnoten ist eine Rechenhilfe der Anwendung.
 
 ### 4.5 Kategorien, Unterkategorien und Gewichtungen
 
-Standardkategorien:
+Unter **Einstellungen → Bewertung** lässt sich jeder Kategorie AT oder ST zuweisen. Beim Umstieg gehören Mündlich und Sonstiges zum AT, Schriftlich und die gespeicherte Klausurkategorie zum ST. Bei alten Beständen ohne Zuordnung werden auch bekannte schriftliche Bezeichnungen erkannt. Andere eigene Kategorien beginnen im AT. Prüfe deshalb eigene und umbenannte Kategorien. Eine kursbezogen gespeicherte Klausurrolle hat in diesem Sek-II-Kurs Vorrang.
 
-- Muendlich
-- Schriftlich
-- Sonstiges
+Eine Kategorie lässt sich nach Bestätigung mit ihren Unterkategorien löschen, wenn sie nicht für Leistungen, Archivverweise oder als Klausurkategorie benötigt wird und in keiner Vorlage ein positives Gewicht hat. Bei einer belegten Kategorie können die Leistungen zuerst neu zugeordnet werden. Deaktivieren schließt die Kategorie aus der Berechnung aus.
 
-Neue Einstellungen enthalten folgende klar beschriftete, anpassbare Berliner Profile (bei den Standardkategorien):
+In der veröffentlichten Version 1.8.2 zählte „Sonstiges“ bei vollständiger Belegung in den drei Standardvorlagen mit 10 % direkt zum Gesamtwert. Ohne Vorlage zählten die aktiven Kategorien mit auswertbaren Noten zu gleichen Teilen. So entfiel bei drei Kategorien ein Drittel des Gesamtwerts auf „Sonstiges“. Leere Kategorien blieben außen vor. Mit der neuen Berechnung entfällt bei gleichen Kategoriegewichten und zwei belegten AT-Kategorien die Hälfte des AT auf „Sonstiges“. Bei einer Vorlage mit 40 zu 10 sind es 20 % des AT. Der gemeinsame AT-Durchschnitt wird erst danach gerundet.
 
-- Sek I mit Klassenarbeiten: 50 Prozent schriftlich, 40 Prozent muendlich, 10 Prozent sonstige Leistungen.
-- Oberstufe mit einer Klausur: 33,33 Prozent schriftlich, 56,67 Prozent muendlich, 10 Prozent sonstige Leistungen.
-- Oberstufe mit zwei Klausuren: 50 Prozent schriftlich, 40 Prozent muendlich, 10 Prozent sonstige Leistungen.
+| Standard | AT | ST | Gewichte innerhalb des AT bei unveränderter Vorlage |
+| --- | ---: | ---: | --- |
+| Sek I mit Klassenarbeiten | ½ | ½ | Mündlich zu Sonstiges wie 40 zu 10 |
+| Oberstufe mit einer Klausur | ⅔ | ⅓ | 56,67 zu 10 |
+| Oberstufe mit zwei Klausuren | ½ | ½ | 40 zu 10 |
 
-Jedes Profil summiert sich exakt auf 100 Prozent. Die Verteilung des nichtschriftlichen Anteils ist ein nachvollziehbares Beispiel und kann angepasst werden. Genaue schulische Regeln, Fachkonferenzbeschluesse und Sonderfaelle sind vor der Nutzung zu pruefen. Bei fehlender Kategorie `Sonstiges` wird deren Anteil dem muendlichen Bereich zugeschlagen.
+Ohne Vorlage gelten diese Anteile für reguläre Grund- und Leistungskurse der Qualifikationsphase. Ohne eindeutigen Kurskontext oder in Sek I dient 50/50 als Ausgangswert. Bei eigenen Vorlagen ergeben die Summen der aktiven Gewichte je Teil das Verhältnis AT zu ST. Nullgewicht nimmt die Kategorie aus der Rechnung. In Q4 hat die feste Aufteilung Vorrang. Gibt es dort in einem vorgeschriebenen Teil keine verwertbare Bewertung mit positivem Kategoriegewicht, werden ausnahmsweise die übrigen aktiven Kategorien dieses Teils gleich gewichtet. Das betrifft auch eine Klausurkategorie mit 0 % in einer älteren Vorlage. Einzelne Leistungen mit Faktor 0 bleiben ausgeschlossen.
+
+In Berlin können mündliche und sonstige Leistungen in Sek I zusammengefasst werden. Bei Klassenarbeiten zählen schriftliche Leistungen ungefähr zur Hälfte. In der Qualifikationsphase gehören Kurzkontrollen auch dann zum AT, wenn sie schriftlich erfolgen. Für Q4 gilt in den schriftlichen Prüfungsfächern genau ein Drittel ST, sonst nur AT. Prüfe Fachkonferenzbeschlüsse und Sonderfälle. Siehe [Sek I-VO § 20](https://schulgesetz-berlin.de/sekundarstufe-i-verordnung/paragraph-20_leistungsbeurteilung.php), [VO-GO § 14](https://schulgesetz-berlin.de/verordnung-ueber-die-gymnasiale-oberstufe-berlin/paragraph-14_lernerfolgskontrollen.php) und [VO-GO § 15](https://schulgesetz-berlin.de/verordnung-ueber-die-gymnasiale-oberstufe-berlin/paragraph-15_leistungsbewertung.php).
 
 Alte Zustaende behalten alle Vorlagen-IDs und Kurszuordnungen. Eine vorhandene Vorlage `Standard Sek I (67/33)` wird lediglich in `Altbestand Sek I (67/33) - Fachkonferenz pruefen` umbenannt; ihre Gewichte und Kursverweise werden nicht veraendert. Die neuen Profile werden ergaenzt, aber keinem bestehenden Kurs automatisch zugewiesen.
 
@@ -758,6 +757,7 @@ Zentrale Einstellungen.
 {
   id: "cat_...",
   name: "",
+  part: "AT",
   active: true,
   subcategories: []
 }
@@ -1441,7 +1441,7 @@ Rechtsstand ist die Berliner VO-GO, Fassung vom **31.07.2026**, gültig ab **16.
 
 Ein Sek-II-Kurs speichert optional `upperSecContext` mit `courseType` (`basic`, `advanced`, `other`), `qualificationYear` (`q1-q2`, `q3-q4`) und einer optionalen, maximal 1000 Zeichen langen `weightingDeviationReason`. Eine Einschreibung enthält `writtenExamSubjectQ4`. Alte Sek-II-Kurse ohne Kontext bleiben gültig und werden als prüfbedürftig angezeigt; die Anwendung rät weder Kursart noch Q-Abschnitt. Die Felder gehen durch Migration, verschlüsselten Speicher, JSON-Import/Merge und Archiv-Snapshot.
 
-Die Berliner Gewichtung ist eine sichtbare Empfehlung, keine automatische pädagogische Entscheidung: bereits gewählte Gewichtungen bleiben erhalten, Abweichungen sind bewusst zulässig und können freiwillig begründet werden. Im Q3/Q4-GK wird das schriftliche 3. Prüfungsfach je Person gepflegt. In Q4 ist die Klausurzelle für nicht markierte Personen „nicht vorgesehen“: sie ist gesperrt, vorhandene Altwerte bleiben sichtbar, werden aber nicht gewertet.
+In Q1 bis Q3 bleiben eigene Vorlagen für bewusste Abweichungen möglich. In Q4 gilt die feste Regel aus Abschnitt 4.5. Im Q3/Q4-GK wird das schriftliche 3. Prüfungsfach je Person gepflegt. In Q4 ist die Klausurzelle für nicht markierte Personen „nicht vorgesehen“: sie ist gesperrt, vorhandene Altwerte bleiben sichtbar, werden aber nicht gewertet.
 
 Die Terminlogik ist schemaabhängig. Sek II trennt Q1, Q2, Q3 und Q4 strikt; die frühere Vorhalbjahres-Option ist dort fachlich wirkungslos. Sek I wertet in H1 nur H1, am Ende von H2 jedoch alle Einzelbewertungen aus H1 und H2 gemeinsam aus; eine H1-Zeugnisnote wird nicht als Einzelbewertung erneut eingerechnet.
 

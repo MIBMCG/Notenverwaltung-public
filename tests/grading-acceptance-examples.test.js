@@ -40,7 +40,7 @@ function upper(courseType = 'basic') {
   return ctx;
 }
 
-test('acceptance: unequal assessment weights across H1/H2 pool into 17/6, not the mean of half-years', () => {
+test('acceptance: H1/H2 pool before rounding the two annual parts', () => {
   const ctx = buildCourseState(modules);
   ctx.state.settings.weightTemplates.push({ id: 'acceptance-half', items: [
     { categoryId: ctx.categoryIds.written, weightPercent: 50 },
@@ -56,11 +56,11 @@ test('acceptance: unequal assessment weights across H1/H2 pool into 17/6, not th
   // Different school years must not leak into either half or the annual result.
   score(ctx, 'written', '6', '2025-H2', 100);
   score(ctx, 'oral', '6', '2027-H1', 100);
-  near(overall(ctx, 0, H1), 2.25); // written 3.5; oral 1.
+  near(overall(ctx, 0, H1), 2.5); // written 3.5 → 4, oral 1.
   const h2Only = ctx.state.assessments.filter(item => item.term === H2);
   near(G.computeWeightedOverallForAssessments(h2Only, ctx.course,
-    ctx.students[0].id, ctx.state.settings, H2), 2.25); // written 1; oral 3.5.
-  near(overall(ctx), 17 / 6); // written 16/6; oral 15/5; each 50%.
+    ctx.students[0].id, ctx.state.settings, H2), 2.5); // written 1, oral 3.5 → 4.
+  near(overall(ctx), 3); // written 16/6 → 3, oral 15/5 → 3.
   assert.equal(overall(ctx, 1), null, 'an entirely empty person has no result');
 });
 
@@ -70,15 +70,15 @@ test('acceptance: an empty category is excluded from the denominator, while a se
   score(ctx, 'written', '');
   score(ctx, 'oral', '3');
   score(ctx, 'other', '5');
-  near(overall(ctx), 3.4); // (3*40 + 5*10) / (40+10).
+  near(overall(ctx), 3); // (3*40 + 5*10) / (40+10) = 3.4 → 3.
   assert.equal(overall(ctx, 1), null);
 });
 
 test('acceptance: mixed Q4 GK excludes exams per person and keeps unequal general category proportions', () => {
   const ctx = upper();
   D.setWrittenExamSubjectQ4(ctx.state, ctx.course.id, ctx.students[0].id, true);
-  near(overall(ctx, 0), 10.3998); // (15*33.33 + 9*56.67 + 3*10)/100.
-  near(overall(ctx, 1), 540.03 / 66.67); // Only general categories; still 56.67:10.
+  near(overall(ctx, 0), 31 / 3); // (15 + 2*8)/3.
+  near(overall(ctx, 1), 8); // 540.03 / 66.67 → 8.
   near(overall(ctx, 0, H1), 1);
   near(overall(ctx, 1, H1), 1);
   const preserved = ctx.state.assessments.find(item => item.term === H2 &&
@@ -86,15 +86,15 @@ test('acceptance: mixed Q4 GK excludes exams per person and keeps unequal genera
   assert.equal(preserved.scores[ctx.students[1].id].valueRaw, '15');
 });
 
-test('acceptance: LK Q4 recommends one exam but keeps the selected weighting until explicitly changed', () => {
+test('acceptance: LK Q4 uses one third for the exam under both course presets', () => {
   const ctx = upper('advanced');
   ctx.course.weightTemplateId = D.RECOMMENDED_WEIGHT_TEMPLATE_IDS.SEKII_TWO_EXAMS;
   const context = G.resolveUpperSecGradingContext(ctx.course, ctx.students[0].id, H2, ctx.state.settings);
   assert.equal(context.expectedExamCount, 1);
-  assert.equal(context.isWeightingDeviation, true);
-  near(overall(ctx), 11.4); // selected 50:40:10.
+  assert.equal(context.isWeightingDeviation, false);
+  near(overall(ctx), 31 / 3); // AT 7.8 → 8.
   ctx.course.weightTemplateId = D.RECOMMENDED_WEIGHT_TEMPLATE_IDS.SEKII_ONE_EXAM;
-  near(overall(ctx), 10.3998); // explicitly changed 33.33:56.67:10.
+  near(overall(ctx), 31 / 3); // AT 8.1 → 8.
 });
 
 test('acceptance: LK Q3 zero-point exams produce 5, missed exams produce 10, both require a manual decision', () => {
@@ -124,7 +124,7 @@ test('acceptance: a fixed zero survives normalization independently of the compu
   D.setTermResult(ctx.state, ctx.course.id, ctx.students[0].id, H2, 0);
   const restored = D.ensureStateShape(JSON.parse(JSON.stringify(ctx.state)));
   const course = restored.courses.find(item => item.id === ctx.course.id);
-  near(G.computeOverallGrade(course, ctx.students[0].id, restored, H2, now), 10.3998);
+  near(G.computeOverallGrade(course, ctx.students[0].id, restored, H2, now), 31 / 3);
   assert.equal(D.getTermResult(course, ctx.students[0].id, H2), 0);
   assert.equal(D.getTermResult(course, ctx.students[0].id, H1), null);
   assert.equal(D.getTermResult(course, ctx.students[1].id, H2), null);

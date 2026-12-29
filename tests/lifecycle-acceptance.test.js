@@ -205,7 +205,7 @@ test('R05 – Wechsel Februar auf Januar nach Wiederherstellung, Sperre und Neus
   DomainModel.archiveCourse(state, course.id);
   state.settings.halfYearSettings.seckII = january;
   const q3 = GradingLogic.computeOverallGrade(course, student.id, state, '2026-H1');
-  assert.equal(q3, 8);
+  assert.equal(q3, (2 * 13 + 3) / 3);
 
   const app = await loadDashboardUi({ state });
   await openCourses(app);

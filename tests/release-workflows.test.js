@@ -54,6 +54,9 @@ function installFileReader(app) {
 async function transferView(app) {
   const nav = app.root._find(item => item.classList?.contains('nav-main'));
   await findByText(nav, 'Import / Export').dispatch('click');
+  // Navigation finishes all registered grade and part editors asynchronously.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(findByAttribute(app.root, 'id', 'json-import-file'));
 }
 
 function scoreOf(state, studentId, index = 1) {

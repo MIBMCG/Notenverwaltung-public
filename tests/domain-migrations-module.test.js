@@ -46,6 +46,20 @@ function loadPair(seed = 71) {
 
 function expectedLegacyShape(state, input) {
   const expected = withoutResumeReference(state);
+  const addParts = categories => {
+    for (const category of categories) {
+      category.part ??= category.name === 'Schriftlich' ? 'ST' : 'AT';
+    }
+  };
+  addParts(expected.settings.categories);
+  for (const course of expected.courses) {
+    course.partGradeOverrides ??= [];
+    for (const snapshot of [course.archiveSnapshot, ...(course.archiveHistory || []).map(entry => entry.snapshot)]) {
+      if (!snapshot) continue;
+      addParts(snapshot.categories);
+      snapshot.partGradeOverrides ??= [];
+    }
+  }
   if (!input?.settings?.halfYearSettings?.seckII) {
     expected.settings.halfYearSettings.seckII = {
       schoolYearStartYear: 2026, schoolYearStartMonth: 8, schoolYearStartDay: 1,

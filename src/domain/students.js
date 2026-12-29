@@ -125,6 +125,9 @@ export function removeStudentFromState(state, studentId) {
     if (Array.isArray(c.termResults)) {
       c.termResults = c.termResults.filter(result => result.studentId !== studentId);
     }
+    if (Array.isArray(c.partGradeOverrides)) {
+      c.partGradeOverrides = c.partGradeOverrides.filter(result => result.studentId !== studentId);
+    }
   }
 
   // Schüler aus allen Leistungs-Einträgen entfernen

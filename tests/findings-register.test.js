@@ -130,6 +130,7 @@ test('source snapshot paths and hashes are complete and strict', () => {
     'src/domain/initial-assessments.js',
     'src/domain/initial-state.js',
     'src/domain/migrations.js',
+    'src/domain/part-grades.js',
     'src/domain/state.js',
     'src/domain/students.js',
     'src/domain/terms.js',

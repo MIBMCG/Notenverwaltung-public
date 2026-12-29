@@ -40,9 +40,17 @@ function assertModernStateMatchesFrozenLegacy(modernValue, legacyValue, start, s
     h2StartYear: start + 1, h2StartMonth: 1, h2StartDay: 1
   };
   legacyState.settings.halfYearSettings.seckII = upper;
-  if (legacyComparable.snapshot) legacyComparable.snapshot.halfYearSettings.seckII = upper;
+  for (const category of legacyState.settings.categories) category.part = category.name === 'Schriftlich' ? 'ST' : 'AT';
+  const addParts = snapshot => {
+    if (!snapshot) return;
+    snapshot.halfYearSettings.seckII = upper;
+    snapshot.partGradeOverrides = [];
+    for (const category of snapshot.categories) category.part = category.name === 'Schriftlich' ? 'ST' : 'AT';
+  };
+  addParts(legacyComparable.snapshot);
   for (const course of legacyState.courses) {
-    if (course.archiveSnapshot) course.archiveSnapshot.halfYearSettings.seckII = upper;
+    course.partGradeOverrides = [];
+    addParts(course.archiveSnapshot);
   }
   assert.deepEqual(modernComparable, legacyComparable);
 }
@@ -72,7 +80,8 @@ test('facade preserves legacy public keys and exposes profile, period and class 
   const { exports, modern, legacy } = loadPair();
   assert.deepEqual(Object.keys(exports), ['createDomainModel']);
   assert.deepEqual(Object.keys(modern).sort(), [...expected, 'normalizeSchoolProfile', 'createUpperSecPeriods',
-    'suggestNextHomeClass', 'homeClassRoster', 'correctHomeClasses', 'reportHomeClass'].sort());
+    'suggestNextHomeClass', 'homeClassRoster', 'correctHomeClasses', 'reportHomeClass',
+    'getPartGrade', 'setPartGrade', 'deleteCategory', 'isRequiredWrittenCategory'].sort());
   assert.deepEqual(Object.keys(legacy).sort(), expected);
   for (const name of expected) {
     if (typeof legacy[name] === 'function') assert.equal(modern[name].length, legacy[name].length, name);
