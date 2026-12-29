@@ -1,4 +1,10 @@
-# Abnahme und Prüfgrenzen – Version 1.8.3
+# Abnahme und Prüfgrenzen – Version 1.8.4
+
+## Spalten und Farbskala
+
+Alle 1.912 lokalen Tests der Spaltenänderung bestanden. Chrome mit synthetischen Daten bestätigte bei 390 und 1.280 Pixeln die Reihenfolge, die Speicherung nach erneutem Öffnen und das Zurücksetzen. Die Farbprüfung umfasste auch die dunkle Darstellung aller drei Designs bei 1.366 Pixeln. Der Excel-Export eines archivierten Testkurses übernahm die manuelle Reihenfolge. Der Einstellungstest prüft die ergänzte Danksagung. Ein physisches Tablet und Papierausdrucke bleiben offen.
+
+Die [GitHub-Prüfläufe](https://github.com/MIBMCG/Notenverwaltung-public/actions) und das [Releasepaket 1.8.4](https://github.com/MIBMCG/Notenverwaltung-public/releases/tag/v1.8.4) dokumentieren den veröffentlichten Stand.
 
 ## Teilnoten und Kategorien am 29.12.2026
 

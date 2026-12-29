@@ -10,7 +10,7 @@ body:
     id: version
     attributes:
       label: Programmversion
-      placeholder: "1.8.3"
+      placeholder: "1.8.4"
     validations:
       required: true
   - type: input

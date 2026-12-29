@@ -1,5 +1,13 @@
 # Änderungen
 
+## 1.8.4 – 29.12.2026
+
+- Die farbigen Spalten Ø AT und AT folgen auf Ø Mündlich, Ø ST und ST auf Ø Schriftlich. Die Berechnung bleibt unverändert.
+- Unter **Durchschnitte anordnen** lassen sich die Spaltengruppen pro Kurs verschieben und zurücksetzen. Jahresübersicht und Excel-Export übernehmen die Reihenfolge.
+- Die Danksagung nennt Dr. Martin Linke als Tester.
+
+[Patchnotes und Aktualisierung](docs/releases/1.8.4.md)
+
 ## 1.8.3 – 29.12.2026
 
 - Neben Ø AT und Ø ST stehen gerundete, veränderbare Teilnoten. Nur diese ganzen Werte fließen in den Gesamtwert ein. **Auto** hebt eine manuelle Auswahl wieder auf.
